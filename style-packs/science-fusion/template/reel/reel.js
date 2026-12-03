@@ -46,7 +46,7 @@ function normalizeData(value) {
   const scenes = Array.isArray(value.scenes) ? value.scenes.filter((s) => s && typeof s === 'object').map((s, i) => ({
     id:String(s.id || `scene-${i+1}`), type:String(s.type || 'title'), start:Number(s.start ?? i*8), end:Number(s.end ?? (i+1)*8),
     kicker:String(s.kicker || ''), title:String(s.title || ''), caption:String(s.caption || ''), note:String(s.note || ''),
-    labels:Array.isArray(s.labels) ? s.labels.map(String) : [], image:String(s.image || ''), ai:Boolean(s.ai), source:String(s.source || ''),
+    labels:Array.isArray(s.labels) ? s.labels.map(String) : [], image:String(s.image || ''), ai:Boolean(s.ai), source:String(s.source || ''), value_seconds:Number(s.value_seconds ?? 0),
   })) : DEFAULT.scenes;
   const subtitles = Array.isArray(value.subtitles) ? value.subtitles.filter((cue) => cue && typeof cue === "object").map((cue) => ({start:Number(cue.start || 0), end:Number(cue.end || 0), text:String(cue.text || ""), beat_id:String(cue.beat_id || "")})).filter((cue) => cue.text && cue.end > cue.start) : [];
   return {title:String(value.title || DEFAULT.title), subtitle:String(value.subtitle || DEFAULT.subtitle), source:String(value.source || DEFAULT.source), scenes:scenes.length?scenes:DEFAULT.scenes, subtitles};
@@ -185,7 +185,8 @@ function drawMagnetic(scene,t,p){
 }
 
 function drawRecord(scene,t,p){
-  const n=Math.round(1066*ease(p));
+  const target=Number(scene.value_seconds || scene.value || 1066);
+  const n=Math.round(target*ease(p));
   text('1 亿°C',W/2,620,{size:40,weight:700,family:'hand',color:C.orange,align:'center',alpha:p});
   text(String(n),W/2+20,930,{size:196,weight:700,family:'hand',color:C.ink,align:'right',alpha:p});
   text('s',W/2+45,930,{size:88,weight:700,family:'hand',color:C.blue,align:'left',alpha:p});

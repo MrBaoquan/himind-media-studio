@@ -16,6 +16,124 @@ export async function callCapability<T>(id: string, input: Record<string, unknow
   return mockCapability<T>(id, input);
 }
 
+type ArtifactReadChunk = {
+  base64?: string;
+  size?: number;
+  offset?: number;
+  next_offset?: number;
+  eof?: boolean;
+  kind?: string;
+};
+
+// Keep each JSON-RPC response below the host's 16 MiB limit after base64 growth.
+const ARTIFACT_READ_CHUNK_BYTES = 8 * 1024 * 1024;
+
+function decodeBase64Bytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+export function bytesToBlob(bytes: Uint8Array, type: string): Blob {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return new Blob([buffer], {type});
+}
+
+export type ArtifactReadResult = {
+  bytes: Uint8Array;
+  kind?: string;
+  size: number;
+};
+
+/**
+ * Read an artifact through the host's bounded response channel.
+ *
+ * Newer plugins return paged content (`next_offset`/`eof`). The fallback keeps
+ * browser mocks and older plugins working when they return a single payload.
+ */
+export async function readArtifact(workspaceRoot: string, artifactId: string): Promise<ArtifactReadResult> {
+  const parts: Uint8Array[] = [];
+  let offset = 0;
+  let totalSize = 0;
+  let kind: string | undefined;
+
+  for (;;) {
+    const result = await callCapability<ArtifactReadChunk>('media.workbench.artifact.read', {
+      workspace_root: workspaceRoot,
+      artifact_id: artifactId,
+      offset,
+      max_bytes: ARTIFACT_READ_CHUNK_BYTES,
+    });
+    if (!result?.base64) throw new Error('产物内容为空，无法读取');
+    if (!kind && result.kind) kind = result.kind;
+
+    const bytes = decodeBase64Bytes(result.base64);
+    parts.push(bytes);
+    if (typeof result.size === 'number' && result.size >= totalSize) totalSize = result.size;
+
+    if (typeof result.next_offset !== 'number') break;
+    if (result.eof === true || result.next_offset <= offset) break;
+    offset = result.next_offset;
+  }
+
+  const length = parts.reduce((sum, part) => sum + part.length, 0);
+  if (totalSize > 0 && length !== totalSize) {
+    throw new Error(`产物读取不完整（${length}/${totalSize} 字节）`);
+  }
+  const bytes = new Uint8Array(length);
+  let cursor = 0;
+  for (const part of parts) {
+    bytes.set(part, cursor);
+    cursor += part.length;
+  }
+  return {bytes, kind, size: totalSize || length};
+}
+
+export async function readPreviewFile(workspaceRoot: string, path: string): Promise<ArtifactReadResult> {
+  const parts: Uint8Array[] = [];
+  let offset = 0;
+  let totalSize = 0;
+  let kind: string | undefined;
+
+  for (;;) {
+    const result = await callCapability<ArtifactReadChunk>('media.workbench.media.preview.read', {
+      workspace_root: workspaceRoot,
+      path,
+      offset,
+      max_bytes: ARTIFACT_READ_CHUNK_BYTES,
+    });
+    if (!result?.base64) throw new Error('预览内容为空，无法读取');
+    if (!kind && result.kind) kind = result.kind;
+    const bytes = decodeBase64Bytes(result.base64);
+    parts.push(bytes);
+    if (typeof result.size === 'number' && result.size >= totalSize) totalSize = result.size;
+    if (typeof result.next_offset !== 'number') break;
+    if (result.eof === true || result.next_offset <= offset) break;
+    offset = result.next_offset;
+  }
+
+  const length = parts.reduce((sum, part) => sum + part.length, 0);
+  if (totalSize > 0 && length !== totalSize) throw new Error(`预览读取不完整（${length}/${totalSize} 字节）`);
+  const bytes = new Uint8Array(length);
+  let cursor = 0;
+  for (const part of parts) {
+    bytes.set(part, cursor);
+    cursor += part.length;
+  }
+  return {bytes, kind, size: totalSize || length};
+}
+
+export async function readArtifactBytes(workspaceRoot: string, artifactId: string): Promise<Uint8Array> {
+  return (await readArtifact(workspaceRoot, artifactId)).bytes;
+}
+
+export async function readArtifactText(workspaceRoot: string, artifactId: string): Promise<string> {
+  const result = await readArtifact(workspaceRoot, artifactId);
+  return new TextDecoder('utf-8').decode(result.bytes);
+}
+
 /** 调用宿主内置命令（非能力通道，不经审批）。 */
 export async function hostInvoke<T>(cmd: string, args?: unknown): Promise<T> {
   if (!host) throw new Error(`宿主不可用：${cmd}`);

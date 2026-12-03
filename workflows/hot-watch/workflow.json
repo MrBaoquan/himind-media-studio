@@ -1,0 +1,87 @@
+{
+  "schema_version": "workflow_package.v1",
+  "id": "com.himind.media.workflow.hot-watch",
+  "version": "0.2.0",
+  "name": "每日热点探索",
+  "description": "为内容灵感保存抖音观察结果，采集和入库复用媒体资源库。",
+  "min_agent_version": "0.3.93",
+  "local_requirements": {
+    "platform": "windows",
+    "workspace": "directory",
+    "required_tools": [],
+    "recommended_tools": []
+  },
+  "optional_providers": [],
+  "capabilities": [
+    "media.inspiration.trend.refresh",
+    "media-library.discovery.search",
+    "media.inspiration.trend.capture"
+  ],
+  "dependencies": {
+    "skills": [],
+    "plugins": [
+      "com.himind.media-inspiration",
+      "com.himind.media-library"
+    ],
+    "connectors": [],
+    "runtimes": []
+  },
+  "steps": [
+    {
+      "id": "TOPICS",
+      "title": "刷新公开热词",
+      "kind": "capability",
+      "capability_id": "media.inspiration.trend.refresh",
+      "execution_mode": "sync",
+      "risk_level": "local_write",
+      "input": {},
+      "depends_on": [],
+      "on_failure": "fail"
+    },
+    {
+      "id": "VIDEOS",
+      "title": "探索相关视频",
+      "kind": "capability",
+      "capability_id": "media-library.discovery.search",
+      "execution_mode": "sync",
+      "risk_level": "local_write",
+      "input": {
+        "provider": "douyin",
+        "query": "input.video_query"
+      },
+      "depends_on": [
+        "TOPICS"
+      ],
+      "on_failure": "continue"
+    },
+    {
+      "id": "SAVE-VIDEOS",
+      "title": "保存视频观察快照",
+      "kind": "capability",
+      "capability_id": "media.inspiration.trend.capture",
+      "execution_mode": "sync",
+      "risk_level": "local_write",
+      "input": {
+        "kind": "video",
+        "sample_step": "VIDEOS",
+        "query": "input.video_query"
+      },
+      "depends_on": [
+        "VIDEOS"
+      ],
+      "on_failure": "fail"
+    }
+  ],
+  "artifacts": [],
+  "distribution_targets": [
+    "workbench",
+    "github"
+  ],
+  "ui": {
+    "mode": "declarative",
+    "entry": "ui/workflow-view.json",
+    "surfaces": [
+      "agent"
+    ]
+  }
+}

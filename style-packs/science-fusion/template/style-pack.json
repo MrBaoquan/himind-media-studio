@@ -1,7 +1,7 @@
 {
   "schema": "himind.video.style-pack.v1",
   "id": "science-fusion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "科学聚变",
   "description": "手绘科学图解 + AI 生成示意图，解释聚变、托卡马克、磁约束与 EAST 纪录。",
   "renderer": "browser-code",
@@ -35,5 +35,12 @@
   },
   "runtime": {
     "max_workers": 1
-  }
+  },
+  "data_contract": {
+    "id": "science-fusion.scene-story",
+    "version": "1.0.0",
+    "projection": "creative.production.data.science-scene-story.v1",
+    "schema_file": "input/data.schema.json"
+  },
+  "release_notes": "声明科普场景故事渲染输入契约，校验标题、场景顺序、全时段覆盖、唯一 ID 与文案字段。"
 }

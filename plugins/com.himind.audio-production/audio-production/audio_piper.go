@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -136,16 +137,35 @@ func resolvePiperVoice(root, requested string, allowRestricted bool) (audioRunti
 	return status, voice, modelPath, configPath, nil
 }
 
+type voiceSynthesisOptions struct {
+	Provider        string
+	Voice           string
+	Model           string
+	License         string
+	CommercialUse   bool
+	Speed           *float64
+	Format          string
+	ProviderOptions map[string]any
+}
+
 func synthesizeVoice(root, text, output, provider, voice string, rate, volume int, allowRestricted bool) (voiceClip, error) {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "", "piper":
-		status, pack, modelPath, configPath, err := resolvePiperVoice(root, voice, allowRestricted)
+	return synthesizeVoiceWithOptions(root, text, output, rate, volume, allowRestricted, voiceSynthesisOptions{
+		Provider: provider,
+		Voice:    voice,
+	})
+}
+
+func synthesizeVoiceWithOptions(root, text, output string, rate, volume int, allowRestricted bool, options voiceSynthesisOptions) (voiceClip, error) {
+	provider := strings.ToLower(strings.TrimSpace(options.Provider))
+	switch {
+	case provider == "" || provider == "piper":
+		status, pack, modelPath, configPath, err := resolvePiperVoice(root, options.Voice, allowRestricted)
 		if err != nil {
 			return voiceClip{}, err
 		}
 		return synthesizePiper(root, text, output, status, pack, modelPath, configPath, rate)
-	case "windows-sapi":
-		sapiVoice, err := resolveVoice(root, voice, "zh-CN")
+	case provider == "windows-sapi":
+		sapiVoice, err := resolveVoice(root, options.Voice, "zh-CN")
 		if err != nil {
 			return voiceClip{}, err
 		}
@@ -156,9 +176,91 @@ func synthesizeVoice(root, text, output, provider, voice string, rate, volume in
 		clip.License = "Windows SAPI system voice"
 		clip.CommercialUse = true
 		return clip, nil
+	case strings.HasPrefix(provider, "agent:"):
+		return synthesizeAgentVoice(root, text, output, rate, allowRestricted, options)
 	default:
-		return voiceClip{}, fmt.Errorf("TTS provider 尚未接入: %s", provider)
+		return voiceClip{}, fmt.Errorf("TTS provider 尚未接入: %s", options.Provider)
 	}
+}
+
+func synthesizeAgentVoice(root, text, output string, rate int, allowRestricted bool, options voiceSynthesisOptions) (voiceClip, error) {
+	if !options.CommercialUse && !allowRestricted {
+		return voiceClip{}, fmt.Errorf("声音 %s 的商用许可尚未确认；确认后传 allow_restricted_voice=true", options.Voice)
+	}
+	target, err := workspaceFile(root, output)
+	if err != nil {
+		return voiceClip{}, err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return voiceClip{}, err
+	}
+	serviceID := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(options.Provider)), "agent:"))
+	format := firstNonEmpty(strings.TrimSpace(options.Format), "wav")
+	speed := options.Speed
+	if speed == nil && rate != 0 {
+		value := math.Max(0.5, math.Min(2.0, 1.0+float64(rate)*0.02))
+		speed = &value
+	}
+	stem := strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
+	request := map[string]any{
+		"text":       text,
+		"format":     format,
+		"output_dir": filepath.Dir(target),
+		"filename":   stem,
+	}
+	if serviceID != "" {
+		request["service"] = "custom:" + serviceID
+	}
+	if strings.TrimSpace(options.Model) != "" {
+		request["model"] = strings.TrimSpace(options.Model)
+	}
+	if strings.TrimSpace(options.Voice) != "" {
+		request["voice"] = strings.TrimSpace(options.Voice)
+	}
+	if speed != nil {
+		request["speed"] = *speed
+	}
+	if len(options.ProviderOptions) > 0 {
+		request["provider_options"] = options.ProviderOptions
+	}
+	result, err := invokeHostCapability("media.audio.speech", request)
+	if err != nil {
+		return voiceClip{}, err
+	}
+	sourcePath := strings.TrimSpace(asString(result["path"]))
+	if sourcePath == "" {
+		return voiceClip{}, fmt.Errorf("Agent TTS did not return an audio path")
+	}
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return voiceClip{}, fmt.Errorf("Agent TTS artifact unavailable: %w", err)
+	}
+	defer source.Close()
+	destination, err := os.Create(target)
+	if err != nil {
+		return voiceClip{}, err
+	}
+	if _, err := io.Copy(destination, source); err != nil {
+		_ = destination.Close()
+		return voiceClip{}, err
+	}
+	if err := destination.Close(); err != nil {
+		return voiceClip{}, err
+	}
+	duration, err := probeAudioDuration(target)
+	if err != nil {
+		return voiceClip{}, err
+	}
+	hash, err := fileSHA256(target)
+	if err != nil {
+		return voiceClip{}, err
+	}
+	license := firstNonEmpty(strings.TrimSpace(options.License), firstNonEmpty(asString(result["license"]), "Fish Audio provider terms; verify voice rights"))
+	return voiceClip{
+		Text: text, Path: workspaceRelativePath(root, target), Provider: options.Provider, Voice: options.Voice, Rate: rate,
+		DurationSeconds: duration, EffectiveDuration: duration, Tempo: 1, License: license,
+		CommercialUse: options.CommercialUse, SHA256: hash,
+	}, nil
 }
 
 func synthesizePiper(root, text, output string, status audioRuntimeStatus, voice audioVoicePack, modelPath, configPath string, rate int) (voiceClip, error) {

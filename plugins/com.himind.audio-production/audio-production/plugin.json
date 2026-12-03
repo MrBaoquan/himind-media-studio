@@ -2,16 +2,27 @@
   "id": "com.himind.audio-production",
   "name": "音频制作",
   "author": "马宝全",
-  "categories": ["audio", "content-production"],
+  "categories": [
+    "audio-sound"
+  ],
   "description": "通用音频生成与组装：TTS、BGM、混音、响度 QA 与离线运行时安装；不接管项目、分镜和时间线。",
-  "release_notes": "首个音频制作 External Pack：Piper 离线 TTS、逐 beat 旁白、程序化 BGM、ffmpeg 混音、音频 QA 与 manifest。",
-  "version": "0.1.1",
+  "release_notes": "优先使用 Agent 统一注入的 ffmpeg/ffprobe，并声明运行环境；未注入时仍回落到系统 PATH。",
+  "version": "0.2.1",
   "entry": "bin/audio-production.exe",
   "runtime": "process-jsonrpc-stdio",
-  "platforms": ["windows-x64"],
+  "platforms": [
+    "windows-x64"
+  ],
   "min_agent_version": "0.3.40",
   "governance": "optional",
+  "package_role": "application",
   "plugin_dependencies": [],
+  "capability_dependencies": [
+    "media.provider.catalog",
+    "media.audio.voice.list",
+    "media.audio.speech",
+    "media.audio.transcribe"
+  ],
   "capabilities": [
     {
       "id": "audio.catalog",
@@ -20,11 +31,67 @@
       "availability": "local",
       "input_schema": {
         "type": "object",
-        "properties": {"workspace_root": {"type": "string"}},
-        "required": ["workspace_root"],
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
         "additionalProperties": false
       },
       "timeout_seconds": 30
+    },
+    {
+      "id": "audio.voice.list",
+      "description": "列出 Agent 云语音 Provider 的音色模型，供创作台选择和试听。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "voice_provider": {
+            "type": "string"
+          },
+          "value": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              },
+              "tag": {
+                "type": "string"
+              },
+              "self_only": {
+                "type": "boolean"
+              },
+              "page_size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page_number": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "voice_provider"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
     },
     {
       "id": "audio.runtime.install",
@@ -34,12 +101,22 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "runtime_id": {"type": "string"},
-          "dry_run": {"type": "boolean"},
-          "force": {"type": "boolean"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "runtime_id": {
+            "type": "string"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "force": {
+            "type": "boolean"
+          }
         },
-        "required": ["workspace_root"],
+        "required": [
+          "workspace_root"
+        ],
         "additionalProperties": false
       },
       "timeout_seconds": 1800
@@ -52,17 +129,140 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "creative_id": {"type": "string"},
-          "voice_provider": {"type": "string"},
-          "voice": {"type": "string"},
-          "voice_rate": {"type": "integer", "minimum": -10, "maximum": 10},
-          "voice_volume": {"type": "integer", "minimum": 0, "maximum": 100},
-          "allow_restricted_voice": {"type": "boolean"},
-          "output": {"type": "string"},
-          "value": {"type": "object"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "voice_provider": {
+            "type": "string"
+          },
+          "voice": {
+            "type": "string"
+          },
+          "voice_rate": {
+            "type": "integer",
+            "minimum": -10,
+            "maximum": 10
+          },
+          "voice_volume": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "voice_model": {
+            "type": "string"
+          },
+          "voice_license": {
+            "type": "string"
+          },
+          "voice_commercial_use": {
+            "type": "boolean"
+          },
+          "voice_speed": {
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 4
+          },
+          "voice_format": {
+            "type": "string",
+            "enum": [
+              "wav",
+              "mp3",
+              "opus"
+            ]
+          },
+          "provider_options": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "allow_restricted_voice": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "string"
+          },
+          "value": {
+            "type": "object"
+          }
         },
-        "required": ["workspace_root"],
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 600
+    },
+    {
+      "id": "audio.clip.regenerate",
+      "description": "只重配一个旁白 beat，更新 manifest、字幕并重新混音。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "beat_id": {
+            "type": "string"
+          },
+          "voice_provider": {
+            "type": "string"
+          },
+          "voice": {
+            "type": "string"
+          },
+          "voice_model": {
+            "type": "string"
+          },
+          "voice_license": {
+            "type": "string"
+          },
+          "voice_commercial_use": {
+            "type": "boolean"
+          },
+          "voice_speed": {
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 4
+          },
+          "voice_format": {
+            "type": "string",
+            "enum": [
+              "wav",
+              "mp3",
+              "opus"
+            ]
+          },
+          "provider_options": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "voice_rate": {
+            "type": "integer",
+            "minimum": -10,
+            "maximum": 10
+          },
+          "voice_volume": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "allow_restricted_voice": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "beat_id",
+          "voice_provider"
+        ],
         "additionalProperties": false
       },
       "timeout_seconds": 600
@@ -75,13 +275,27 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "creative_id": {"type": "string"},
-          "bgm_preset": {"type": "string"},
-          "duration_seconds": {"type": "number", "minimum": 1, "maximum": 600},
-          "output": {"type": "string"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "bgm_preset": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "output": {
+            "type": "string"
+          }
         },
-        "required": ["workspace_root"],
+        "required": [
+          "workspace_root"
+        ],
         "additionalProperties": false
       },
       "timeout_seconds": 600
@@ -94,17 +308,47 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "creative_id": {"type": "string"},
-          "voice_clips": {"type": "array", "items": {"type": "object"}},
-          "bgm_path": {"type": "string"},
-          "duration_seconds": {"type": "number", "minimum": 1, "maximum": 600},
-          "voice_gain_db": {"type": "number", "minimum": -30, "maximum": 30},
-          "bgm_gain_db": {"type": "number", "minimum": -60, "maximum": 10},
-          "ducking": {"type": "boolean"},
-          "output": {"type": "string"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "voice_clips": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "bgm_path": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "voice_gain_db": {
+            "type": "number",
+            "minimum": -30,
+            "maximum": 30
+          },
+          "bgm_gain_db": {
+            "type": "number",
+            "minimum": -60,
+            "maximum": 10
+          },
+          "ducking": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "string"
+          }
         },
-        "required": ["workspace_root", "voice_clips"],
+        "required": [
+          "workspace_root",
+          "voice_clips"
+        ],
         "additionalProperties": false
       },
       "timeout_seconds": 900
@@ -117,12 +361,23 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "path": {"type": "string"},
-          "creative_id": {"type": "string"},
-          "expected_duration_seconds": {"type": "number", "minimum": 0}
+          "workspace_root": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_duration_seconds": {
+            "type": "number",
+            "minimum": 0
+          }
         },
-        "required": ["workspace_root"],
+        "required": [
+          "workspace_root"
+        ],
         "additionalProperties": false
       },
       "timeout_seconds": 300
@@ -135,10 +390,17 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "creative_id": {"type": "string"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
         },
-        "required": ["workspace_root", "creative_id"],
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
         "additionalProperties": false
       },
       "timeout_seconds": 30
@@ -151,26 +413,245 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "creative_id": {"type": "string"},
-          "project_id": {"type": "string"},
-          "voice_provider": {"type": "string"},
-          "voice": {"type": "string"},
-          "voice_rate": {"type": "integer", "minimum": -10, "maximum": 10},
-          "voice_volume": {"type": "integer", "minimum": 0, "maximum": 100},
-          "allow_restricted_voice": {"type": "boolean"},
-          "voice_gain_db": {"type": "number", "minimum": -30, "maximum": 30},
-          "bgm_preset": {"type": "string"},
-          "bgm_gain_db": {"type": "number", "minimum": -60, "maximum": 10},
-          "ducking": {"type": "boolean"},
-          "duration_seconds": {"type": "number", "minimum": 1, "maximum": 600},
-          "max_chars": {"type": "integer", "minimum": 6, "maximum": 60},
-          "min_cue_seconds": {"type": "number", "minimum": 0.4, "maximum": 5}
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "voice_provider": {
+            "type": "string"
+          },
+          "voice": {
+            "type": "string"
+          },
+          "voice_rate": {
+            "type": "integer",
+            "minimum": -10,
+            "maximum": 10
+          },
+          "voice_volume": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "voice_model": {
+            "type": "string"
+          },
+          "voice_license": {
+            "type": "string"
+          },
+          "voice_commercial_use": {
+            "type": "boolean"
+          },
+          "voice_speed": {
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 4
+          },
+          "voice_format": {
+            "type": "string",
+            "enum": [
+              "wav",
+              "mp3",
+              "opus"
+            ]
+          },
+          "provider_options": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "allow_restricted_voice": {
+            "type": "boolean"
+          },
+          "voice_gain_db": {
+            "type": "number",
+            "minimum": -30,
+            "maximum": 30
+          },
+          "bgm_preset": {
+            "type": "string"
+          },
+          "bgm_gain_db": {
+            "type": "number",
+            "minimum": -60,
+            "maximum": 10
+          },
+          "ducking": {
+            "type": "boolean"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "max_chars": {
+            "type": "integer",
+            "minimum": 6,
+            "maximum": 60
+          },
+          "min_cue_seconds": {
+            "type": "number",
+            "minimum": 0.4,
+            "maximum": 5
+          }
         },
-        "required": ["workspace_root", "creative_id"],
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
         "additionalProperties": false
       },
       "timeout_seconds": 1200
+    },
+    {
+      "id": "audio.align",
+      "description": "把旁白文本对齐为逐词时间戳。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "voice_clips": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "audio.alignment.get",
+      "description": "读取逐词对齐结果。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "alignment_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "audio.subtitle.from-alignment",
+      "description": "从逐词时间戳生成对齐字幕 cues。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "alignment_path": {
+            "type": "string"
+          },
+          "max_chars": {
+            "type": "integer",
+            "minimum": 6,
+            "maximum": 60
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "audio.qa.sync",
+      "description": "检查字幕 cues 与逐词时间戳同步。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "alignment_path": {
+            "type": "string"
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "audio.qa.intelligibility",
+      "description": "比较脚本与 ASR 转写，返回可懂度评分。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          },
+          "transcript": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
     }
   ],
   "permissions": [
@@ -179,6 +660,12 @@
     "process.node",
     "network.package-registry"
   ],
+    "environment": [
+    { "id": "ffmpeg", "constraint": ">=6", "required": false, "fallback": "degrade" },
+    { "id": "ffprobe", "constraint": ">=6", "required": false, "fallback": "degrade" }
+  ],
   "capability_namespace": "audio",
-  "distribution_targets": ["github"]
+  "distribution_targets": [
+    "github"
+  ]
 }

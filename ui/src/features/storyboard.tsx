@@ -1,15 +1,10 @@
 import {useEffect, useRef, useState} from 'react';
-import {ExternalLink, FileVideo, Loader2, Play} from 'lucide-react';
-import {callCapability} from '../api/capability';
+import {CheckCircle2, ExternalLink, Film, Loader2, Maximize2, MonitorPlay, Play, RefreshCw} from 'lucide-react';
+import {callCapability, readArtifactText} from '../api/capability';
+import {UserError} from '../components/ui';
+import {useArtifactBlob} from './timeline/hooks';
+import {humanizeMediaKind, humanizeRenderer, humanizeTemplate} from '../utils/userFacing';
 import type {Recipe} from '../types';
-
-/**
- * 预览面板 —— **不自己画任何东西**。
- *
- * 画面由渲染器产出（preview.player 生成的单文件 HTML），这里只负责
- * 取回 artifact 并内嵌播放。创作台不认识"地图/线路/图表"，
- * 否则每加一个题材都要改外壳。
- */
 
 type ProjectArtifact = {
   artifact_id: string;
@@ -27,22 +22,35 @@ type ProjectDetailLite = {
   artifacts?: ProjectArtifact[];
 };
 
+type VideoMeta = {
+  duration: number;
+  width: number;
+  height: number;
+};
+
 function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0 B';
   if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MB`;
   if (value >= 1024) return `${(value / 1024).toFixed(0)} KB`;
   return `${value} B`;
 }
+
 function aspectRatioLabel(width: number, height: number): string {
   const gcd = (a: number, b: number): number => (b === 0 ? Math.abs(a) : gcd(b, a % b));
   const divisor = gcd(width, height) || 1;
   return `${width / divisor}:${height / divisor}`;
 }
-function decodeBase64Utf8(base64: string): string {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new TextDecoder('utf-8').decode(bytes);
+
+function canvasLabel(recipe: Recipe | null): string {
+  if (!recipe) return '画幅未设置';
+  return `${recipe.canvas.width}×${recipe.canvas.height} · ${recipe.canvas.fps}fps`;
+}
+
+function durationLabel(seconds?: number): string {
+  if (!seconds || seconds <= 0) return '—';
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return minutes ? `${minutes}:${String(rest).padStart(2, '0')}` : `${rest} 秒`;
 }
 
 export function PreviewPane({
@@ -54,7 +62,6 @@ export function PreviewPane({
   recipe: Recipe | null;
   workspace: string;
   projectId: string | null;
-  /** 页头按钮与面板按钮共用同一条生成链路；每次自增触发一次生成。 */
   generateSignal: number;
 }) {
   const [html, setHtml] = useState<string | null>(null);
@@ -63,9 +70,14 @@ export function PreviewPane({
   const [latestVideo, setLatestVideo] = useState<ProjectArtifact | null>(null);
   const [artifacts, setArtifacts] = useState<ProjectArtifact[]>([]);
   const [openingVideo, setOpeningVideo] = useState(false);
+  const [mode, setMode] = useState<'final' | 'motion'>('final');
+  const [videoMeta, setVideoMeta] = useState<VideoMeta | null>(null);
   const generationRef = useRef(0);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const latestVideoBlob = useArtifactBlob(workspace, latestVideo?.artifact_id, Boolean(latestVideo), latestVideo?.kind);
 
-  // 切换项目必须丢弃上一个项目的 iframe，避免项目树已经切了、画面还是旧的。
   useEffect(() => {
     generationRef.current += 1;
     setHtml(null);
@@ -73,6 +85,8 @@ export function PreviewPane({
     setBusy(false);
     setLatestVideo(null);
     setArtifacts([]);
+    setMode('final');
+    setVideoMeta(null);
   }, [projectId]);
 
   useEffect(() => {
@@ -94,9 +108,7 @@ export function PreviewPane({
         }
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [projectId, workspace]);
 
   async function openLatestVideo() {
@@ -107,7 +119,7 @@ export function PreviewPane({
       await callCapability('media.workbench.artifact.open', {
         workspace_root: workspace,
         artifact_id: latestVideo.artifact_id,
-        open_mode: 'file',
+        mode: 'file',
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -115,12 +127,6 @@ export function PreviewPane({
       setOpeningVideo(false);
     }
   }
-
-  useEffect(() => {
-    if (generateSignal > 0) void generate();
-    // generate 读取的是当前 projectId/workspace；这里只跟随外部触发信号。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generateSignal]);
 
   async function generate() {
     if (!projectId) return;
@@ -134,14 +140,11 @@ export function PreviewPane({
       });
       if (token !== generationRef.current) return;
       const artifactId = preview?.artifact?.artifact_id ?? '';
-      if (!artifactId) throw new Error('渲染器没有返回预览产物');
-      const read = await callCapability<{base64?: string}>('media.workbench.artifact.read', {
-        workspace_root: workspace,
-        artifact_id: artifactId,
-      });
-      if (!read?.base64) throw new Error('预览产物读取失败');
+      if (!artifactId) throw new Error('预览文件没有生成完成，请重试。');
+      const nextHtml = await readArtifactText(workspace, artifactId);
       if (token !== generationRef.current) return;
-      setHtml(decodeBase64Utf8(read.base64));
+      setHtml(nextHtml);
+      setMode('motion');
     } catch (err) {
       if (token === generationRef.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -149,79 +152,120 @@ export function PreviewPane({
     }
   }
 
-  const latestVideoCard = latestVideo ? (
-    <div className="mb-2 flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left" style={{border: '1px solid var(--line)', background: 'var(--ink-850)'}}>
-      <div className="flex min-w-0 items-center gap-2">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md" style={{background: 'var(--accent-soft)', color: 'var(--accent)'}}>
-          <FileVideo size={15} />
-        </div>
-        <div className="min-w-0">
-          <div className="truncate text-[11.5px] font-medium">最新成片 · {latestVideo.kind}</div>
-          <div className="truncate font-mono text-[10px]" style={{color: 'var(--fg-dim)'}}>
-            {latestVideo.artifact_id} · {formatBytes(latestVideo.size)} · {latestVideo.renderer ?? 'renderer'} · 产物 {artifacts.length}
-          </div>
-        </div>
-      </div>
-      <button type="button" className="btn shrink-0" onClick={() => void openLatestVideo()} disabled={openingVideo}>
-        {openingVideo ? <Loader2 size={11} className="animate-spin" /> : <ExternalLink size={11} />}
-        {openingVideo ? '打开中…' : '打开成片'}
-      </button>
-    </div>
-  ) : null;
+  useEffect(() => {
+    if (generateSignal > 0) void generate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generateSignal]);
 
-
-  if (html) {
-    return (
-      <div className="flex h-full flex-col p-3">
-        {latestVideoCard}
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-[11px]" style={{color: 'var(--fg-dim)'}}>动效预览（渲染器产出）</span>
-          <button type="button" className="btn btn-ghost" onClick={() => void generate()} disabled={busy}>
-            <Play size={11} />
-            重新生成
-          </button>
-        </div>
-        <iframe
-          title="动效预览"
-          srcDoc={html}
-          sandbox="allow-scripts allow-same-origin"
-          className="min-h-0 flex-1 rounded-lg"
-          style={{border: '1px solid var(--line)', background: '#0a0f1f'}}
-        />
-        {error ? <div className="mt-2 text-[11px]" style={{color: 'var(--err)'}}>{error}</div> : null}
-      </div>
-    );
+  async function enterFullscreen() {
+    const target = mode === 'final' ? videoRef.current : mode === 'motion' ? iframeRef.current : stageRef.current;
+    try { await target?.requestFullscreen(); } catch { /* Browser may reject fullscreen outside a gesture. */ }
   }
 
   const canvas = recipe?.canvas;
-  const isWide = (canvas?.width ?? 1080) >= (canvas?.height ?? 1920);
-  const ratio = canvas ? aspectRatioLabel(canvas.width, canvas.height) : '9:16';
-  const previewSize = isWide ? {width: 208, height: 117} : {width: 132, height: 234};
+  const isPortrait = Boolean(canvas && canvas.width < canvas.height);
+  const ratio = canvas ? aspectRatioLabel(canvas.width, canvas.height) : '16:9';
+  const duration = videoMeta?.duration ?? recipe?.duration_seconds ?? 0;
+  const stageError = latestVideoBlob.error || error;
+  const hasFinal = Boolean(latestVideo);
+  const hasMotion = Boolean(html);
+  const showingFinal = mode === 'final' && hasFinal;
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-      <div
-        className="flex items-center justify-center rounded-xl"
-        style={{...previewSize, background: 'linear-gradient(180deg,#0f1629,#131b33)', border: '1px solid var(--line)'}}
-      >
-        <span className="text-[11px]" style={{color: 'var(--fg-dim)'}}>{ratio}</span>
-      </div>
-      <div className="text-[12.5px]" style={{color: 'var(--fg-muted)'}}>
-        {recipe ? recipe.title ?? '未命名项目' : '未选择项目'}
-      </div>
-      {recipe ? (
-        <div className="text-[11px]" style={{color: 'var(--fg-dim)'}}>
-          {recipe.template_id} · {recipe.duration_seconds}s · {recipe.canvas.width}×{recipe.canvas.height}
+    <div className="preview-workbench">
+      <div className="preview-toolbar">
+        <div className="preview-toolbar-title">
+          <span className="preview-toolbar-icon"><MonitorPlay size={17} /></span>
+          <div>
+            <h2>{recipe?.title || '节目预览'}</h2>
+            <p>{humanizeTemplate(recipe?.template_id)} · {ratio} · {durationLabel(duration)}</p>
+          </div>
         </div>
-      ) : null}
-      {latestVideoCard}
-      <button type="button" className="btn btn-primary mt-1" onClick={() => void generate()} disabled={!projectId || busy}>
-        {busy ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-        {busy ? '生成中…' : '生成动效预览'}
-      </button>
-      {error ? <div className="max-w-[420px] text-[11px]" style={{color: 'var(--err)'}}>{error}</div> : null}
-      <div className="max-w-[380px] text-[10.5px] leading-relaxed" style={{color: 'var(--fg-dim)'}}>
-        预览由渲染器生成后回传，创作台不绘制画面。
+        <div className="preview-toolbar-actions">
+          <div className="preview-mode-switch" role="tablist" aria-label="预览类型">
+            <button type="button" role="tab" aria-selected={mode === 'final'} data-active={mode === 'final'} onClick={() => setMode('final')} disabled={!hasFinal}>成片</button>
+            <button type="button" role="tab" aria-selected={mode === 'motion'} data-active={mode === 'motion'} onClick={() => setMode('motion')} disabled={!hasMotion}>动效预览</button>
+          </div>
+          {mode === 'motion' || !hasMotion ? (
+            <button type="button" className="btn" onClick={() => void generate()} disabled={busy}>
+              {busy ? <Loader2 size={12} className="animate-spin" /> : mode === 'motion' ? <RefreshCw size={12} /> : <Play size={12} />}
+              {busy ? '正在生成…' : mode === 'motion' ? '重新生成' : '生成动效预览'}
+            </button>
+          ) : null}
+          <button type="button" className="btn" onClick={() => void enterFullscreen()} disabled={!hasFinal && !hasMotion}>
+            <Maximize2 size={12} />全屏
+          </button>
+          <button type="button" className="btn" onClick={() => void openLatestVideo()} disabled={!latestVideo || openingVideo}>
+            {openingVideo ? <Loader2 size={12} className="animate-spin" /> : <ExternalLink size={12} />}
+            {openingVideo ? '打开中…' : '系统播放器'}
+          </button>
+        </div>
+      </div>
+
+      <div className="preview-stage-area">
+        <div ref={stageRef} className={`preview-stage-frame ${isPortrait ? 'is-portrait' : 'is-landscape'}`} style={{aspectRatio: canvas ? `${canvas.width} / ${canvas.height}` : '16 / 9'}}>
+          <div className="preview-stage-badge">
+            <span>{mode === 'final' ? '成片' : '动效预览'}</span>
+            <span>{canvasLabel(recipe)}</span>
+          </div>
+
+          {showingFinal && latestVideoBlob.loading ? (
+            <div className="preview-stage-empty"><Loader2 size={22} className="animate-spin" /><span>正在载入成片…</span></div>
+          ) : null}
+
+          {showingFinal && latestVideoBlob.url ? (
+            <video
+              key={latestVideo?.artifact_id}
+              ref={videoRef}
+              src={latestVideoBlob.url}
+              controls
+              playsInline
+              preload="metadata"
+              onLoadedMetadata={(event) => {
+                const video = event.currentTarget;
+                setVideoMeta({duration: video.duration, width: video.videoWidth, height: video.videoHeight});
+              }}
+            />
+          ) : null}
+
+          {mode === 'motion' && html ? (
+            <iframe
+              ref={iframeRef}
+              title="动效预览"
+              srcDoc={html}
+              sandbox="allow-scripts allow-same-origin"
+            />
+          ) : null}
+
+          {!showingFinal && !(mode === 'motion' && html) && !latestVideoBlob.loading ? (
+            <div className="preview-stage-empty">
+              <span className="preview-empty-icon"><Film size={26} /></span>
+              <strong>{hasFinal ? '成片预览不可用' : '还没有可预览的成片'}</strong>
+              <span>{hasFinal ? '可以重试载入，或使用系统播放器打开。' : '生成动效预览，或完成渲染后在这里检查画面。'}</span>
+              <button type="button" className="btn btn-primary" onClick={() => void generate()} disabled={!projectId || busy}>
+                {busy ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
+                {busy ? '正在生成…' : '生成动效预览'}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {stageError ? <div className="preview-error-slot"><UserError error={stageError} context={mode === 'motion' ? '生成动效预览' : '载入成片预览'} onRetry={() => void (mode === 'motion' ? generate() : latestVideoBlob.url ? openLatestVideo() : generate())} compact /></div> : null}
+
+      <div className="preview-meta-strip">
+        <div className="preview-meta-item"><span>画幅</span><strong>{ratio} · {canvasLabel(recipe)}</strong></div>
+        <div className="preview-meta-item"><span>时长</span><strong>{durationLabel(duration)}</strong></div>
+        <div className="preview-meta-item"><span>成片文件</span><strong>{latestVideo ? `${formatBytes(latestVideo.size)} · ${humanizeRenderer(latestVideo.renderer)}` : '尚未生成'}</strong></div>
+        <div className="preview-meta-status" data-ready={Boolean(hasFinal)}>
+          {hasFinal ? <CheckCircle2 size={13} /> : <Film size={13} />}
+          <span>{hasFinal ? `成片已就绪 · ${humanizeMediaKind(latestVideo?.kind)}` : '等待成片'}</span>
+        </div>
+      </div>
+
+      <div className="preview-bottom-note">
+        <span>{hasMotion ? '动效预览用于检查节奏、转场和字幕位置。' : '生成动效预览后，成片与动效预览可在这里切换。'}</span>
+        <span>文件 {artifacts.length} 个</span>
       </div>
     </div>
   );

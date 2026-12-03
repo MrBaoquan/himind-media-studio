@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -57,52 +58,68 @@ type timelineTransition struct {
 }
 
 type timelineClip struct {
-	ID             string              `json:"id"`
-	MediaID        string              `json:"media_id,omitempty"`
-	TrackID        string              `json:"track_id"`
-	StartFrame     int                 `json:"start_frame"`
-	DurationFrames int                 `json:"duration_frames"`
-	SourceInFrame  int                 `json:"source_in_frame,omitempty"`
-	SourceOutFrame int                 `json:"source_out_frame,omitempty"`
-	Speed          float64             `json:"speed,omitempty"`
-	LinkedGroup    string              `json:"linked_group,omitempty"`
-	Locked         bool                `json:"locked,omitempty"`
-	Text           string              `json:"text,omitempty"`
-	Transform      *timelineTransform  `json:"transform,omitempty"`
-	Color          *timelineColor      `json:"color,omitempty"`
-	TransitionIn   *timelineTransition `json:"transition_in,omitempty"`
-	TransitionOut  *timelineTransition `json:"transition_out,omitempty"`
-	VolumeDB       float64             `json:"volume_db,omitempty"`
-	Opacity        float64             `json:"opacity,omitempty"`
+	ID               string              `json:"id"`
+	MediaID          string              `json:"media_id,omitempty"`
+	TrackID          string              `json:"track_id"`
+	StartFrame       int                 `json:"start_frame"`
+	DurationFrames   int                 `json:"duration_frames"`
+	SourceInFrame    int                 `json:"source_in_frame,omitempty"`
+	SourceOutFrame   int                 `json:"source_out_frame,omitempty"`
+	Speed            float64             `json:"speed,omitempty"`
+	LinkedGroup      string              `json:"linked_group,omitempty"`
+	Locked           bool                `json:"locked,omitempty"`
+	Text             string              `json:"text,omitempty"`
+	TextStyle        *timelineTextStyle  `json:"text_style,omitempty"`
+	Transform        *timelineTransform  `json:"transform,omitempty"`
+	Color            *timelineColor      `json:"color,omitempty"`
+	TransitionIn     *timelineTransition `json:"transition_in,omitempty"`
+	TransitionOut    *timelineTransition `json:"transition_out,omitempty"`
+	VolumeDB         float64             `json:"volume_db,omitempty"`
+	Opacity          *float64            `json:"opacity,omitempty"`
+	SourceCreativeID string              `json:"source_creative_id,omitempty"`
+	SourceSceneID    string              `json:"source_scene_id,omitempty"`
+	SourceShotID     string              `json:"source_shot_id,omitempty"`
+	SourceTakeID     string              `json:"source_take_id,omitempty"`
+	SourceAssetID    string              `json:"source_asset_id,omitempty"`
+	SourceAnchorID   string              `json:"source_anchor_id,omitempty"`
+	SourceArtifactID string              `json:"source_artifact_id,omitempty"`
 }
 
 type timelineMediaRef struct {
-	ID             string `json:"id"`
-	Kind           string `json:"kind"`
-	URI            string `json:"uri"`
-	ProxyURI       string `json:"proxy_uri,omitempty"`
-	SHA256         string `json:"sha256,omitempty"`
-	DurationFrames int    `json:"duration_frames,omitempty"`
-	Width          int    `json:"width,omitempty"`
-	Height         int    `json:"height,omitempty"`
-	FPS            string `json:"fps,omitempty"`
-	ColorSpace     string `json:"color_space,omitempty"`
-	License        string `json:"license,omitempty"`
+	ID                   string   `json:"id"`
+	Kind                 string   `json:"kind"`
+	URI                  string   `json:"uri"`
+	ProxyURI             string   `json:"proxy_uri,omitempty"`
+	SHA256               string   `json:"sha256,omitempty"`
+	DurationFrames       int      `json:"duration_frames,omitempty"`
+	VideoDurationSeconds float64  `json:"video_duration_seconds,omitempty"`
+	AudioDurationSeconds float64  `json:"audio_duration_seconds,omitempty"`
+	Width                int      `json:"width,omitempty"`
+	Height               int      `json:"height,omitempty"`
+	FPS                  string   `json:"fps,omitempty"`
+	ColorSpace           string   `json:"color_space,omitempty"`
+	License              string   `json:"license,omitempty"`
+	SourceAssetID        string   `json:"source_asset_id,omitempty"`
+	SourceManifestRef    string   `json:"source_manifest_ref,omitempty"`
+	SourceManifestRefs   []string `json:"source_manifest_refs,omitempty"`
+	RightsStatus         string   `json:"rights_status,omitempty"`
+	CommercialUse        *bool    `json:"commercial_use,omitempty"`
 }
 
 type timelineTrack struct {
-	ID       string         `json:"id"`
-	Kind     string         `json:"kind"`
-	Index    int            `json:"index"`
-	Role     string         `json:"role,omitempty"`
-	Height   int            `json:"height,omitempty"`
-	Name     string         `json:"name,omitempty"`
-	Color    string         `json:"color,omitempty"`
-	VolumeDB float64        `json:"volume_db,omitempty"`
-	Muted    bool           `json:"muted"`
-	Solo     bool           `json:"solo,omitempty"`
-	Locked   bool           `json:"locked"`
-	Clips    []timelineClip `json:"clips"`
+	FontFamily string         `json:"font_family,omitempty"`
+	ID         string         `json:"id"`
+	Kind       string         `json:"kind"`
+	Index      int            `json:"index"`
+	Role       string         `json:"role,omitempty"`
+	Height     int            `json:"height,omitempty"`
+	Name       string         `json:"name,omitempty"`
+	Color      string         `json:"color,omitempty"`
+	VolumeDB   float64        `json:"volume_db,omitempty"`
+	Muted      bool           `json:"muted"`
+	Solo       bool           `json:"solo,omitempty"`
+	Locked     bool           `json:"locked"`
+	Clips      []timelineClip `json:"clips"`
 }
 
 type timelineDoc struct {
@@ -117,6 +134,7 @@ type timelineDoc struct {
 }
 
 type timelineCommand struct {
+	FontFamily       *string       `json:"font_family,omitempty"`
 	CommandID        string        `json:"command_id,omitempty"`
 	Op               string        `json:"op"`
 	ExpectedRevision int           `json:"expected_revision,omitempty"`
@@ -128,8 +146,12 @@ type timelineCommand struct {
 	DurationFrames   int           `json:"duration_frames,omitempty"`
 	DeltaFrames      int           `json:"delta_frames,omitempty"`
 	Ripple           bool          `json:"ripple,omitempty"`
+	RippleFollow     bool          `json:"ripple_follow,omitempty"`
 	LinkedGroup      string        `json:"linked_group,omitempty"`
 	ClipIDs          []string      `json:"clip_ids,omitempty"`
+	TextParts        []string      `json:"text_parts,omitempty"`
+	Joiner           string        `json:"joiner,omitempty"`
+	FillGap          bool          `json:"fill_gap,omitempty"`
 	Speed            *float64      `json:"speed,omitempty"`
 	TrackKind        string        `json:"track_kind,omitempty"`
 	TrackRole        string        `json:"track_role,omitempty"`
@@ -173,17 +195,19 @@ func sortTrackClips(track *timelineTrack) {
 }
 
 func applyTimelineCommands(doc timelineDoc, commands []timelineCommand) (timelineDoc, []string) {
+	original := doc
+	doc = timelineEditCopy(doc)
 	if doc.Schema == "" {
 		doc.Schema = "himind.timeline.v1"
 	}
 	revision := doc.Revision
 	for _, command := range commands {
 		if command.ExpectedRevision > 0 && command.ExpectedRevision != revision {
-			return doc, []string{fmt.Sprintf("REVISION_CONFLICT: expected %d, current %d", command.ExpectedRevision, revision)}
+			return original, []string{fmt.Sprintf("REVISION_CONFLICT: expected %d, current %d", command.ExpectedRevision, revision)}
 		}
 		next, blockers := applyTimelineCommand(doc, command)
 		if len(blockers) > 0 {
-			return doc, blockers
+			return original, blockers
 		}
 		doc = next
 		revision++
@@ -196,6 +220,10 @@ func applyTimelineCommand(doc timelineDoc, command timelineCommand) (timelineDoc
 	switch command.Op {
 	case "blade":
 		return timelineBlade(doc, command)
+	case "split_subtitle":
+		return timelineSplitSubtitle(doc, command)
+	case "merge_subtitles":
+		return timelineMergeSubtitles(doc, command)
 	case "lift":
 		return timelineLift(doc, command, false)
 	case "ripple_delete":
@@ -228,6 +256,8 @@ func applyTimelineCommand(doc timelineDoc, command timelineCommand) (timelineDoc
 		return timelineRemoveTrack(doc, command)
 	case "set_track_state":
 		return timelineSetTrackState(doc, command)
+	case "set_track_font":
+		return timelineSetTrackFont(doc, command)
 	case "set_track_height":
 		return timelineSetTrackHeight(doc, command)
 	case "reorder_track":
@@ -243,6 +273,9 @@ func timelineBlade(doc timelineDoc, command timelineCommand) (timelineDoc, []str
 		return doc, []string{"TRACK_NOT_FOUND: " + command.TrackID}
 	}
 	track := &doc.Tracks[trackIndex]
+	if track.Locked {
+		return doc, []string{"TRACK_LOCKED: " + track.ID}
+	}
 	clipIndex := timelineClipIndex(track, command.ClipID)
 	if clipIndex < 0 {
 		return doc, []string{"CLIP_NOT_FOUND: " + command.ClipID}
@@ -255,12 +288,19 @@ func timelineBlade(doc timelineDoc, command timelineCommand) (timelineDoc, []str
 		return doc, []string{"BLADE_OUTSIDE_CLIP: " + clip.ID}
 	}
 	leftDuration := command.AtFrame - clip.StartFrame
-	right := clip
+	left, blockers := timelineSliceClip(clip, track.Kind, 0, leftDuration)
+	if len(blockers) > 0 {
+		return doc, blockers
+	}
+	right, blockers := timelineSliceClip(clip, track.Kind, leftDuration, clip.DurationFrames)
+	if len(blockers) > 0 {
+		return doc, blockers
+	}
 	right.ID = fmt.Sprintf("%s-b%d", clip.ID, command.AtFrame)
-	right.StartFrame = command.AtFrame
-	right.DurationFrames = clip.DurationFrames - leftDuration
-	right.SourceInFrame = clip.SourceInFrame + leftDuration
-	track.Clips[clipIndex].DurationFrames = leftDuration
+	if timelineClipIndex(track, right.ID) >= 0 {
+		return doc, []string{"CLIP_ID_DUPLICATE: " + right.ID}
+	}
+	track.Clips[clipIndex] = left
 	track.Clips = append(track.Clips, right)
 	sortTrackClips(track)
 	return doc, nil
@@ -277,8 +317,35 @@ func timelineLift(doc timelineDoc, command timelineCommand, ripple bool) (timeli
 		return doc, []string{"CLIP_NOT_FOUND: " + command.ClipID}
 	}
 	clip := track.Clips[clipIndex]
+	if track.Locked {
+		return doc, []string{"TRACK_LOCKED: " + track.ID}
+	}
 	if clip.Locked {
 		return doc, []string{"CLIP_LOCKED: " + clip.ID}
+	}
+	if ripple {
+		for _, other := range track.Clips {
+			if other.ID == clip.ID {
+				continue
+			}
+			if other.StartFrame < clipEnd(clip) && clipEnd(other) > clip.StartFrame {
+				return doc, []string{"CLIP_RIPPLE_OVERLAP: " + other.ID}
+			}
+			if other.Locked && other.StartFrame >= clipEnd(clip) {
+				return doc, []string{"CLIP_LOCKED: " + other.ID}
+			}
+		}
+	}
+	if ripple && command.RippleFollow {
+		if primary := primaryVideoTrack(doc); primary == nil || primary.ID != track.ID {
+			return doc, []string{"RIPPLE_FOLLOW_PRIMARY_REQUIRED"}
+		}
+		next, blockers := timelineRippleFollowers(doc, clip.StartFrame, clipEnd(clip))
+		if len(blockers) > 0 {
+			return doc, blockers
+		}
+		doc = next
+		track = &doc.Tracks[trackIndex]
 	}
 	track.Clips = append(track.Clips[:clipIndex], track.Clips[clipIndex+1:]...)
 	if ripple {
@@ -304,7 +371,7 @@ func normalizeClip(clip timelineClip, trackID string) (timelineClip, []string) {
 	if clip.Speed <= 0 {
 		clip.Speed = 1
 	}
-	if clip.SourceOutFrame <= clip.SourceInFrame {
+	if clip.SourceInFrame < 0 || clip.SourceOutFrame <= clip.SourceInFrame {
 		return clip, []string{"CLIP_SOURCE_RANGE_INVALID"}
 	}
 	if clip.ID == "" {
@@ -325,7 +392,16 @@ func timelineInsert(doc timelineDoc, command timelineCommand, overwrite bool) (t
 	if trackIndex < 0 {
 		return doc, []string{"TRACK_NOT_FOUND: " + trackID}
 	}
-	clip, blockers := normalizeClip(*command.Clip, trackID)
+	clip := *command.Clip
+	var blockers []string
+	if doc.Tracks[trackIndex].Kind == "subtitle" {
+		clip.TrackID = trackID
+		if clip.ID == "" || strings.TrimSpace(clip.Text) == "" || clip.DurationFrames <= 0 {
+			blockers = []string{"TEXT_CLIP_INVALID"}
+		}
+	} else {
+		clip, blockers = normalizeClip(clip, trackID)
+	}
 	if len(blockers) > 0 {
 		return doc, blockers
 	}
@@ -333,68 +409,41 @@ func timelineInsert(doc timelineDoc, command timelineCommand, overwrite bool) (t
 	if track.Locked {
 		return doc, []string{"TRACK_LOCKED: " + trackID}
 	}
+	if track.Kind != "subtitle" && !timelineSourceEndWithinMedia(doc, track.Kind, clip.MediaID, clip.SourceOutFrame) {
+		return doc, []string{"CLIP_SOURCE_RANGE_INVALID: " + clip.ID}
+	}
 	at := command.AtFrame
 	if at < 0 {
 		at = 0
 	}
 	clip.StartFrame = at
+	if timelineClipIndex(track, clip.ID) >= 0 {
+		return doc, []string{"CLIP_ID_DUPLICATE: " + clip.ID}
+	}
+	var edited []timelineClip
 	if overwrite {
-		track.Clips = overwriteRange(track.Clips, at, at+clip.DurationFrames)
+		edited, blockers = timelineOverwriteClips(track.Clips, track.Kind, at, at+clip.DurationFrames)
 	} else {
-		track.Clips = splitSpanningClip(track.Clips, at)
-		for index := range track.Clips {
-			if track.Clips[index].StartFrame >= at {
-				track.Clips[index].StartFrame += clip.DurationFrames
+		edited, blockers = timelineSplitClips(track.Clips, track.Kind, at)
+		for index := range edited {
+			if edited[index].StartFrame >= at {
+				edited[index].StartFrame += clip.DurationFrames
 			}
 		}
 	}
-	track.Clips = append(track.Clips, clip)
+	if len(blockers) > 0 {
+		return doc, blockers
+	}
+	ids := map[string]bool{clip.ID: true}
+	for _, part := range edited {
+		if ids[part.ID] {
+			return doc, []string{"CLIP_ID_DUPLICATE: " + part.ID}
+		}
+		ids[part.ID] = true
+	}
+	track.Clips = append(edited, clip)
 	sortTrackClips(track)
 	return doc, nil
-}
-
-func splitSpanningClip(clips []timelineClip, at int) []timelineClip {
-	result := make([]timelineClip, 0, len(clips)+1)
-	for _, clip := range clips {
-		if at > clip.StartFrame && at < clipEnd(clip) {
-			left := clip
-			right := clip
-			right.ID = fmt.Sprintf("%s-s%d", clip.ID, at)
-			right.StartFrame = at
-			right.DurationFrames = clipEnd(clip) - at
-			right.SourceInFrame = clip.SourceInFrame + (at - clip.StartFrame)
-			left.DurationFrames = at - clip.StartFrame
-			result = append(result, left, right)
-			continue
-		}
-		result = append(result, clip)
-	}
-	return result
-}
-
-func overwriteRange(clips []timelineClip, start, end int) []timelineClip {
-	result := make([]timelineClip, 0, len(clips)+2)
-	for _, clip := range clips {
-		clipStart, clipStop := clip.StartFrame, clipEnd(clip)
-		if clipStop <= start || clipStart >= end {
-			result = append(result, clip)
-			continue
-		}
-		if clipStart < start {
-			left := clip
-			left.DurationFrames = start - clipStart
-			result = append(result, left)
-		}
-		if clipStop > end {
-			right := clip
-			right.ID = fmt.Sprintf("%s-o%d", clip.ID, end)
-			right.StartFrame = end
-			right.DurationFrames = clipStop - end
-			right.SourceInFrame = clip.SourceInFrame + (end - clipStart)
-			result = append(result, right)
-		}
-	}
-	return result
 }
 
 func timelineTrim(doc timelineDoc, command timelineCommand, ripple bool) (timelineDoc, []string) {
@@ -408,31 +457,22 @@ func timelineTrim(doc timelineDoc, command timelineCommand, ripple bool) (timeli
 		return doc, []string{"CLIP_NOT_FOUND: " + command.ClipID}
 	}
 	clip := &track.Clips[clipIndex]
-	if clip.Locked {
-		return doc, []string{"CLIP_LOCKED: " + clip.ID}
-	}
 	newDuration := command.DurationFrames
 	if newDuration <= 0 {
 		return doc, []string{"TRIM_DURATION_INVALID"}
 	}
-	delta := newDuration - clip.DurationFrames
-	oldEnd := clipEnd(*clip)
-	clip.DurationFrames = newDuration
-	if track.Kind != "subtitle" && clip.SourceInFrame+newDuration > clip.SourceOutFrame {
-		clip.SourceOutFrame = clip.SourceInFrame + newDuration
+	command.Edge = "right"
+	command.DeltaFrames = newDuration - clip.DurationFrames
+	command.Ripple = ripple
+	return timelineTrimEdge(doc, command)
+}
+
+func timelineSourceSpanForDuration(clip timelineClip, durationFrames int) int {
+	span := int(math.Round(float64(durationFrames) * clipSpeed(clip)))
+	if span < 1 {
+		return 1
 	}
-	if ripple {
-		for index := range track.Clips {
-			if track.Clips[index].ID != clip.ID && track.Clips[index].StartFrame >= oldEnd {
-				track.Clips[index].StartFrame += delta
-				if track.Clips[index].StartFrame < 0 {
-					track.Clips[index].StartFrame = 0
-				}
-			}
-		}
-	}
-	sortTrackClips(track)
-	return doc, nil
+	return span
 }
 
 func timelineLink(doc timelineDoc, command timelineCommand) (timelineDoc, []string) {
@@ -493,6 +533,9 @@ func validateTimeline(doc timelineDoc) []string {
 	seenTracks := map[string]bool{}
 	seenClips := map[string]bool{}
 	for _, track := range doc.Tracks {
+		if !validTimelineFont(track.FontFamily) {
+			blockers = append(blockers, "FONT_FAMILY_INVALID: "+track.ID)
+		}
 		if track.ID == "" || seenTracks[track.ID] {
 			blockers = append(blockers, "TRACK_ID_DUPLICATE_OR_EMPTY: "+track.ID)
 		}
@@ -525,6 +568,9 @@ func validateTimeline(doc timelineDoc) []string {
 			if clip.StartFrame < 0 {
 				blockers = append(blockers, "CLIP_START_NEGATIVE: "+clip.ID)
 			}
+			if !validateTextStyle(clip.TextStyle) {
+				blockers = append(blockers, "TEXT_STYLE_INVALID: "+clip.ID)
+			}
 			if track.Kind == "subtitle" {
 				if len([]rune(clip.Text)) == 0 {
 					blockers = append(blockers, "SUBTITLE_TEXT_REQUIRED: "+clip.ID)
@@ -533,7 +579,7 @@ func validateTimeline(doc timelineDoc) []string {
 				if clip.MediaID == "" {
 					blockers = append(blockers, "CLIP_MEDIA_REQUIRED: "+clip.ID)
 				}
-				if clip.SourceOutFrame <= clip.SourceInFrame {
+				if clip.SourceInFrame < 0 || clip.SourceOutFrame <= clip.SourceInFrame {
 					blockers = append(blockers, "CLIP_SOURCE_RANGE_INVALID: "+clip.ID)
 				}
 			}
@@ -543,8 +589,14 @@ func validateTimeline(doc timelineDoc) []string {
 			if clip.TransitionOut != nil && clip.TransitionOut.DurationFrames > clip.DurationFrames {
 				blockers = append(blockers, "TRANSITION_OUT_TOO_LONG: "+clip.ID)
 			}
-			if clip.Transform != nil && clip.Transform.Scale < 0 {
+			if clip.Transform != nil && (math.IsNaN(clip.Transform.Scale) || math.IsInf(clip.Transform.Scale, 0) || clip.Transform.Scale < 0 || clip.Transform.Scale > 4) {
 				blockers = append(blockers, "TRANSFORM_SCALE_INVALID: "+clip.ID)
+			}
+			if clip.Transform != nil && (math.IsNaN(clip.Transform.Rotation) || math.IsInf(clip.Transform.Rotation, 0)) {
+				blockers = append(blockers, "TRANSFORM_ROTATION_INVALID: "+clip.ID)
+			}
+			if clip.Opacity != nil && (math.IsNaN(*clip.Opacity) || math.IsInf(*clip.Opacity, 0) || *clip.Opacity < 0 || *clip.Opacity > 1) {
+				blockers = append(blockers, "CLIP_OPACITY_OUT_OF_RANGE: "+clip.ID)
 			}
 			if clip.Color != nil && len(clip.Color.Keyframes) > 0 {
 				lastFrame := -1
@@ -569,22 +621,12 @@ func timelineApply(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	next, blockers := applyTimelineCommands(in.Timeline, in.Commands)
 	if len(blockers) > 0 {
-		return map[string]any{"ok": false, "applied": false, "revision": next.Revision, "timeline": next, "blockers": blockers}, nil
+		return map[string]any{"ok": false, "state": "blocked", "applied": false, "persisted": false, "revision": next.Revision, "base_revision": in.Timeline.Revision, "timeline": next, "blockers": blockers}, nil
 	}
 	if validation := validateTimeline(next); len(validation) > 0 {
-		return map[string]any{"ok": false, "applied": true, "revision": next.Revision, "timeline": next, "blockers": validation}, nil
+		return map[string]any{"ok": false, "state": "blocked", "applied": true, "persisted": false, "revision": next.Revision, "base_revision": in.Timeline.Revision, "timeline": next, "blockers": validation}, nil
 	}
-	if strings.TrimSpace(in.ProjectID) != "" {
-		if root, workspaceErr := workspace(in.WorkspaceRoot); workspaceErr == nil {
-			if item, loadErr := loadProject(root, in.ProjectID); loadErr == nil {
-				startRevision := next.Revision - len(in.Commands) + 1
-				if logErr := appendTimelineCommandLog(root, item.ID, in.Commands, startRevision); logErr != nil {
-					return nil, himindjsonrpc.InternalError("append timeline command log: " + logErr.Error())
-				}
-			}
-		}
-	}
-	return map[string]any{"ok": true, "applied": true, "revision": next.Revision, "timeline": next, "blockers": []string{}}, nil
+	return map[string]any{"ok": true, "state": "preview", "applied": true, "persisted": false, "revision": next.Revision, "base_revision": in.Timeline.Revision, "timeline": next, "blockers": []string{}}, nil
 }
 
 func timelineValidate(in requestInput) (any, *himindjsonrpc.Error) {

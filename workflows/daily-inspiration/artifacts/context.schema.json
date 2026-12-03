@@ -1,0 +1,144 @@
+{
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "himind.media.inspiration.v1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "report_date": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 10
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "positioning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "daily_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "positioning",
+        "daily_limit"
+      ],
+      "additionalProperties": true
+    },
+    "profile_sha256": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "subscription": {
+      "type": "object"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "source_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "observed_at": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "freshness": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "id",
+          "source_id",
+          "kind",
+          "title",
+          "observed_at",
+          "freshness"
+        ],
+        "additionalProperties": true
+      },
+      "maxItems": 60,
+      "minItems": 0
+    },
+    "source_results": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "maxItems": 200,
+      "minItems": 0
+    },
+    "recent_idea_titles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "maxItems": 30,
+      "minItems": 0
+    },
+    "created_at": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "report_date",
+    "profile",
+    "profile_sha256",
+    "subscription",
+    "items",
+    "source_results",
+    "recent_idea_titles",
+    "created_at"
+  ],
+  "additionalProperties": true,
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

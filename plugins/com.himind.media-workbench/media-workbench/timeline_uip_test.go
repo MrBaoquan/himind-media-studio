@@ -115,12 +115,14 @@ func TestTimelineSemanticSearchFindsClipAndMedia(t *testing.T) {
 }
 
 func TestTrimEdgeLeftKeepsEndAndAdvancesSourceIn(t *testing.T) {
-	next, blockers := applyTimelineCommands(timelineEditFixture(), []timelineCommand{{Op: "trim_edge", TrackID: "V1", ClipID: "a", Edge: "left", DeltaFrames: 10}})
+	doc := timelineEditFixture()
+	doc.Tracks[0].Clips[0].SourceOutFrame = 60
+	next, blockers := applyTimelineCommands(doc, []timelineCommand{{Op: "trim_edge", TrackID: "V1", ClipID: "a", Edge: "left", DeltaFrames: 10}})
 	if len(blockers) > 0 {
 		t.Fatalf("blockers: %v", blockers)
 	}
 	clip := next.Tracks[0].Clips[0]
-	if clip.StartFrame != 10 || clip.DurationFrames != 50 || clip.SourceInFrame != 10 || clipEnd(clip) != 60 {
+	if clip.StartFrame != 10 || clip.DurationFrames != 50 || clip.SourceInFrame != 10 || clip.SourceOutFrame != 60 || clipEnd(clip) != 60 {
 		t.Fatalf("unexpected left trim: %+v", clip)
 	}
 }

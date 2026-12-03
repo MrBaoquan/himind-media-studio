@@ -22,7 +22,7 @@ func timelineCommandLogPath(root, projectID string) string {
 	return filepath.Join(root, metadataDir, projectDir, projectID, "timeline-commands.jsonl")
 }
 
-func appendTimelineCommandLog(root, projectID string, commands []timelineCommand, revision int) error {
+func appendTimelineCommandLog(root, projectID string, commands []timelineCommand, committedRevision int) error {
 	path := timelineCommandLogPath(root, projectID)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
@@ -33,8 +33,10 @@ func appendTimelineCommandLog(root, projectID string, commands []timelineCommand
 	}
 	defer file.Close()
 	writer := bufio.NewWriter(file)
-	for index, command := range commands {
-		entry := timelineCommandLogEntry{CommandID: command.CommandID, Op: command.Op, Revision: revision + index, Command: command, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	// The batch persists one snapshot. Every command points to that committed
+	// revision; preview revisions are not separately saved history entries.
+	for _, command := range commands {
+		entry := timelineCommandLogEntry{CommandID: command.CommandID, Op: command.Op, Revision: committedRevision, Command: command, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 		data, err := json.Marshal(entry)
 		if err != nil {
 			return err

@@ -1,42 +1,53 @@
-import {Activity, Boxes, ShieldCheck} from 'lucide-react';
-import type {ConstraintPayload, ProjectDetail} from '../types';
+import {Activity, Boxes, Flag, ShieldCheck} from 'lucide-react';
+import type {ProjectDetail} from '../types';
+import {humanizeJobStatus} from '../utils/userFacing';
+import {activeProductionJob, completedStageCount, qaStatusView, videoArtifacts} from '../utils/project-status';
 
 export function StatusBar({
   detail,
-  constraints,
   hosted,
+  stageDone,
+  contextLabel,
 }: {
   detail: ProjectDetail | null;
-  constraints: ConstraintPayload | null;
   hosted: boolean;
+  stageDone: Record<string, boolean>;
+  contextLabel?: string;
 }) {
-  const job = detail?.jobs?.[0];
-  const artifacts = detail?.artifacts?.length ?? 0;
-  const summary = constraints?.summary;
+  const job = activeProductionJob(detail?.jobs ?? []);
+  const videos = videoArtifacts(detail?.artifacts ?? []);
+  const qa = qaStatusView(videos);
+  const qaColor = qa.tone === 'ok' ? 'var(--ok)' : qa.tone === 'warn' ? 'var(--warn)' : qa.tone === 'err' ? 'var(--err)' : 'var(--fg-dim)';
+  const doneStages = completedStageCount(stageDone);
 
   return (
     <footer
-      className="flex items-center gap-4 px-3 text-[10.5px]"
+      className="studio-status-bar flex items-center gap-4 px-3 text-[10.5px]"
       style={{borderTop: '1px solid var(--line)', background: 'var(--ink-900)', color: 'var(--fg-dim)'}}
     >
-      <span className="flex items-center gap-1.5">
+      {contextLabel ? <span>{contextLabel}</span> : <><span className="flex items-center gap-1.5">
         <Activity size={11} />
-        {job ? `${job.status}${job.stage ? ' · ' + job.stage : ''} ${job.progress}%` : '无任务'}
+        {job ? `${humanizeJobStatus(job.status)} ${job.progress}%` : '无运行任务'}
       </span>
       <span className="flex items-center gap-1.5">
         <Boxes size={11} />
-        产物 {artifacts}
+        成片 {videos.length}
+      </span>
+      <span className="flex items-center gap-1.5" style={{color: qaColor}}>
+        <ShieldCheck size={11} />
+        成片检查 {qa.label}
       </span>
       <span className="flex items-center gap-1.5">
-        <ShieldCheck size={11} />
-        约束 {summary ? `${summary.resolved}/${summary.rules}` : '—'}
+        <Flag size={11} />
+        已就绪 {detail ? `${doneStages}/6` : '—'}
       </span>
+      </>}
       <span className="ml-auto flex items-center gap-1.5">
         <span
           className="inline-block h-1.5 w-1.5 rounded-full"
           style={{background: hosted ? 'var(--ok)' : 'var(--warn)'}}
         />
-        {hosted ? '已连接宿主' : '浏览器预览（mock 数据）'}
+        {hosted ? '本机服务已连接' : '浏览器预览模式'}
       </span>
     </footer>
   );

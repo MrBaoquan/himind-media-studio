@@ -18,7 +18,10 @@
   "properties": {
     "version": {
       "type": "string",
-      "const": "himind.video.creative-package.v1"
+      "enum": [
+        "himind.video.creative-package.v1",
+        "himind.video.creative-package.v2"
+      ]
     },
     "id": {
       "type": "string",
@@ -84,9 +87,246 @@
         },
         "source": {
           "type": "string"
+        },
+        "creative_path": {
+          "type": "string",
+          "enum": [
+            "short_montage",
+            "mv",
+            "drama",
+            "explainer",
+            "source_cut",
+            "style_transfer"
+          ],
+          "description": "创作路径预设 ID；只描述推荐制作配置，不替代可执行 Workflow Definition。"
+        },
+        "creative_path_preset_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
         }
       },
       "additionalProperties": true
+    },
+    "directions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "audience_insight",
+          "single_minded_proposition",
+          "narrative_strategy",
+          "hook",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "audience_insight": {
+            "type": "string",
+            "minLength": 1
+          },
+          "single_minded_proposition": {
+            "type": "string",
+            "minLength": 1
+          },
+          "narrative_strategy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hook": {
+            "type": "string",
+            "minLength": 1
+          },
+          "promise": {
+            "type": "string"
+          },
+          "tension": {
+            "type": "string"
+          },
+          "emotional_arc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "visual_motif": {
+            "type": "string"
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "differentiator": {
+            "type": "string"
+          },
+          "risks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "estimated_cost": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "selected",
+              "rejected"
+            ]
+          },
+          "selection_reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "selected_direction_id": {
+      "type": "string"
+    },
+    "treatment": {
+      "type": "object",
+      "properties": {
+        "premise": {
+          "type": "string"
+        },
+        "opening": {
+          "type": "string"
+        },
+        "escalation": {
+          "type": "string"
+        },
+        "turn": {
+          "type": "string"
+        },
+        "payoff": {
+          "type": "string"
+        },
+        "cta": {
+          "type": "string"
+        },
+        "omitted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "script_review": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "passed",
+            "changes_requested"
+          ]
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "risks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "opportunities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "reviewed_by": {
+          "type": "string"
+        },
+        "reviewed_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "creative_feedback": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "target_type",
+          "target_id",
+          "finding",
+          "severity",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "direction",
+              "script",
+              "beat",
+              "storyboard",
+              "style"
+            ]
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "finding": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocker",
+              "risk",
+              "opportunity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "resolved",
+              "accepted_risk"
+            ]
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
     },
     "research": {
       "type": "object",
@@ -170,6 +410,329 @@
       },
       "additionalProperties": true
     },
+    "story": {
+      "type": "object",
+      "properties": {
+        "logline": {
+          "type": "string"
+        },
+        "protagonist_goal": {
+          "type": "string",
+          "description": "主角主动追求的目标。"
+        },
+        "core_conflict": {
+          "type": "string",
+          "description": "阻止主角达成目标的核心阻力。"
+        },
+        "stakes": {
+          "type": "string",
+          "description": "失败会失去什么。"
+        },
+        "midpoint_turn": {
+          "type": "string",
+          "description": "中段改变方向的新信息或选择。"
+        },
+        "climax_choice": {
+          "type": "string",
+          "description": "高潮处必须做出的关键选择。"
+        },
+        "resolution": {
+          "type": "string",
+          "description": "结局带来的世界或人物变化。"
+        },
+        "next_hook": {
+          "type": "string",
+          "description": "单集结尾留下的未解问题或下集钩子。"
+        },
+        "synopsis": {
+          "type": "string"
+        },
+        "theme": {
+          "type": "string"
+        },
+        "tone": {
+          "type": "string"
+        },
+        "world_rules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "episode_arc": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "characters": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "appearance": {
+                "type": "string"
+              },
+              "wardrobe": {
+                "type": "string"
+              },
+              "personality": {
+                "type": "string"
+              },
+              "voice_profile": {
+                "type": "object"
+              },
+              "reference_assets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "consistency_prompt": {
+                "type": "string"
+              },
+              "negative_prompt": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "approved",
+                  "locked"
+                ]
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "scenes": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "location"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              },
+              "time_of_day": {
+                "type": "string"
+              },
+              "character_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "objective": {
+                "type": "string",
+                "description": "本场中角色想要达成什么。"
+              },
+              "conflict": {
+                "type": "string",
+                "description": "本场的主要阻力与冲突。"
+              },
+              "turn": {
+                "type": "string",
+                "description": "本场发生的新信息、意外或方向改变。"
+              },
+              "result": {
+                "type": "string",
+                "description": "本场结束时局势发生的变化。"
+              },
+              "value_shift": {
+                "type": "string",
+                "description": "人物处境或情绪从什么变成什么，例如“怀疑 → 主动调查”。"
+              },
+              "plotline": {
+                "type": "string",
+                "description": "所属情节线，例如 A 主线或 B 感情线。"
+              },
+              "action": {
+                "type": "string"
+              },
+              "dialogue": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "character_id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "emotion": {
+                      "type": "string"
+                    },
+                    "duration_seconds": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "mood": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "reference_assets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "approved",
+                  "locked"
+                ]
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "assets": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "type",
+              "path"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "character_ref",
+                  "location_ref",
+                  "image",
+                  "video",
+                  "voice",
+                  "music",
+                  "sfx"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "license": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "approved",
+                  "rejected"
+                ]
+              },
+              "character_id": {
+                "type": "string"
+              },
+              "scene_id": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "seed": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "reference_assets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "source_manifest_ref": {
+                "type": "string",
+                "description": "可选的来源台账引用，供资产锚点审批校验。"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "script": {
       "type": "object",
       "required": [
@@ -198,6 +761,10 @@
               "purpose": {
                 "type": "string"
               },
+              "scene_id": {
+                "type": "string",
+                "description": "所属场景 ID，用于长剧本按场次组织与定位。"
+              },
               "duration_seconds": {
                 "type": "number",
                 "minimum": 0.1
@@ -216,9 +783,49 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "claim_refs": {
+                "type": "array",
+                "description": "事实型脚本节拍引用的 research.claims ID；画布据此投影事实依据关系。",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               }
             },
             "additionalProperties": true
+          }
+        },
+        "duration_decision": {
+          "type": "object",
+          "description": "创作者对需求、脚本、分镜和剪辑时长差的显式处理选择；只记录决定，不自动改写脚本或时间线。",
+          "required": [
+            "action",
+            "label",
+            "decided_at"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "shorten_script",
+                "extend_storyboard",
+                "new_project_version",
+                "accept_current_cut"
+              ]
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            },
+            "note": {
+              "type": "string"
+            },
+            "decided_at": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
@@ -309,11 +916,19 @@
                   "type": "string"
                 }
               },
+              "source_asset_ids": {
+                "type": "array",
+                "description": "关联到该镜头的来源 Asset ID；来源血缘由 SourceManifest 维护。",
+                "items": {
+                  "type": "string"
+                }
+              },
               "status": {
                 "type": "string",
                 "enum": [
                   "planned",
                   "ready",
+                  "generating",
                   "generated",
                   "approved",
                   "failed"
@@ -324,6 +939,199 @@
               },
               "audio_cue": {
                 "type": "string"
+              },
+              "character_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "selected_take_id": {
+                "type": "string"
+              },
+              "selected_source_asset_id": {
+                "type": "string",
+                "description": "当前用于时间线的来源素材 Asset ID；与生成 Take 分开保存。"
+              },
+              "video_resolution": {
+                "type": "string",
+                "enum": [
+                  "480p",
+                  "720p"
+                ]
+              },
+              "generation_reason": {
+                "type": "string"
+              },
+              "continuity": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "previous_shot_id": {
+                    "type": "string"
+                  },
+                  "previous_take_id": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string"
+                  },
+                  "first_frame_ref": {
+                    "type": "string"
+                  },
+                  "source_video_ref": {
+                    "type": "string"
+                  },
+                  "review_status": {
+                    "type": "string"
+                  }
+                }
+              },
+              "takes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "path",
+                    "kind"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "candidate",
+                        "selected",
+                        "rejected"
+                      ]
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "video",
+                        "image",
+                        "file"
+                      ]
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "prompt": {
+                      "type": "string"
+                    },
+                    "media_id": {
+                      "type": "string"
+                    },
+                    "generation_manifest": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "continuity_review": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "waived",
+                      "retake"
+                    ]
+                  },
+                  "previous_shot_id": {
+                    "type": "string"
+                  },
+                  "next_shot_id": {
+                    "type": "string"
+                  },
+                  "previous_take_id": {
+                    "type": "string"
+                  },
+                  "next_take_id": {
+                    "type": "string"
+                  },
+                  "review_fingerprint": {
+                    "type": "string"
+                  },
+                  "algorithm": {
+                    "type": "string"
+                  },
+                  "reviewer": {
+                    "type": "string"
+                  },
+                  "reviewed_at": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "creative_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "retake_task": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "requested",
+                      "resolved",
+                      "cancelled"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "target_shot_id": {
+                    "type": "string"
+                  },
+                  "target_take_id": {
+                    "type": "string"
+                  },
+                  "previous_shot_id": {
+                    "type": "string"
+                  },
+                  "created_at": {
+                    "type": "string"
+                  },
+                  "created_by": {
+                    "type": "string"
+                  }
+                }
+              },
+              "anchor_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "本镜头要求的 AssetAnchor ID。"
               }
             },
             "additionalProperties": true
@@ -391,6 +1199,37 @@
         },
         "data": {
           "type": "object"
+        },
+        "continuity_review_policy": {
+          "type": "string",
+          "enum": [
+            "advisory",
+            "strict"
+          ]
+        },
+        "workflow_binding": {
+          "type": "object",
+          "description": "只读引用已安装的 Agent WorkflowPackage；步骤定义与运行仍由宿主工作流引擎管理。",
+          "required": [
+            "workflow_id",
+            "version",
+            "package_digest"
+          ],
+          "properties": {
+            "workflow_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+            },
+            "package_digest": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{64}$"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": true
@@ -432,7 +1271,184 @@
     },
     "updated_at": {
       "type": "string"
+    },
+    "asset_anchors": {
+      "$ref": "asset-anchor.schema.json",
+      "description": "角色/地点/道具/风格资产锚点；旧包缺失时由运行时补空对象。"
+    },
+    "storyboard_grid": {
+      "$ref": "storyboard-grid-view.schema.json",
+      "description": "可选 9/25 宫格分镜布局；旧包由运行时补默认视图。"
+    },
+    "atelier_canvas": {
+      "$ref": "atelier-canvas.schema.json",
+      "description": "可选 Atelier 布局视图；旧包由运行时补默认画布。"
+    },
+    "atelier_canvas_v2": {
+      "$ref": "atelier-canvas-v2.schema.json",
+      "description": "可选的生产画布 V2；包含类型化节点、端口、连线、视图与运行绑定。"
+    },
+    "atelier_proposals": {
+      "type": "array",
+      "items": {
+        "$ref": "agent-canvas-proposal.schema.json"
+      },
+      "description": "Agent 画布操作提案与确认记录。"
+    },
+    "copy": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "himind.media.content-copy.v1"
+        },
+        "screen": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "main": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "sub": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "derived_from": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "main"
+          ],
+          "additionalProperties": true
+        },
+        "cover": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "main": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "sub": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "derived_from": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "main"
+          ],
+          "additionalProperties": true
+        },
+        "publication": {
+          "type": "object"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "main": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "sub": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "derived_from": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "main"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "selected_candidate_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema"
+      ],
+      "additionalProperties": false
+    },
+    "origin": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "himind.media.idea-seed.v1"
+        },
+        "adoption_id": {
+          "type": "string"
+        },
+        "idea_id": {
+          "type": "string"
+        },
+        "idea_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "profile_id": {
+          "type": "string"
+        },
+        "context_id": {
+          "type": "string"
+        },
+        "payload_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "seed": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "schema",
+        "adoption_id",
+        "idea_id",
+        "idea_revision",
+        "profile_id",
+        "context_id",
+        "payload_sha256"
+      ],
+      "additionalProperties": false
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "version": {
+            "const": "himind.video.creative-package.v2"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "directions",
+          "selected_direction_id",
+          "treatment",
+          "script_review",
+          "creative_feedback"
+        ]
+      }
+    }
+  ],
   "additionalProperties": false
 }

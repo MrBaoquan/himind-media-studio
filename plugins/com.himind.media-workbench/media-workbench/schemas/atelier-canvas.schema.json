@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/atelier-canvas.v1.json",
+  "title": "HiMind Atelier Canvas",
+  "description": "Atelier 画布只保存节点引用、布局、连线和视口；脚本节拍、镜头、资产与来源台账仍由 CreativePackage/Shot/Asset/SourceManifest 管理。",
+  "type": "object",
+  "required": ["schema", "viewport", "nodes", "edges"],
+  "properties": {
+    "schema": {"type": "string", "const": "himind.video.atelier-canvas.v1"},
+    "viewport": {
+      "type": "object",
+      "required": ["x", "y", "zoom"],
+      "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "zoom": {"type": "number", "minimum": 0.2, "maximum": 3}},
+      "additionalProperties": false
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "ref_type", "ref_id", "x", "y"],
+        "properties": {
+          "id": {"type": "string"},
+          "ref_type": {"type": "string", "enum": ["asset_anchor", "scene", "shot", "script_beat", "research_source", "research_claim", "source_manifest", "style_profile", "style_audit", "candidate", "note", "frame"]},
+          "ref_id": {"type": "string"},
+          "x": {"type": "number"},
+          "y": {"type": "number"},
+          "width": {"type": "number", "minimum": 120},
+          "height": {"type": "number", "minimum": 80},
+          "collapsed": {"type": "boolean"},
+          "pinned": {"type": "boolean"},
+          "metadata": {"type": "object", "additionalProperties": true}
+        },
+        "additionalProperties": true
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source_node_id", "target_node_id", "relation"],
+        "properties": {
+          "id": {"type": "string"},
+          "source_node_id": {"type": "string"},
+          "target_node_id": {"type": "string"},
+          "relation": {"type": "string", "enum": ["reference", "contains", "derivation", "related", "story_order", "depicts", "supports", "informs", "source_for", "profiled_as", "audited_by"]}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": false
+}

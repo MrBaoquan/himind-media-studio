@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/media-fact-graph.schema.json",
+  "title": "HiMind Media Fact Graph",
+  "type": "object",
+  "required": ["schema", "state", "read_only", "project_id", "canonical_owners", "project", "assets", "shots", "takes", "timeline", "qa", "deliveries", "mode_lenses", "counts", "issues"],
+  "properties": {
+    "schema": {"const": "himind.media-fact-graph.v1"},
+    "state": {"enum": ["ready", "attention", "blocked"]},
+    "read_only": {"const": true},
+    "project_id": {"type": "string", "minLength": 1},
+    "creative_id": {"type": "string"},
+    "canonical_owners": {
+      "type": "object",
+      "required": ["media_project", "asset", "shot", "take", "timeline", "qa", "delivery"],
+      "additionalProperties": {"type": "object", "required": ["owner", "rule"]}
+    },
+    "project": {
+      "type": "object",
+      "required": ["id", "revision", "mode", "renderer", "owner_ref"],
+      "properties": {
+        "id": {"type": "string"},
+        "revision": {"type": "integer", "minimum": 1},
+        "mode": {"type": "string"},
+        "renderer": {"type": "string"},
+        "source_creative_id": {"type": "string"},
+        "source_creative_revision": {"type": "integer", "minimum": 0},
+        "source_creative_hash": {"type": "string"},
+        "owner_ref": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "creative": {
+      "type": ["object", "null"],
+      "properties": {
+        "id": {"type": "string"},
+        "revision": {"type": "integer", "minimum": 1},
+        "timeline_take_fingerprint": {"type": "string"},
+        "timeline_stale": {"type": ["boolean", "null"]},
+        "owner_ref": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}},
+    "shots": {"type": "array", "items": {"$ref": "#/$defs/shot"}},
+    "takes": {"type": "array", "items": {"$ref": "#/$defs/take"}},
+    "timeline": {"type": "object"},
+    "qa": {"type": "array", "items": {"$ref": "#/$defs/qa"}},
+    "deliveries": {"type": "array", "items": {"$ref": "#/$defs/delivery"}},
+    "mode_lenses": {"type": "array", "items": {"$ref": "#/$defs/modeLens"}},
+    "counts": {"type": "object"},
+    "issues": {"type": "array", "items": {"$ref": "#/$defs/issue"}}
+  },
+  "$defs": {
+    "ownerRef": {"type": "string", "minLength": 1},
+    "asset": {
+      "type": "object",
+      "required": ["id", "kind", "role", "sha256", "owner_ref"],
+      "properties": {
+        "id": {"type": "string"}, "kind": {"type": "string"}, "role": {"type": "string"},
+        "path": {"type": "string"}, "sha256": {"type": "string"}, "owner_ref": {"$ref": "#/$defs/ownerRef"}
+      },
+      "additionalProperties": true
+    },
+    "shot": {
+      "type": "object",
+      "required": ["id", "selected_take_id", "take_count", "owner_ref"],
+      "properties": {
+        "id": {"type": "string"}, "selected_take_id": {"type": "string"}, "take_count": {"type": "integer", "minimum": 0},
+        "qa_status": {"type": "string"}, "owner_ref": {"$ref": "#/$defs/ownerRef"}
+      },
+      "additionalProperties": true
+    },
+    "take": {
+      "type": "object",
+      "required": ["id", "shot_id", "status", "sha256", "owner_ref"],
+      "properties": {
+        "id": {"type": "string"}, "shot_id": {"type": "string"}, "status": {"type": "string"}, "kind": {"type": "string"},
+        "path": {"type": "string"}, "sha256": {"type": "string"}, "qa_status": {"type": "string"}, "owner_ref": {"$ref": "#/$defs/ownerRef"}
+      },
+      "additionalProperties": true
+    },
+    "qa": {
+      "type": "object",
+      "required": ["id", "scope", "status", "owner_ref"],
+      "properties": {
+        "id": {"type": "string"}, "scope": {"enum": ["take", "timeline", "production"]}, "status": {"type": "string"},
+        "shot_id": {"type": "string"}, "take_id": {"type": "string"}, "media_sha256": {"type": "string"}, "owner_ref": {"$ref": "#/$defs/ownerRef"}
+      },
+      "additionalProperties": true
+    },
+    "delivery": {
+      "type": "object",
+      "required": ["id", "sha256", "paths", "artifact_refs", "production_refs", "publication_refs"],
+      "properties": {
+        "id": {"type": "string"}, "sha256": {"type": "string"}, "kind": {"type": "string"},
+        "paths": {"type": "array", "items": {"type": "string"}},
+        "artifact_refs": {"type": "array", "items": {"type": "string"}},
+        "production_refs": {"type": "array", "items": {"type": "string"}},
+        "publication_refs": {"type": "array", "items": {"type": "string"}},
+        "status": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "modeLens": {
+      "type": "object",
+      "required": ["id", "label", "available", "shared_objects", "counts"],
+      "properties": {
+        "id": {"enum": ["short_drama", "source_cut", "code_animation"]}, "label": {"type": "string"},
+        "available": {"type": "boolean"}, "shared_objects": {"type": "array", "items": {"type": "string"}}, "counts": {"type": "object"}
+      },
+      "additionalProperties": true
+    },
+    "issue": {
+      "type": "object",
+      "required": ["code", "severity", "scope", "object_id", "message", "remediation"],
+      "properties": {
+        "code": {"type": "string"}, "severity": {"enum": ["warning", "error"]}, "scope": {"type": "string"},
+        "object_id": {"type": "string"}, "message": {"type": "string"}, "remediation": {"type": "string"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true
+}

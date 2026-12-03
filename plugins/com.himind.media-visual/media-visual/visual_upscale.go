@@ -28,7 +28,7 @@ func visualUpscaleCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if strings.TrimSpace(in.ImagePath) == "" && strings.TrimSpace(in.VideoPath) == "" {
 		return nil, himindjsonrpc.InvalidParams("image_path or video_path is required")
 	}
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := toolPath("ffmpeg")
 	if err != nil {
 		return nil, himindjsonrpc.InternalError("ffmpeg not found in PATH")
 	}
@@ -54,7 +54,7 @@ func visualUpscaleCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	target := upscaleTarget{Scale: scale, Width: in.Width, Height: in.Height}
 	if isVideo {
-		ffprobe, probeErr := exec.LookPath("ffprobe")
+		ffprobe, probeErr := toolPath("ffprobe")
 		if probeErr != nil {
 			return nil, himindjsonrpc.InternalError("ffprobe not found in PATH")
 		}

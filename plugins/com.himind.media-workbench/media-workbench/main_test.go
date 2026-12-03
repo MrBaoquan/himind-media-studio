@@ -1,10 +1,10 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -151,10 +151,10 @@ func TestPlayerPreviewProducesPlayableArtifact(t *testing.T) {
 	if os.Getenv("HIMIND_PLAYER_PREVIEW_INTEGRATION") != "1" {
 		t.Skip("set HIMIND_PLAYER_PREVIEW_INTEGRATION=1 to run the live player preview")
 	}
-	if _, err := exec.LookPath("node"); err != nil {
+	if _, err := toolPath("node"); err != nil {
 		t.Skip("node is unavailable; skipping live player path")
 	}
-	if _, err := exec.LookPath("npm"); err != nil {
+	if _, err := toolPath("npm"); err != nil {
 		t.Skip("npm is unavailable; skipping live player path")
 	}
 	workspace := t.TempDir()
@@ -401,7 +401,9 @@ func TestProjectListDiscoversDirectChildWorkspaces(t *testing.T) {
 	if !roots[workspaceA] || !roots[workspaceB] {
 		t.Fatalf("project workspace metadata is incomplete: %#v", items)
 	}
-	if items[0].Name != "A 项目" || items[1].Name != "B 项目" {
+	// Newest updated_at wins; this test creates B after A, so B is expected
+	// first. Keep asserting deterministic ordering rather than creation order.
+	if items[0].Name != "B 项目" || items[1].Name != "A 项目" {
 		t.Fatalf("project list ordering is not stable: %#v", items)
 	}
 }
@@ -625,6 +627,72 @@ func TestProjectUpdateAndCandidateLoop(t *testing.T) {
 	})
 	if rpcError != nil || got.(map[string]any)["candidate"].(candidate).ID != candidateItem.ID {
 		t.Fatalf("candidate get failed: %#v %v", got, rpcError)
+	}
+}
+
+func TestArtifactReadSupportsBoundedChunks(t *testing.T) {
+	workspaceRoot := t.TempDir()
+	artifactRoot := filepath.Join(workspaceRoot, metadataDir, artifactDir)
+	if err := os.MkdirAll(artifactRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("0123456789abcdef")
+	source := filepath.Join(artifactRoot, "chunk-source.bin")
+	if err := os.WriteFile(source, content, 0644); err != nil {
+		t.Fatal(err)
+	}
+	item, err := makeArtifact("artifact-chunk-test", "video/mp4", source, "", "test", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []byte
+	offset := int64(0)
+	for page := 0; page < 10; page++ {
+		result, rpcErr := artifactRead(requestInput{
+			WorkspaceRoot: workspaceRoot,
+			ArtifactID:    item.ID,
+			Offset:        offset,
+			MaxBytes:      5,
+		})
+		if rpcErr != nil {
+			t.Fatalf("chunk %d: %s", page, rpcErr.Message)
+		}
+		payload, ok := result.(map[string]any)
+		if !ok {
+			t.Fatalf("chunk %d: unexpected payload %#v", page, result)
+		}
+		if payload["kind"] != "video/mp4" {
+			t.Fatalf("chunk %d: kind = %#v", page, payload["kind"])
+		}
+		if payload["size"] != int64(len(content)) {
+			t.Fatalf("chunk %d: size = %#v", page, payload["size"])
+		}
+		chunk, decodeErr := base64.StdEncoding.DecodeString(asString(payload["base64"]))
+		if decodeErr != nil {
+			t.Fatalf("chunk %d: decode: %v", page, decodeErr)
+		}
+		got = append(got, chunk...)
+		if payload["eof"] == true {
+			break
+		}
+		nextOffset, ok := payload["next_offset"].(int64)
+		if !ok || nextOffset <= offset {
+			t.Fatalf("chunk %d: invalid next_offset %#v", page, payload["next_offset"])
+		}
+		offset = nextOffset
+	}
+	if string(got) != string(content) {
+		t.Fatalf("paged content mismatch: got %q", got)
+	}
+
+	_, rpcErr := artifactRead(requestInput{
+		WorkspaceRoot: workspaceRoot,
+		ArtifactID:    item.ID,
+		MaxBytes:      maxArtifactChunkBytes + 1,
+	})
+	if rpcErr == nil {
+		t.Fatal("oversized chunks must be rejected")
 	}
 }
 

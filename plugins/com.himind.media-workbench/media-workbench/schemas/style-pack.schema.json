@@ -149,7 +149,29 @@
         }
       },
       "additionalProperties": false
+    },
+    "data_contract": {
+      "type": "object",
+      "required": ["id", "version", "projection", "schema_file"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1},
+        "projection": {
+          "type": "string",
+          "enum": [
+            "creative.production.data.identity.v1",
+            "creative.production.data.lyric-cues.v1",
+            "creative.production.data.scene-schedule.v1",
+            "creative.production.data.scene-schedule-lyric-cues.v1",
+            "creative.production.data.mv-scene-lyrics.v1",
+            "creative.production.data.science-scene-story.v1"
+          ]
+        },
+        "schema_file": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false
 }
+

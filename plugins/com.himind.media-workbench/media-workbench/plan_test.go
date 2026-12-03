@@ -82,6 +82,66 @@ func TestPlanFromRecipeStoryboard(t *testing.T) {
 	}
 }
 
+func TestCreativeMaterializationPreservesClaimBeatAndBindingLineage(t *testing.T) {
+	creative := creativePackage{
+		ID:    "creative-lineage",
+		Title: "科普数据链路",
+		Brief: map[string]any{
+			"title": "科普数据链路", "topic": "合成指标", "goal": "解释合成数据变化",
+			"audience": "普通读者", "platform": "短视频", "duration_seconds": 8, "tone": "清楚、克制",
+			"constraints": []any{"仅用于流程示例"}, "success_criteria": []any{"来源可追溯"}, "source": "合成资料集",
+		},
+		Directions: []map[string]any{{
+			"id": "direction-data", "title": "数字起笔", "single_minded_proposition": "用可追溯数字讲清变化",
+			"narrative_strategy": "先看结果再回到来源", "hook": "指标来到十。", "status": "selected",
+		}},
+		SelectedDirectionID: "direction-data",
+		Treatment:           map[string]any{"premise": "解释一组示例数据", "opening": "先展示结果", "payoff": "回到资料来源"},
+		Research: map[string]any{"claims": []any{
+			map[string]any{"id": "claim-growth", "text": "合成指标逐年上升", "evidence_refs": []any{"source-a", "source-b"}},
+		}},
+		Script: map[string]any{"logline": "指标变化必须回到来源理解", "structure": "hook -> evidence -> conclusion", "beats": []any{
+			map[string]any{"id": "beat-growth", "claim_refs": []any{"claim-growth"}},
+		}},
+		Storyboard: map[string]any{"shots": []any{
+			map[string]any{"id": "shot-growth", "beat_id": "beat-growth", "shot": "big-number", "duration_seconds": 4, "data_binding": "data", "title": "指标变化", "rationale": "用主数值承接主张", "scene_id": "scene-1", "provider": "programmatic.chart", "prompt": "示例提示", "data": map[string]any{"label": "指标", "value": 10}},
+			map[string]any{"id": "shot-compare", "shot": "compare", "duration_seconds": 4, "data_binding": "data", "data": map[string]any{"left": map[string]any{"label": "去年", "value": 8}, "right": map[string]any{"label": "今年", "value": 10}}},
+		}},
+		Production: map[string]any{"style_id": "tech-blue", "required_data": []any{"指标值"}},
+	}
+
+	plan, err := normalizePlan(creativeToPlan(creative))
+	if err != nil {
+		t.Fatalf("normalize creative plan: %v", err)
+	}
+	if plan.Brief.Goal != "解释合成数据变化" || plan.Brief.Audience != "普通读者" || plan.Brief.DurationSeconds != 8 || plan.Presentation.Title != creative.Title || plan.Presentation.Source != "合成资料集" {
+		t.Fatalf("creative brief fields were not projected into their plan fields: brief=%#v presentation=%#v", plan.Brief, plan.Presentation)
+	}
+	if plan.Narrative.Thesis != "用可追溯数字讲清变化" || plan.Narrative.Structure != "hook -> evidence -> conclusion" || !reflect.DeepEqual(plan.Narrative.Constraints, []string{"仅用于流程示例"}) {
+		t.Fatalf("selected direction and narrative constraints were not projected: %#v", plan.Narrative)
+	}
+	if len(plan.Narrative.KeyPoints) != 1 || plan.Narrative.KeyPoints[0].ClaimID != "claim-growth" || plan.Narrative.KeyPoints[0].Claim != "合成指标逐年上升" || !reflect.DeepEqual(plan.Narrative.KeyPoints[0].EvidenceRefs, []string{"source-a", "source-b"}) {
+		t.Fatalf("research claim provenance was not projected: %#v", plan.Narrative.KeyPoints)
+	}
+	if len(plan.Storyboard.Shots) != 2 {
+		t.Fatalf("shot count = %d, want 2", len(plan.Storyboard.Shots))
+	}
+	first := plan.Storyboard.Shots[0]
+	if first.ID != "shot-growth" || first.BeatID != "beat-growth" || first.Title != "指标变化" || first.Rationale != "用主数值承接主张" || !reflect.DeepEqual(first.ClaimRefs, []string{"claim-growth"}) || first.DataBinding != "data" {
+		t.Fatalf("beat, claim, or data binding lineage was lost: %#v", first)
+	}
+
+	recipe, issues := compilePlan(plan, nil)
+	if len(issues) > 0 {
+		t.Fatalf("compile lineage plan: %#v", issues)
+	}
+	data := asMap(recipe["data"])
+	shots := asMapSlice(data["storyboard"])
+	if len(shots) != 2 || asString(shots[0]["id"]) != "shot-growth" || asString(shots[0]["beat_id"]) != "beat-growth" || asString(shots[0]["title"]) != "指标变化" || !reflect.DeepEqual(asStringSlice(shots[0]["claim_refs"]), []string{"claim-growth"}) || asString(shots[0]["data_binding"]) != "data" {
+		t.Fatalf("compiled recipe dropped lineage metadata: %#v", shots)
+	}
+}
+
 func TestPlanNormalizeFillsDefaults(t *testing.T) {
 	plan, err := normalizePlan(map[string]any{
 		"storyboard": map[string]any{
@@ -260,5 +320,20 @@ func TestPlanNormalizeRejectsUnknownFields(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("normalizePlan accepted an unknown top-level field")
+	}
+}
+
+func TestNumberFloatPointerPreservesExplicitValues(t *testing.T) {
+	if got := numberFloatPointer(nil); got != nil {
+		t.Fatalf("missing value should stay nil, got %v", *got)
+	}
+	if got := numberFloatPointer(""); got != nil {
+		t.Fatalf("empty value should stay nil, got %v", *got)
+	}
+	if got := numberFloatPointer("1.25"); got == nil || *got != 1.25 {
+		t.Fatalf("numeric string should preserve 1.25, got %#v", got)
+	}
+	if got := numberFloatPointer(0); got == nil || *got != 0 {
+		t.Fatalf("explicit zero should remain an explicit pointer, got %#v", got)
 	}
 }

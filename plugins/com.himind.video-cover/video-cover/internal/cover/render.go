@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	xdraw "golang.org/x/image/draw"
@@ -31,9 +30,10 @@ const (
 )
 
 type Assets struct {
-	SerifFont []byte
-	SansFont  []byte
-	SealPNG   []byte
+	SerifFont  []byte
+	SansFont   []byte
+	SealPNG    []byte
+	TitleFonts map[string][]byte
 }
 
 type OutputSpec struct {
@@ -44,6 +44,14 @@ type OutputSpec struct {
 }
 
 type RenderInput struct {
+	PackContentSHA256 string `json:"pack_content_sha256,omitempty"`
+	PackID            string `json:"pack_id,omitempty"`
+	PackVersion       string `json:"pack_version,omitempty"`
+	StyleID           string `json:"style_id,omitempty"`
+	BrandID           string `json:"brand_id,omitempty"`
+	TemplateSHA256    string `json:"template_sha256,omitempty"`
+	EngineVersion     string `json:"engine_version,omitempty"`
+
 	WorkspaceRoot string       `json:"workspace_root"`
 	SourceImage   string       `json:"source_image"`
 	OutputDir     string       `json:"output_dir"`
@@ -51,10 +59,13 @@ type RenderInput struct {
 	TemplateID    string       `json:"template_id"`
 	Title         string       `json:"title"`
 	Detail        string       `json:"detail"`
+	Typography    *Typography  `json:"typography,omitempty"`
 	FocusX        float64      `json:"focus_x"`
 	FocusY        float64      `json:"focus_y"`
 	Outputs       []OutputSpec `json:"outputs"`
 	Inline        bool         `json:"inline"`
+	PreviewOnly   bool         `json:"preview_only,omitempty"`
+	Adjustments   Adjustments  `json:"adjustments,omitempty"`
 }
 
 type RenderedFile struct {
@@ -68,6 +79,10 @@ type RenderedFile struct {
 }
 
 type Quality struct {
+	TitleFontSize  float64   `json:"title_font_size,omitempty"`
+	DetailFontSize float64   `json:"detail_font_size,omitempty"`
+	TextBoxes      []TextBox `json:"text_boxes,omitempty"`
+
 	TitleZoneMeanLuma float64 `json:"title_zone_mean_luma"`
 	TitleZoneStdDev   float64 `json:"title_zone_stddev"`
 	TitleSafeScore    int     `json:"title_safe_score"`
@@ -76,45 +91,34 @@ type Quality struct {
 }
 
 type RenderResult struct {
+	PackContentSHA256 string `json:"pack_content_sha256,omitempty"`
+	PackID            string `json:"pack_id,omitempty"`
+	PackVersion       string `json:"pack_version,omitempty"`
+	StyleID           string `json:"style_id,omitempty"`
+	BrandID           string `json:"brand_id,omitempty"`
+	TemplateSHA256    string `json:"template_sha256,omitempty"`
+	EngineVersion     string `json:"engine_version,omitempty"`
+
 	TemplateID     string         `json:"template_id"`
 	Files          []RenderedFile `json:"files"`
 	PreviewDataURL string         `json:"preview_data_url,omitempty"`
+	PreviewLayers  []PreviewLayer `json:"preview_layers,omitempty"`
+	Canvas         *PreviewSize   `json:"canvas,omitempty"`
 	Quality        Quality        `json:"quality"`
 	Warnings       []string       `json:"warnings"`
 }
 
-type templateSpec struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	BaseWidth   int    `json:"base_width"`
-	BaseHeight  int    `json:"base_height"`
-	SignatureCN string `json:"signature_cn"`
-	SignatureEN string `json:"signature_en"`
-}
-
-var (
-	fontOnce  sync.Once
-	serifFont *opentype.Font
-	sansFont  *opentype.Font
-	fontErr   error
-)
-
-func Templates() []templateSpec {
-	return []templateSpec{{
-		ID: TemplateID, Name: "皖美拾光 · 中英联署", Version: "1.0.0",
-		BaseWidth: BaseWidth, BaseHeight: BaseHeight,
-		SignatureCN: "皖美拾光", SignatureEN: "LIGHT, GATHERED IN ANHUI",
-	}, {
-		ID: NeutralTemplateID, Name: "简洁标题 · 无品牌", Version: "1.0.0",
-		BaseWidth: 1080, BaseHeight: 1440,
-	}}
-}
+func Templates() []templateSpec { return Discover("").Templates }
 
 func Render(assets Assets, in RenderInput) (RenderResult, error) {
-	templateID := firstNonEmpty(strings.TrimSpace(in.TemplateID), TemplateID)
-	if templateID != TemplateID && templateID != NeutralTemplateID {
-		return RenderResult{}, errors.New("封面模板不可用，请重新选择")
+	t, err := resolveTemplate(in)
+	if err != nil {
+		return RenderResult{}, err
+	}
+	templateID := t.ID
+	fonts := assets.TitleFonts
+	if t.pack != nil {
+		assets = t.assets
 	}
 	if strings.TrimSpace(in.WorkspaceRoot) == "" {
 		return RenderResult{}, errors.New("workspace_root 不能为空")
@@ -127,19 +131,29 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 	if err != nil {
 		return RenderResult{}, err
 	}
-	if strings.TrimSpace(in.Title) == "" {
+	if len([]rune(in.Title)) > 30 || len([]rune(in.Detail)) > 40 {
+		return RenderResult{}, errors.New("主标题最多 30 字，副标题最多 40 字")
+	}
+	if in.EngineVersion != "" && in.EngineVersion != EngineVersion {
+		return RenderResult{}, errors.New("封面引擎版本不兼容，请刷新后重新生成")
+	}
+	if !in.PreviewOnly && strings.TrimSpace(in.Title) == "" {
 		return RenderResult{}, errors.New("标题不能为空")
 	}
+	if err := in.Adjustments.validate(); err != nil {
+		return RenderResult{}, err
+	}
+	if err := in.Typography.validate(fonts, t.SignatureCN != "" || t.SignatureEN != ""); err != nil {
+		return RenderResult{}, err
+	}
 
-	fontOnce.Do(func() {
-		serifFont, fontErr = opentype.Parse(assets.SerifFont)
-		if fontErr != nil {
-			return
-		}
-		sansFont, fontErr = opentype.Parse(assets.SansFont)
-	})
-	if fontErr != nil {
-		return RenderResult{}, fmt.Errorf("字体加载失败：%w", fontErr)
+	serifFont, err := opentype.Parse(assets.SerifFont)
+	if err != nil {
+		return RenderResult{}, fmt.Errorf("字体加载失败：%w", err)
+	}
+	sansFont, err := opentype.Parse(assets.SansFont)
+	if err != nil {
+		return RenderResult{}, fmt.Errorf("字体加载失败：%w", err)
 	}
 
 	imgFile, err := os.Open(source)
@@ -152,24 +166,25 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 		return RenderResult{}, fmt.Errorf("读取底图失败：%w", err)
 	}
 
-	seal, err := png.Decode(bytes.NewReader(assets.SealPNG))
-	if err != nil {
-		return RenderResult{}, fmt.Errorf("印章资源损坏：%w", err)
-	}
 	outputs := normalizedOutputs(in.Outputs)
 	outDir := in.OutputDir
 	if strings.TrimSpace(outDir) == "" {
 		outDir = filepath.Join(".himind", "video-cover")
 	}
-	absOut, err := resolveOutputDir(root, outDir)
-	if err != nil {
-		return RenderResult{}, err
-	}
-	if err := os.MkdirAll(absOut, 0o755); err != nil {
-		return RenderResult{}, err
+	var absOut string
+	if in.PreviewOnly {
+		outputs = outputs[:1]
+	} else {
+		absOut, err = resolveOutputDir(root, outDir)
+		if err != nil {
+			return RenderResult{}, err
+		}
+		if err := os.MkdirAll(absOut, 0o755); err != nil {
+			return RenderResult{}, err
+		}
 	}
 
-	result := RenderResult{TemplateID: templateID, Warnings: []string{}}
+	result := RenderResult{PackContentSHA256: t.PackContentSHA256, TemplateID: templateID, PackID: t.PackID, PackVersion: t.PackVersion, StyleID: t.StyleID, BrandID: t.BrandID, TemplateSHA256: t.TemplateSHA256, EngineVersion: EngineVersion, Warnings: []string{}}
 	var previewBytes []byte
 	previewFormat := "png"
 	for idx, spec := range outputs {
@@ -179,16 +194,22 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 		if spec.Width > 4096 || spec.Height > 4096 {
 			return RenderResult{}, errors.New("封面最长边不能超过 4096 像素")
 		}
-		if templateID == TemplateID && !sameAspect(spec.Width, spec.Height) {
+		plainBrand := templateID == "fullbleed-v1" && in.Typography != nil && in.Typography.PlainBackground
+		if t.AspectRatio == "3:4" && !plainBrand && !sameAspect(spec.Width, spec.Height) {
 			return RenderResult{}, fmt.Errorf("输出尺寸必须是 3:4：%dx%d", spec.Width, spec.Height)
+		}
+		if in.PreviewOnly {
+			// Keep the layout at delivery resolution so text wraps in the same places.
+			result.Canvas = &PreviewSize{Width: spec.Width, Height: spec.Height}
 		}
 		var canvas *image.RGBA
 		var quality Quality
 		var warnings []string
-		if templateID == NeutralTemplateID {
-			canvas, quality, warnings, err = renderNeutral(src, sansFont, spec.Width, spec.Height, in.Title, in.Detail, in.FocusX, in.FocusY)
+		var layers []PreviewLayer
+		if templateID == NeutralTemplateID && !in.Typography.custom() {
+			canvas, quality, layers, err = renderNeutral(src, sansFont, spec.Width, spec.Height, in)
 		} else {
-			canvas, quality, warnings, err = renderOne(src, seal, serifFont, sansFont, spec.Width, spec.Height, in.Title, in.Detail, in.FocusX, in.FocusY)
+			canvas, quality, warnings, layers, err = renderStyle(src, t, serifFont, sansFont, fonts, spec.Width, spec.Height, in)
 		}
 		if err != nil {
 			return RenderResult{}, err
@@ -197,10 +218,18 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 			result.Quality = quality
 		}
 		result.Warnings = appendUnique(result.Warnings, warnings...)
+		if in.PreviewOnly {
+			result.PreviewLayers = layers
+			result.PreviewDataURL, err = imageDataURL(canvas, "jpeg")
+			if err != nil {
+				return RenderResult{}, err
+			}
+			return result, nil
+		}
 		format := normalizeFormat(spec.Format)
 		filename := strings.TrimSpace(spec.Filename)
 		if filename == "" {
-			base := sanitizeFilename(firstNonEmpty(in.Filename, "wanmei-cover"))
+			base := sanitizeFilename(firstNonEmpty(in.Filename, "video-cover"))
 			filename = fmt.Sprintf("%s-%dx%d.%s", base, spec.Width, spec.Height, format)
 		}
 		if !strings.HasSuffix(strings.ToLower(filename), "."+format) {
@@ -231,16 +260,12 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 }
 
 // A neutral layout deliberately carries no signature, seal or platform branding.
-func renderNeutral(src image.Image, textFont *opentype.Font, width, height int, title, detail string, focusX, focusY float64) (*image.RGBA, Quality, []string, error) {
+func renderNeutral(src image.Image, textFont *opentype.Font, width, height int, in RenderInput) (*image.RGBA, Quality, []PreviewLayer, error) {
 	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
-	xdraw.CatmullRom.Scale(canvas, canvas.Bounds(), src, cropRect(src.Bounds(), width, height, focusX, focusY), xdraw.Src, nil)
-	for y := height / 2; y < height; y++ {
-		alpha := float64(y-height/2) / float64(height-height/2) * 0.78
-		for x := 0; x < width; x++ {
-			c := canvas.RGBAAt(x, y)
-			canvas.SetRGBA(x, y, color.RGBA{uint8(float64(c.R) * (1 - alpha)), uint8(float64(c.G) * (1 - alpha)), uint8(float64(c.B) * (1 - alpha)), 255})
-		}
-	}
+	xdraw.CatmullRom.Scale(canvas, canvas.Bounds(), src, cropRect(src.Bounds(), width, height, in.FocusX, in.FocusY), xdraw.Src, nil)
+	paintNeutralGradient(canvas)
+	in.Adjustments.apply(canvas)
+	paint := newCoverLayers(canvas, in.PreviewOnly)
 	fontSize := float64(width) * 0.058
 	if float64(height)*0.09 < fontSize {
 		fontSize = float64(height) * 0.09
@@ -250,7 +275,7 @@ func renderNeutral(src image.Image, textFont *opentype.Font, width, height int, 
 		return nil, Quality{}, nil, err
 	}
 	defer face.Close()
-	lines := wrapText(face, title, float64(width)*0.84)
+	lines := wrapText(face, in.Title, float64(width)*0.84)
 	if len(lines) > 3 {
 		return nil, Quality{}, nil, errors.New("主标题超过三行，请缩短后重试")
 	}
@@ -259,112 +284,36 @@ func renderNeutral(src image.Image, textFont *opentype.Font, width, height int, 
 		return nil, Quality{}, nil, err
 	}
 	defer detailFace.Close()
-	details := wrapText(detailFace, detail, float64(width)*0.84)
+	details := wrapText(detailFace, in.Detail, float64(width)*0.84)
 	if len(details) > 2 {
 		return nil, Quality{}, nil, errors.New("补充信息超过两行，请缩短后重试")
 	}
 	top := float64(height)*0.9 - float64(len(lines))*fontSize*1.3 - float64(len(details))*fontSize*0.8
+	quality := Quality{TitleLines: len(lines), DetailLines: len(details)}
 	for index, line := range lines {
-		drawShadowedText(canvas, face, float64(width)*0.08, top+float64(index)*fontSize*1.3+float64(metrics.Ascent)/64, line, color.NRGBA{255, 255, 255, 255}, 0)
+		x := float64(width) * .08
+		baseline := top + float64(index)*fontSize*1.3 + float64(metrics.Ascent)/64
+		drawShadowedText(paint.text("title"), face, x, baseline, line, color.NRGBA{255, 255, 255, 255}, 0)
+		bounds, _ := font.BoundString(face, line)
+		quality.TextBoxes = append(quality.TextBoxes, TextBox{Role: "title", Text: line, X: x + float64(bounds.Min.X)/64, Y: baseline + float64(bounds.Min.Y)/64, Width: float64(bounds.Max.X-bounds.Min.X) / 64, Height: float64(bounds.Max.Y-bounds.Min.Y) / 64})
 	}
 	detailTop := top + float64(len(lines))*fontSize*1.3 + fontSize*0.2
 	for index, line := range details {
 		drawShadowedText(canvas, detailFace, float64(width)*0.08, detailTop+float64(index)*fontSize*0.75+float64(detailMetrics.Ascent)/64, line, color.NRGBA{240, 240, 240, 255}, 0)
 	}
-	quality := Quality{TitleLines: len(lines), DetailLines: len(details)}
-	return canvas, quality, nil, nil
+	layers, err := paint.finish()
+	return canvas, quality, layers, err
 }
 
-func renderOne(src image.Image, seal image.Image, serifFont, sansFont *opentype.Font, width, height int, title, detail string, focusX, focusY float64) (*image.RGBA, Quality, []string, error) {
-	warnings := []string{}
-	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
-	crop := cropRect(src.Bounds(), width, height, focusX, focusY)
-	xdraw.CatmullRom.Scale(canvas, canvas.Bounds(), src, crop, xdraw.Src, nil)
-	paintAtmosphere(canvas)
-	quality := measureTitleZone(canvas, width, height)
-	if quality.TitleZoneMeanLuma < 28 {
-		warnings = append(warnings, "标题区画面过暗，可能是近黑帧，请换一帧")
-	}
-	if quality.TitleZoneMeanLuma > 210 {
-		warnings = append(warnings, "标题区画面过亮，建议换一帧或提高暗部")
-	}
-	scale := float64(width) / BaseWidth
-	drawFrame(canvas, scale)
-
-	signatureY := 166.0 * scale
-	drawVerticalRule(canvas, 104*scale, signatureY, 5*scale, 340*scale)
-	lineY := signatureY + 17*scale
-	fillRect(canvas, 145*scale, lineY, 38*scale, maxFloat(2*scale, 1), color.NRGBA{183, 53, 37, 255})
-	sigX := 198.0 * scale
-	sigFace, sigMetrics, err := newFace(sansFont, 37*scale)
-	if err != nil {
-		return nil, Quality{}, nil, err
-	}
-	defer sigFace.Close()
-	drawShadowedText(canvas, sigFace, sigX, signatureY+float64(sigMetrics.Ascent)/64, "皖美拾光", color.NRGBA{223, 193, 122, 245}, 0)
-	cnWidth := textWidth(sigFace, "皖美拾光")
-	dotX := sigX + cnWidth + 15*scale
-	drawShadowedText(canvas, sigFace, dotX, signatureY+float64(sigMetrics.Ascent)/64, "·", color.NRGBA{223, 193, 122, 160}, 0)
-	enFace, enMetrics, err := newFace(sansFont, 22*scale)
-	if err != nil {
-		return nil, Quality{}, nil, err
-	}
-	defer enFace.Close()
-	enX := dotX + textWidth(sigFace, "·") + 15*scale
-	drawShadowedText(canvas, enFace, enX, signatureY+float64(sigMetrics.Ascent)/64, "LIGHT, GATHERED IN ANHUI", color.NRGBA{245, 240, 229, 220}, 0)
-	_ = enMetrics
-
-	titleX := 145.0 * scale
-	titleTop := 242.0 * scale
-	titleSize := 108.0 * scale
-	maxTitleWidth := 1360.0 * scale
-	titleFace, titleMetrics, err := newFace(serifFont, titleSize)
-	if err != nil {
-		return nil, Quality{}, nil, err
-	}
-	defer titleFace.Close()
-	titleLines := wrapText(titleFace, title, maxTitleWidth)
-	if len(titleLines) > 2 {
-		titleSize = 92 * scale
-		titleFace.Close()
-		titleFace, titleMetrics, err = newFace(serifFont, titleSize)
-		if err != nil {
-			return nil, Quality{}, nil, err
+func paintNeutralGradient(canvas *image.RGBA) {
+	width, height := canvas.Bounds().Dx(), canvas.Bounds().Dy()
+	for y := height / 2; y < height; y++ {
+		alpha := float64(y-height/2) / float64(height-height/2) * 0.78
+		for x := 0; x < width; x++ {
+			c := canvas.RGBAAt(x, y)
+			canvas.SetRGBA(x, y, color.RGBA{uint8(float64(c.R) * (1 - alpha)), uint8(float64(c.G) * (1 - alpha)), uint8(float64(c.B) * (1 - alpha)), 255})
 		}
-		titleLines = wrapText(titleFace, title, maxTitleWidth)
 	}
-	if len(titleLines) > 2 {
-		return nil, Quality{}, nil, errors.New("主标题超过两行，请缩短或手动断行")
-	}
-	quality.TitleLines = len(titleLines)
-	lineHeight := titleSize * 1.12
-	for i, line := range titleLines {
-		baseline := titleTop + float64(i)*lineHeight + float64(titleMetrics.Ascent)/64
-		drawShadowedText(canvas, titleFace, titleX, baseline, line, color.NRGBA{252, 249, 241, 255}, maxFloat(1.15*scale, 0.7))
-	}
-	detailTop := titleTop + float64(len(titleLines))*lineHeight + 22*scale
-	detailSize := 68 * scale
-	detailFace, detailMetrics, err := newFace(serifFont, detailSize)
-	if err != nil {
-		return nil, Quality{}, nil, err
-	}
-	defer detailFace.Close()
-	detailLines := wrapText(detailFace, detail, maxTitleWidth)
-	if len(detailLines) > 2 {
-		return nil, Quality{}, nil, errors.New("补充信息超过两行，请缩短")
-	}
-	quality.DetailLines = len(detailLines)
-	detailHeight := detailSize * 1.34
-	for i, line := range detailLines {
-		baseline := detailTop + float64(i)*detailHeight + float64(detailMetrics.Ascent)/64
-		drawShadowedText(canvas, detailFace, titleX, baseline, line, color.NRGBA{241, 213, 143, 255}, maxFloat(0.8*scale, 0.45))
-	}
-	sealSize := int(202*scale + 0.5)
-	sealX := width - int(88*scale) - sealSize
-	sealY := height - int(70*scale) - sealSize
-	xdraw.CatmullRom.Scale(canvas, image.Rect(sealX, sealY, sealX+sealSize, sealY+sealSize), seal, seal.Bounds(), xdraw.Over, nil)
-	paintGrain(canvas)
-	return canvas, quality, warnings, nil
 }
 
 func newFace(f *opentype.Font, size float64) (font.Face, font.Metrics, error) {
@@ -690,7 +639,7 @@ func sanitizeFilename(s string) string {
 	repl := strings.NewReplacer("/", "-", "\\", "-", ":", "-", "*", "-", "?", "-", "\"", "-", "<", "-", ">", "-", "|", "-")
 	s = strings.TrimSpace(repl.Replace(s))
 	if s == "" {
-		s = "wanmei-cover"
+		s = "video-cover"
 	}
 	r := []rune(s)
 	if len(r) > 80 {

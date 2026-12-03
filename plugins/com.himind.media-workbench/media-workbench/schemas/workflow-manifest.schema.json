@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/workflow-manifest.v1.json",
+  "title": "HiMind Workflow Manifest",
+  "type": "object",
+  "required": ["schema", "id", "version", "name", "family", "status", "modes", "stages", "capabilities", "quality_profile", "asset_promotion"],
+  "properties": {
+    "schema": {"type": "string", "const": "himind.workflow-manifest.v1"},
+    "id": {"type": "string", "minLength": 3},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "family": {"type": "string", "minLength": 1},
+    "status": {"type": "string", "enum": ["draft", "ready", "deprecated"]},
+    "modes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "enum": ["deterministic", "hybrid", "atelier"]}
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {"type": "string"},
+          "required": {"type": "boolean"},
+          "description": {"type": "string"},
+          "schema": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {"type": "string"},
+          "format": {"type": "string"},
+          "description": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "stages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "kind"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "title": {"type": "string", "minLength": 1},
+          "kind": {"type": "string", "enum": ["research", "creative", "script", "storyboard", "generate", "assemble", "review", "render", "deliver"]},
+          "contract": {"type": "string"},
+          "approval_required": {"type": "boolean"},
+          "optional": {"type": "boolean"},
+          "fallback": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["role", "capability"],
+        "properties": {
+          "role": {"type": "string"},
+          "capability": {"type": "string"},
+          "required": {"type": "boolean"},
+          "quality_tier": {"type": "string", "enum": ["draft", "standard", "premium"]},
+          "fallback": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "quality_profile": {
+      "type": "object",
+      "required": ["universal_gates"],
+      "properties": {
+        "universal_gates": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "family_gates": {"type": "array", "items": {"type": "string"}},
+        "creative_review_required": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "material_sourcing": {
+      "type": "object",
+      "properties": {
+        "local_first": {"type": "boolean"},
+        "require_source_manifest": {"type": "boolean"},
+        "allowed_sources": {"type": "array", "items": {"type": "string"}},
+        "download_tools": {"type": "array", "items": {"type": "string"}},
+        "fallback_chain": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "asset_promotion": {
+      "type": "object",
+      "required": ["allowed_types"],
+      "properties": {
+        "allowed_types": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "requires_qa": {"type": "boolean"},
+        "requires_license": {"type": "boolean"},
+        "requires_approval": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    },
+    "permissions": {"type": "object"},
+    "budget": {
+      "type": "object",
+      "properties": {
+        "max_cost_usd": {"type": "number", "minimum": 0},
+        "max_duration_seconds": {"type": "number", "minimum": 1},
+        "require_estimate": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

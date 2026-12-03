@@ -24,5 +24,11 @@
     "web_crf": 23,
     "max_master_mb": 50
   },
+  "data_contract": {
+    "id": "data-story-items",
+    "version": "1.0.0",
+    "projection": "creative.production.data.data-story-items.v1",
+    "schema_file": "input/data.schema.json"
+  },
   "attribution": "HiMind original data-story-3d style pack"
 }

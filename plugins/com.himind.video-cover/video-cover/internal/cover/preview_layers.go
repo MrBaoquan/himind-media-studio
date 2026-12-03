@@ -1,0 +1,84 @@
+package cover
+
+import (
+	"encoding/base64"
+	"image"
+	"image/draw"
+
+	xdraw "golang.org/x/image/draw"
+)
+
+type PreviewSize struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+type PreviewLayer struct {
+	Role    string `json:"role"`
+	DataURL string `json:"data_url"`
+}
+
+type coverLayers struct {
+	base  *image.RGBA
+	title *image.RGBA
+	brand *image.RGBA
+}
+
+func newCoverLayers(canvas *image.RGBA, preview bool) coverLayers {
+	layers := coverLayers{base: canvas}
+	if preview {
+		layers.title = image.NewRGBA(canvas.Bounds())
+		layers.brand = image.NewRGBA(canvas.Bounds())
+	}
+	return layers
+}
+
+func (p coverLayers) text(role string) *image.RGBA {
+	if p.title == nil {
+		return p.base
+	}
+	if role == "brand" {
+		return p.brand
+	}
+	return p.title
+}
+
+func (p coverLayers) finish() ([]PreviewLayer, error) {
+	if p.title == nil {
+		return nil, nil
+	}
+	var result []PreviewLayer
+	for _, layer := range []struct {
+		role string
+		img  *image.RGBA
+	}{{"title", p.title}, {"brand", p.brand}} {
+		data, err := imageDataURL(layer.img, "png")
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, PreviewLayer{Role: layer.role, DataURL: data})
+	}
+	return result, nil
+}
+
+func imageDataURL(img *image.RGBA, format string) (string, error) {
+	x := img.Bounds()
+	const maxEdge = 960
+	if edge := max(x.Dx(), x.Dy()); edge > maxEdge {
+		scaled := image.NewRGBA(image.Rect(0, 0, max(1, x.Dx()*maxEdge/edge), max(1, x.Dy()*maxEdge/edge)))
+		xdraw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), img, x, draw.Src, nil)
+		img = scaled
+		x = img.Bounds()
+	}
+	if format == "jpeg" && !img.Opaque() {
+		copy := image.NewRGBA(x)
+		draw.Draw(copy, x, image.Black, image.Point{}, draw.Src)
+		draw.Draw(copy, x, img, x.Min, draw.Over)
+		img = copy
+	}
+	data, err := encodeImage(img, format)
+	if err != nil {
+		return "", err
+	}
+	return "data:image/" + format + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}

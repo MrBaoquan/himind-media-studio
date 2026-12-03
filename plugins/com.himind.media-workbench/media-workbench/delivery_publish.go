@@ -1,0 +1,393 @@
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"himind-plugin/media-workbench/internal/himindjsonrpc"
+)
+
+var deliveryMediaLibraryAdopt = invokeHostCapability
+
+func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
+	root, err := workspace(in.WorkspaceRoot)
+	if err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	projectID := strings.TrimSpace(in.ProjectID)
+	artifactID := strings.TrimSpace(in.ArtifactID)
+	coverArtifactID := strings.TrimSpace(in.CoverArtifactID)
+	sourceText := strings.TrimSpace(in.Path)
+	var artifactItem *artifact
+	var coverItem *artifact
+	coverState := ""
+	coverRequired := !in.VideoOnly && strings.EqualFold(strings.TrimSpace(in.DeliveryPreset), "douyin")
+	if coverArtifactID != "" {
+		if projectID == "" {
+			return nil, himindjsonrpc.InvalidParams("project_id is required with cover_artifact_id")
+		}
+		artifacts := enrichCoverArtifacts(root, projectID, projectArtifacts(root, projectID))
+		coverItem = findArtifactInList(artifacts, coverArtifactID)
+		if coverItem == nil || coverItem.Role != "cover" || coverItem.Cover == nil {
+			return nil, himindjsonrpc.InvalidParams("cover artifact not found or invalid: " + coverArtifactID)
+		}
+		coverState = coverItem.Cover.State
+		if coverState != "approved" {
+			publication := deliveryPublication{Schema: "himind.delivery-publication.v1", State: "blocked", ProjectID: projectID, ArtifactID: artifactID, CoverArtifactID: coverArtifactID, CoverState: coverState, PublishedAt: now()}
+			return deliveryPublicationBlocked(root, artifactItem, &publication, "COVER_NOT_APPROVED", "封面未确认或已过期，不能交付", "重新生成并确认封面后再交付", "", nil)
+		}
+	} else if coverRequired {
+		publication := deliveryPublication{Schema: "himind.delivery-publication.v1", State: "blocked", ProjectID: projectID, ArtifactID: artifactID, CoverState: "missing", PublishedAt: now()}
+		return deliveryPublicationBlocked(root, artifactItem, &publication, "COVER_REQUIRED", "抖音交付必须包含已确认封面", "在交付页生成并确认封面后再交付", "", nil)
+	}
+	if artifactID != "" {
+		if projectID == "" {
+			return nil, himindjsonrpc.InvalidParams("project_id is required with artifact_id")
+		}
+		artifactItem, err = findDeliveryArtifact(root, projectID, artifactID, "")
+		if err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
+		if sourceText == "" {
+			sourceText = workspaceRelativePath(root, artifactItem.Path)
+		}
+	}
+	if sourceText == "" {
+		return nil, himindjsonrpc.InvalidParams("path is required")
+	}
+	source, err := workspaceFile(root, sourceText)
+	if err != nil {
+		return nil, himindjsonrpc.InvalidParams("path: " + err.Error())
+	}
+	info, err := os.Stat(source)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, himindjsonrpc.InvalidParams("delivery file is unavailable")
+	}
+	if artifactItem == nil && projectID != "" {
+		artifactItem, _ = findDeliveryArtifact(root, projectID, "", source)
+	}
+	if coverItem != nil {
+		deliveryVideoID := artifactID
+		if artifactItem != nil {
+			deliveryVideoID = artifactItem.ID
+		}
+		if deliveryVideoID == "" || !strings.EqualFold(coverItem.Cover.VideoArtifactID, deliveryVideoID) {
+			publication := deliveryPublication{
+				Schema: "himind.delivery-publication.v1", State: "blocked", ProjectID: projectID,
+				ArtifactID: deliveryVideoID, CoverArtifactID: coverArtifactID, CoverState: coverState, PublishedAt: now(),
+			}
+			return deliveryPublicationBlocked(
+				root, artifactItem, &publication, "COVER_VIDEO_MISMATCH",
+				"封面绑定的视频与当前交付视频不一致，不能成套交付",
+				"在交付页为当前成片重新生成并确认封面", "", nil,
+			)
+		}
+	}
+	outDir := strings.TrimSpace(in.OutputDir)
+	libraryID := strings.TrimSpace(in.LibraryID)
+	if outDir == "" && libraryID == "" {
+		return nil, himindjsonrpc.InvalidParams("output_dir or library_id is required")
+	}
+	publishedPath := ""
+	publishedSHA := ""
+	if outDir != "" {
+		if !filepath.IsAbs(outDir) {
+			return nil, himindjsonrpc.InvalidParams("output_dir must be an absolute path")
+		}
+		outDir = filepath.Clean(outDir)
+		if err := os.MkdirAll(outDir, 0o755); err != nil {
+			return nil, himindjsonrpc.InternalError(err.Error())
+		}
+		outInfo, statErr := os.Stat(outDir)
+		if statErr != nil || !outInfo.IsDir() {
+			return nil, himindjsonrpc.InvalidParams("output_dir must be a directory")
+		}
+		filename := safeDeliveryFilename(firstNonEmpty(in.Filename, filepath.Base(source)))
+		dirKey := filepath.Clean(outDir)
+		if resolved, resolveErr := filepath.EvalSymlinks(dirKey); resolveErr == nil {
+			dirKey = resolved
+		}
+		if os.PathSeparator == '\\' {
+			dirKey = strings.ToLower(dirKey)
+		}
+		lockName := fmt.Sprintf("%x.lock", sha256.Sum256([]byte(dirKey)))
+		unlock, lockErr := acquireFilePathLock(filepath.Join(os.TempDir(), "himind-delivery-locks", lockName), 5*time.Second)
+		if lockErr != nil {
+			return nil, himindjsonrpc.InternalError("该目录正在保存文件，请稍后重试。")
+		}
+		defer unlock()
+		publishedPath, err = copyDeliveryVariant(source, outDir, filename)
+		if err != nil {
+			return nil, himindjsonrpc.InternalError(err.Error())
+		}
+		publishedSHA, _ = fileSHA256(publishedPath)
+	}
+
+	publishedCovers := make([]publishedCoverOutput, 0)
+	manifestPath := ""
+	manifestSHA := ""
+	if coverItem != nil && outDir != "" && publishedPath != "" {
+		baseName := strings.TrimSuffix(filepath.Base(publishedPath), filepath.Ext(publishedPath))
+		for _, output := range coverItem.Cover.Outputs {
+			sourceCover, coverErr := workspaceFile(root, output.Path)
+			if coverErr != nil {
+				return deliveryPublicationBlocked(root, artifactItem, &deliveryPublication{Schema: "himind.delivery-publication.v1", State: "partial", ProjectID: projectID, ArtifactID: artifactID, CoverArtifactID: coverArtifactID, CoverState: coverState, PublishedPath: publishedPath, PublishedSHA256: publishedSHA, PublishedAt: now()}, "COVER_OUTPUT_STALE", coverErr.Error(), "重新生成封面后再交付", publishedPath, nil)
+			}
+			ext := strings.ToLower(filepath.Ext(sourceCover))
+			if ext == "" {
+				ext = ".png"
+			}
+			filename := safeDeliveryFilename(fmt.Sprintf("%s-cover-%dx%d%s", baseName, output.Width, output.Height, ext))
+			target, copyErr := copyDeliveryVariant(sourceCover, outDir, filename)
+			if copyErr != nil {
+				return nil, himindjsonrpc.InternalError(copyErr.Error())
+			}
+			hash, hashErr := fileSHA256(target)
+			if hashErr != nil {
+				return nil, himindjsonrpc.InternalError(hashErr.Error())
+			}
+			info, statErr := os.Stat(target)
+			if statErr != nil {
+				return nil, himindjsonrpc.InternalError(statErr.Error())
+			}
+			publishedCovers = append(publishedCovers, publishedCoverOutput{Width: output.Width, Height: output.Height, Path: target, SHA256: hash, Size: info.Size()})
+		}
+		manifest := map[string]any{
+			"schema": "himind.delivery-bundle.v1", "project_id": projectID,
+			"video":        map[string]any{"path": publishedPath, "sha256": publishedSHA},
+			"cover":        map[string]any{"artifact_id": coverItem.ID, "title": coverItem.Cover.Title, "detail": coverItem.Cover.Detail, "template_id": coverItem.Cover.TemplateID, "source_time_ms": coverItem.Cover.SourceTimeMS, "outputs": publishedCovers},
+			"published_at": now(),
+		}
+		manifestPath = filepath.Join(outDir, safeDeliveryFilename(baseName+"-delivery.json"))
+		var existing map[string]any
+		if readJSON(manifestPath, &existing) == nil &&
+			jsonValuesEqual(existing["video"], manifest["video"]) && jsonValuesEqual(existing["cover"], manifest["cover"]) &&
+			existing["project_id"] == projectID && existing["schema"] == manifest["schema"] {
+			manifest["published_at"] = existing["published_at"]
+		} else {
+			if manifestErr := writeJSON(manifestPath, manifest); manifestErr != nil {
+				return nil, himindjsonrpc.InternalError(manifestErr.Error())
+			}
+		}
+		manifestSHA, _ = fileSHA256(manifestPath)
+	}
+	publication := deliveryPublication{
+		Schema: "himind.delivery-publication.v1", State: "published",
+		ProjectID: projectID, ArtifactID: artifactID, CoverArtifactID: coverArtifactID, CoverState: coverState,
+		CoverOutputs: publishedCovers, ManifestPath: manifestPath, ManifestSHA256: manifestSHA,
+		SourcePath:    workspaceRelativePath(root, source),
+		PublishedPath: publishedPath, PublishedSHA256: publishedSHA,
+		LibraryID: libraryID, PublishedAt: now(),
+	}
+	if artifactItem != nil {
+		publication.ArtifactID = artifactItem.ID
+	}
+	libraryResult := map[string]any{}
+	if libraryID != "" {
+		adoptSource := publishedPath
+		if adoptSource == "" {
+			adoptSource = source
+		}
+		title := firstNonEmpty(strings.TrimSpace(in.Title), strings.TrimSuffix(filepath.Base(adoptSource), filepath.Ext(adoptSource)))
+		hash, hashErr := fileSHA256(source)
+		if hashErr != nil {
+			return nil, himindjsonrpc.InternalError(hashErr.Error())
+		}
+		manifest := deliveryArchiveManifest(root, projectID, artifactItem, hash)
+		intent, adoptErr := enqueueMediaArchive(root, projectID+"/delivery/"+firstNonEmpty(artifactID, workspaceRelativePath(root, source)), libraryID, source, hash, title, "video", "render", manifest)
+		var result map[string]any
+		if adoptErr == nil {
+			result, adoptErr = flushMediaArchive(root, intent.ID)
+		}
+		if adoptErr != nil {
+			return deliveryPublicationBlocked(root, artifactItem, &publication, "MEDIA_LIBRARY_ADOPT_FAILED", adoptErr.Error(), "检查媒体资源库状态与目标库写入权限后重试", "", nil)
+		}
+		libraryResult = result
+		publication.MediaLibrary = result
+		if asString(result["state"]) == "blocked" {
+			return deliveryPublicationBlocked(root, artifactItem, &publication, "MEDIA_LIBRARY_ADOPT_BLOCKED", "媒体资源库未完成采纳", "检查目标资源库状态后重试", publishedPath, result)
+		}
+	}
+	payload := map[string]any{
+		"state": "published", "source_path": workspaceRelativePath(root, source),
+		"published_path": publishedPath, "published_sha256": publishedSHA, "size": info.Size(),
+	}
+	if len(publishedCovers) > 0 {
+		payload["cover_outputs"] = publishedCovers
+	}
+	if manifestPath != "" {
+		payload["delivery_manifest_path"] = manifestPath
+		payload["delivery_manifest_sha256"] = manifestSHA
+	}
+	if coverItem != nil {
+		payload["cover_artifact_id"] = coverItem.ID
+		payload["cover_state"] = coverState
+	}
+	if len(libraryResult) > 0 {
+		payload["media_library"] = libraryResult
+	}
+	if artifactItem != nil {
+		if recordErr := recordDeliveryPublication(root, artifactItem, publication); recordErr != nil {
+			payload["state"] = "partial"
+			payload["retryable"] = true
+			payload["blockers"] = []any{map[string]any{"code": "DELIVERY_LINEAGE_RECORD_FAILED", "message": recordErr.Error(), "action": "保留已发布文件，修复产物元数据目录后重试登记"}}
+		} else {
+			payload["delivery"] = publication
+		}
+	}
+	return payload, nil
+}
+
+func deliveryPublicationBlocked(root string, item *artifact, publication *deliveryPublication, code, message, action, publishedPath string, library any) (any, *himindjsonrpc.Error) {
+	publication.State = "partial"
+	publication.Error = message
+	if library != nil {
+		publication.MediaLibrary = asMap(library)
+	}
+	payload := map[string]any{
+		"state": "blocked", "retryable": true, "published_path": publishedPath,
+		"blockers": []any{map[string]any{"code": code, "message": message, "action": action}},
+	}
+	if library != nil {
+		payload["media_library"] = library
+	}
+	if item != nil {
+		if recordErr := recordDeliveryPublication(root, item, *publication); recordErr != nil {
+			payload["blockers"] = append(asAnySlice(payload["blockers"]), map[string]any{"code": "DELIVERY_LINEAGE_RECORD_FAILED", "message": recordErr.Error(), "action": "修复产物元数据目录后重试登记"})
+		} else {
+			payload["delivery"] = *publication
+		}
+	}
+	return payload, nil
+}
+
+func findDeliveryArtifact(root, projectID, artifactID, path string) (*artifact, error) {
+	for _, item := range projectArtifacts(root, projectID) {
+		if artifactID != "" && item.ID == artifactID {
+			copy := item
+			return &copy, nil
+		}
+		if path != "" {
+			left, leftErr := filepath.Abs(item.Path)
+			right, rightErr := filepath.Abs(path)
+			if leftErr == nil && rightErr == nil && strings.EqualFold(filepath.Clean(left), filepath.Clean(right)) {
+				copy := item
+				return &copy, nil
+			}
+		}
+	}
+	if artifactID != "" {
+		return nil, fmt.Errorf("artifact not found: %s", artifactID)
+	}
+	return nil, nil
+}
+
+func recordDeliveryPublication(root string, item *artifact, publication deliveryPublication) error {
+	unlock, err := acquireFilePathLock(item.Path+".publication.lock", 5*time.Second)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	var latest artifact
+	if err := readJSON(item.Path+".json", &latest); err != nil {
+		return err
+	}
+	*item = latest
+	for _, existing := range item.Publications {
+		if existing.State == "published" && publication.State == "published" &&
+			existing.PublishedPath == publication.PublishedPath && existing.PublishedSHA256 == publication.PublishedSHA256 &&
+			existing.CoverArtifactID == publication.CoverArtifactID && existing.ManifestSHA256 == publication.ManifestSHA256 &&
+			existing.LibraryID == publication.LibraryID {
+			return nil
+		}
+	}
+	if item.Role == "" {
+		item.Role = "delivery"
+	}
+	item.Publications = append(item.Publications, publication)
+	return writeJSON(item.Path+".json", item)
+}
+
+func safeDeliveryFilename(value string) string {
+	name := filepath.Base(strings.TrimSpace(value))
+	name = strings.Map(func(r rune) rune {
+		switch r {
+		case '<', '>', ':', '"', '/', '\\', '|', '?', '*':
+			return '-'
+		}
+		return r
+	}, name)
+	name = strings.Trim(name, ". ")
+	if name == "" {
+		name = "delivery-" + time.Now().Format("20060102-150405") + ".mp4"
+	}
+	if filepath.Ext(name) == "" {
+		name += ".mp4"
+	}
+	return name
+}
+
+func copyDeliveryVariant(source, dir, filename string) (string, error) {
+	hash, err := fileSHA256Stream(source)
+	if err != nil {
+		return "", err
+	}
+	ext := filepath.Ext(filename)
+	base := strings.TrimSuffix(filename, ext)
+	for index := 0; index < 100; index++ {
+		name := filename
+		if index > 0 {
+			name = fmt.Sprintf("%s-%s%s", base, hash[:12], ext)
+		}
+		if index > 1 {
+			name = fmt.Sprintf("%s-%s-%d%s", base, hash[:12], index, ext)
+		}
+		target := filepath.Join(dir, name)
+		existing, readErr := fileSHA256Stream(target)
+		if readErr == nil && existing == hash {
+			return target, nil
+		}
+		if !os.IsNotExist(readErr) {
+			if readErr != nil {
+				return "", readErr
+			}
+			continue
+		}
+		if err := copyDeliveryFile(source, target); err != nil {
+			return "", err
+		}
+		return target, nil
+	}
+	return "", fmt.Errorf("保存目录中有过多同名文件，请选择其他文件名")
+}
+
+func copyDeliveryFile(source, target string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(filepath.Dir(target), ".publishing-*")
+	if err != nil {
+		return err
+	}
+	stage := out.Name()
+	defer os.Remove(stage)
+	if _, err = io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err = out.Sync(); err != nil {
+		out.Close()
+		return err
+	}
+	if err = out.Close(); err != nil {
+		return err
+	}
+	return os.Rename(stage, target)
+}

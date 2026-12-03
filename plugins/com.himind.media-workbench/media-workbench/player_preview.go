@@ -21,7 +21,7 @@ import (
 // The player bundle is built once per runtime version and cached at the
 // runtime root, so repeat previews are instant after the first build.
 func startPlayerPreview(root string, item *project, recipe map[string]any) (any, *himindjsonrpc.Error) {
-	if _, err := exec.LookPath("node"); err != nil {
+	if _, err := toolPath("node"); err != nil {
 		return playerRuntimeBlocked("Node.js")
 	}
 	runtimeRoot := filepath.Join(root, metadataDir, "runtime", "remotion-"+remotionVersion)
@@ -134,7 +134,7 @@ func playerBundleFingerprint(runtimeRoot string) (string, error) {
 // script. The runtime already ships esbuild (a @remotion/cli dependency), so
 // no extra dependency is required beyond the fixed-version Remotion runtime.
 func buildPlayerBundle(runtimeRoot, bundlePath string) error {
-	nodePath, err := exec.LookPath("node")
+	nodePath, err := toolPath("node")
 	if err != nil {
 		return err
 	}

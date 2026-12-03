@@ -1,0 +1,43 @@
+.creative-conversation {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 64px);
+  margin: auto 12px auto auto;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--ink-900);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  font: inherit;
+}
+.creative-conversation[open] { display: flex; flex-direction: column; }
+.creative-conversation::backdrop { background: rgb(0 0 0 / 38%); }
+.creative-conversation-header, .creative-conversation-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.creative-conversation-header, .creative-conversation-body, .creative-conversation-form { padding: 16px 24px; }
+.creative-conversation-header { border-bottom: 1px solid var(--line); }
+.creative-conversation-header h2 { margin: 0; font-size: 18px; font-weight: 650; }
+.creative-conversation-header p, .creative-conversation-actions p { margin: 4px 0 0; color: var(--fg-muted); font-size: 12px; }
+.creative-conversation-header > div, .creative-conversation-body { min-width: 0; overflow-wrap: anywhere; }
+.creative-conversation-body { overflow: auto; min-height: 0; }
+.creative-conversation-goal, .creative-conversation-proposal { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--ink-950); }
+.creative-conversation-goal p, .creative-conversation-proposal p { margin: 4px 0 0; white-space: pre-wrap; font-size: 14px; }
+.creative-conversation-log article { margin-top: 16px; }
+.creative-conversation-query { margin: 0 0 8px auto; width: fit-content; max-width: 90%; padding: 8px 12px; border-radius: 8px; background: var(--ink-800); white-space: pre-wrap; }
+.creative-conversation-query span { display: block; color: var(--fg-muted); font-size: 12px; }
+.creative-conversation-reply { white-space: pre-wrap; }
+.creative-conversation-proposal h3 { margin: 0; font-size: 13px; font-weight: 650; }
+.creative-conversation-proposal > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.creative-conversation-form { display: grid; gap: 8px; border-top: 1px solid var(--line); }
+.creative-conversation-form label { font-weight: 650; }
+.creative-conversation-form textarea { width: 100%; min-height: 64px; max-height: 140px; resize: vertical; }
+.creative-conversation .btn { min-height: 36px; }
+.creative-conversation-error { margin: 0; color: var(--err); }
+@media (max-width: 480px) {
+  .creative-conversation-header, .creative-conversation-body, .creative-conversation-form { padding-inline: 12px; }
+}
+

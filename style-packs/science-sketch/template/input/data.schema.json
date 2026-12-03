@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Science Sketch scene story input",
+  "type": "object",
+  "required": ["title", "subtitle", "source", "scenes"],
+  "additionalProperties": false,
+  "properties": {
+    "title": {"type": "string"},
+    "subtitle": {"type": "string"},
+    "source": {"type": "string"},
+    "accent": {"type": "string"},
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "publisher", "title", "url"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "publisher": {"type": "string"},
+          "title": {"type": "string"},
+          "url": {"type": "string"}
+        }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "start", "end", "kicker", "title", "caption"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "type": {"type": "string"},
+          "start": {"type": "number", "minimum": 0},
+          "end": {"type": "number", "minimum": 0},
+          "kicker": {"type": "string"},
+          "title": {"type": "string"},
+          "caption": {"type": "string"},
+          "note": {"type": "string"},
+          "labels": {"type": "array", "items": {"type": "string"}},
+          "image": {"type": "string"},
+          "ai": {"type": "boolean"},
+          "source": {"type": "string"},
+          "value_seconds": {"type": "number", "minimum": 0}
+        }
+      }
+    }
+  }
+}

@@ -14,7 +14,7 @@ import (
 var cropDetectPattern = regexp.MustCompile(`crop=([0-9]+):([0-9]+):([0-9]+):([0-9]+)`)
 
 func detectContentCrop(path string, timeSeconds float64) (int, int, int, int, error) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := toolPath("ffmpeg")
 	if err != nil {
 		return 0, 0, 0, 0, fmt.Errorf("ffmpeg not found in PATH")
 	}

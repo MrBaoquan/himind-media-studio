@@ -65,25 +65,69 @@ type codeStylePack struct {
 		WebCRF      int  `json:"web_crf"`
 		MaxMasterMB int  `json:"max_master_mb"`
 	} `json:"delivery"`
+	DataContract codeDataContract `json:"data_contract,omitempty"`
 }
 
+type codeDataContract struct {
+	ID         string `json:"id,omitempty"`
+	Version    string `json:"version,omitempty"`
+	Projection string `json:"projection,omitempty"`
+	SchemaFile string `json:"schema_file,omitempty"`
+}
+
+const codeDataProjectionCreativeIdentity = "creative.production.data.identity.v1"
+const codeDataProjectionLyricCues = "creative.production.data.lyric-cues.v1"
+const codeDataProjectionSceneSchedule = "creative.production.data.scene-schedule.v1"
+const codeDataProjectionSceneScheduleLyricCues = "creative.production.data.scene-schedule-lyric-cues.v1"
+const codeDataProjectionMVSceneLyrics = "creative.production.data.mv-scene-lyrics.v1"
+const codeDataProjectionScienceSceneStory = "creative.production.data.science-scene-story.v1"
+const codeDataProjectionDataStoryItems = "creative.production.data.data-story-items.v1"
+
 type codeWorkerSpec struct {
-	Kind            string  `json:"kind"`
-	WorkspaceRoot   string  `json:"workspace_root"`
-	JobPath         string  `json:"job_path"`
-	ProjectID       string  `json:"project_id"`
-	SourceDir       string  `json:"source_dir"`
-	Entry           string  `json:"entry"`
-	ArtifactID      string  `json:"artifact_id"`
-	ArtifactPath    string  `json:"artifact_path"`
-	Workers         int     `json:"workers"`
-	DurationSeconds float64 `json:"duration_seconds,omitempty"`
-	Chrome          string  `json:"chrome"`
-	AudioPath       string  `json:"audio_path,omitempty"`
-	WebCopy         bool    `json:"web_copy,omitempty"`
-	WebWidth        int     `json:"web_width,omitempty"`
-	WebCRF          int     `json:"web_crf,omitempty"`
-	MaxMasterMB     int     `json:"max_master_mb,omitempty"`
+	Kind            string        `json:"kind"`
+	WorkspaceRoot   string        `json:"workspace_root"`
+	JobPath         string        `json:"job_path"`
+	ProjectID       string        `json:"project_id"`
+	SourceDir       string        `json:"source_dir"`
+	Entry           string        `json:"entry"`
+	ArtifactID      string        `json:"artifact_id"`
+	ArtifactPath    string        `json:"artifact_path"`
+	Workers         int           `json:"workers"`
+	DurationSeconds float64       `json:"duration_seconds,omitempty"`
+	Chrome          string        `json:"chrome"`
+	AudioPath       string        `json:"audio_path,omitempty"`
+	WebCopy         bool          `json:"web_copy,omitempty"`
+	WebWidth        int           `json:"web_width,omitempty"`
+	WebCRF          int           `json:"web_crf,omitempty"`
+	MaxMasterMB     int           `json:"max_master_mb,omitempty"`
+	Lineage         renderLineage `json:"lineage,omitempty"`
+}
+
+func browserCodeRenderLineage(item project, sourceHash string) renderLineage {
+	return renderLineage{
+		ProjectRevision: item.Revision, SourceHash: sourceHash,
+		SourceCreativeID: item.SourceCreativeID, SourceCreativeRevision: item.SourceCreativeRevision,
+		SourceCreativeHash:           item.SourceCreativeHash,
+		RendererInputContractID:      item.RendererInputContractID,
+		RendererInputContractVersion: item.RendererInputContractVersion,
+		RendererInputProjection:      item.RendererInputProjection,
+		RendererInputDataSHA256:      item.RendererInputDataSHA256,
+		RendererInputValidation:      item.RendererInputValidation,
+	}
+}
+
+func validateCodeRenderSourceHash(sourceRoot, expectedHash string) error {
+	if expectedHash == "" {
+		return nil
+	}
+	actualHash, err := hashCodeSource(sourceRoot)
+	if err != nil {
+		return fmt.Errorf("hash Browser-Code source: %w", err)
+	}
+	if actualHash != expectedHash {
+		return fmt.Errorf("Browser-Code source changed after render was scheduled")
+	}
+	return nil
 }
 
 const codeProjectSchema = "himind.video.code-project.v1"
@@ -155,6 +199,391 @@ func readCodeStylePack(sourceRoot string) (codeStylePack, error) {
 		pack.Delivery.WebCRF = 23
 	}
 	return pack, nil
+}
+
+func loadCodeDataSchema(sourceRoot string, contract codeDataContract) (map[string]any, error) {
+	if contract.ID == "" {
+		if contract.Version != "" || contract.Projection != "" || contract.SchemaFile != "" {
+			return nil, fmt.Errorf("data_contract.id is required when other contract fields are set")
+		}
+		return nil, nil
+	}
+	if strings.TrimSpace(contract.Version) == "" || strings.TrimSpace(contract.SchemaFile) == "" {
+		return nil, fmt.Errorf("data_contract.version and schema_file are required")
+	}
+	if contract.Projection != codeDataProjectionCreativeIdentity && contract.Projection != codeDataProjectionLyricCues && contract.Projection != codeDataProjectionSceneSchedule && contract.Projection != codeDataProjectionSceneScheduleLyricCues && contract.Projection != codeDataProjectionMVSceneLyrics && contract.Projection != codeDataProjectionScienceSceneStory && contract.Projection != codeDataProjectionDataStoryItems {
+		return nil, fmt.Errorf("unsupported data_contract.projection: %s", contract.Projection)
+	}
+	schemaPath, err := workspaceFile(sourceRoot, contract.SchemaFile)
+	if err != nil {
+		return nil, fmt.Errorf("data_contract.schema_file: %w", err)
+	}
+	raw, err := os.ReadFile(schemaPath)
+	if err != nil {
+		return nil, fmt.Errorf("read data contract schema: %w", err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return nil, fmt.Errorf("parse data contract schema: %w", err)
+	}
+	if asString(schema["type"]) != "object" {
+		return nil, fmt.Errorf("data contract schema root must have type object")
+	}
+	if err := validateCodeDataSchema(schema, "input.data"); err != nil {
+		return nil, err
+	}
+	return schema, nil
+}
+
+func validateCodeDataSchema(schema map[string]any, path string) error {
+	allowed := map[string]bool{
+		"$schema": true, "$id": true, "title": true, "description": true,
+		"type": true, "required": true, "properties": true, "items": true,
+		"additionalProperties": true, "minItems": true, "maxItems": true,
+		"minimum": true, "maximum": true, "minProperties": true,
+	}
+	schemaKeys := make([]string, 0, len(schema))
+	for key := range schema {
+		schemaKeys = append(schemaKeys, key)
+	}
+	sort.Strings(schemaKeys)
+	for _, key := range schemaKeys {
+		if !allowed[key] {
+			return fmt.Errorf("unsupported data contract schema keyword %q at %s", key, path)
+		}
+	}
+	if value, ok := schema["type"]; ok {
+		typeName, valid := value.(string)
+		switch typeName {
+		case "object", "array", "string", "number", "integer", "boolean":
+			if !valid {
+				return fmt.Errorf("data contract schema type must be a supported string at %s", path)
+			}
+		default:
+			return fmt.Errorf("unsupported data contract schema type at %s", path)
+		}
+	}
+	if value, ok := schema["required"]; ok {
+		items, valid := value.([]any)
+		if !valid {
+			return fmt.Errorf("data contract schema required must be an array at %s", path)
+		}
+		for _, item := range items {
+			if _, valid := item.(string); !valid {
+				return fmt.Errorf("data contract schema required entries must be strings at %s", path)
+			}
+		}
+	}
+	if value, ok := schema["properties"]; ok {
+		properties, valid := value.(map[string]any)
+		if !valid {
+			return fmt.Errorf("data contract schema properties must be an object at %s", path)
+		}
+		keys := make([]string, 0, len(properties))
+		for key := range properties {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			child, valid := properties[key].(map[string]any)
+			if !valid {
+				return fmt.Errorf("data contract schema property %s must be an object", path+"."+key)
+			}
+			if err := validateCodeDataSchema(child, path+"."+key); err != nil {
+				return err
+			}
+		}
+	}
+	if value, ok := schema["items"]; ok {
+		items, valid := value.(map[string]any)
+		if !valid {
+			return fmt.Errorf("data contract schema items must be an object at %s", path)
+		}
+		if err := validateCodeDataSchema(items, path+"[]"); err != nil {
+			return err
+		}
+	}
+	if value, ok := schema["additionalProperties"]; ok {
+		if _, valid := value.(bool); !valid {
+			return fmt.Errorf("data contract schema additionalProperties must be a boolean at %s", path)
+		}
+	}
+	for _, key := range []string{"minItems", "maxItems", "minProperties"} {
+		if value, ok := schema[key]; ok {
+			number, valid := schemaNumber(value)
+			if !valid || number < 0 || number != float64(int(number)) {
+				return fmt.Errorf("data contract schema %s must be a non-negative integer at %s", key, path)
+			}
+		}
+	}
+	for _, key := range []string{"minimum", "maximum"} {
+		if value, ok := schema[key]; ok {
+			if _, valid := schemaNumber(value); !valid {
+				return fmt.Errorf("data contract schema %s must be a number at %s", key, path)
+			}
+		}
+	}
+	if min, hasMin := schemaNumber(schema["minItems"]); hasMin {
+		if max, hasMax := schemaNumber(schema["maxItems"]); hasMax && min > max {
+			return fmt.Errorf("data contract schema minItems exceeds maxItems at %s", path)
+		}
+	}
+	if min, hasMin := schemaNumber(schema["minimum"]); hasMin {
+		if max, hasMax := schemaNumber(schema["maximum"]); hasMax && min > max {
+			return fmt.Errorf("data contract schema minimum exceeds maximum at %s", path)
+		}
+	}
+	return nil
+}
+
+func validateCodeRendererInput(sourceRoot string, pack codeStylePack, data map[string]any) ([]map[string]any, error) {
+	schema, err := loadCodeDataSchema(sourceRoot, pack.DataContract)
+	if err != nil || schema == nil {
+		return nil, err
+	}
+	issues := []map[string]any{}
+	validateSchemaValue(data, schema, "input.data", &issues)
+	return issues, nil
+}
+
+func projectCreativeRendererInput(creative creativePackage, projection string) (map[string]any, error) {
+	data := asMap(creative.Production["data"])
+	switch projection {
+	case codeDataProjectionCreativeIdentity:
+		if len(data) == 0 {
+			return nil, fmt.Errorf("CreativePackage production.data is required for identity projection")
+		}
+		return data, nil
+	case codeDataProjectionLyricCues:
+		duration, ok := schemaNumber(creative.Production["duration_seconds"])
+		if !ok || duration <= 0 {
+			return nil, fmt.Errorf("CreativePackage production.duration_seconds must be positive for lyric cue projection")
+		}
+		cues, ok := data["lyric_cues"].([]any)
+		if !ok || len(cues) == 0 {
+			return nil, fmt.Errorf("CreativePackage production.data.lyric_cues must contain at least one cue")
+		}
+		for index, rawCue := range cues {
+			cue, ok := rawCue.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("CreativePackage lyric cue %d must be an object", index+1)
+			}
+			start, startOK := schemaNumber(cue["start"])
+			end, endOK := schemaNumber(cue["end"])
+			text, textOK := cue["text"].(string)
+			if !startOK || !endOK || start < 0 || end <= start || end > duration {
+				return nil, fmt.Errorf("CreativePackage lyric cue %d must satisfy 0 <= start < end <= duration", index+1)
+			}
+			if !textOK || strings.TrimSpace(text) == "" {
+				return nil, fmt.Errorf("CreativePackage lyric cue %d requires non-empty text", index+1)
+			}
+		}
+		return map[string]any{
+			"duration":  creative.Production["duration_seconds"],
+			"subtitles": cues,
+		}, nil
+	case codeDataProjectionDataStoryItems:
+		duration, ok := schemaNumber(creative.Production["duration_seconds"])
+		if !ok || duration <= 0 {
+			return nil, fmt.Errorf("CreativePackage production.duration_seconds must be positive for data-story items projection")
+		}
+		title, titleOK := data["title"].(string)
+		subtitle, subtitleOK := data["subtitle"].(string)
+		unit, unitOK := data["unit"].(string)
+		source, sourceOK := data["source"].(string)
+		rawItems, itemsOK := data["items"].([]any)
+		if !titleOK || strings.TrimSpace(title) == "" || !subtitleOK || strings.TrimSpace(subtitle) == "" || !unitOK || !sourceOK || strings.TrimSpace(source) == "" || !itemsOK {
+			return nil, fmt.Errorf("CreativePackage production.data requires title, subtitle, unit, source and items for data-story projection")
+		}
+		if len(rawItems) < 3 || len(rawItems) > 6 {
+			return nil, fmt.Errorf("CreativePackage data-story items must contain 3 to 6 entries")
+		}
+		items := make([]any, 0, len(rawItems))
+		seenNames := make(map[string]bool, len(rawItems))
+		for index, rawItem := range rawItems {
+			item, ok := rawItem.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("CreativePackage data-story item %d must be an object", index+1)
+			}
+			name := strings.TrimSpace(asString(item["name"]))
+			value, valueOK := schemaNumber(item["value"])
+			order, orderOK := schemaNumber(item["order"])
+			if name == "" || seenNames[name] || !valueOK || value < 0 || !orderOK || order != float64(index+1) {
+				return nil, fmt.Errorf("CreativePackage data-story item %d requires a unique name, non-negative value and sequential order", index+1)
+			}
+			seenNames[name] = true
+			items = append(items, map[string]any{"name": name, "value": value, "order": index + 1})
+		}
+		return map[string]any{
+			"title": title, "subtitle": subtitle, "unit": unit, "source": source,
+			"items": items, "duration": duration,
+		}, nil
+	case codeDataProjectionSceneSchedule:
+		duration, ok := schemaNumber(creative.Production["duration_seconds"])
+		if !ok || duration <= 0 {
+			return nil, fmt.Errorf("CreativePackage production.duration_seconds must be positive for scene schedule projection")
+		}
+		scenes, ok := data["scene_schedule"].([]any)
+		if !ok || len(scenes) == 0 {
+			return nil, fmt.Errorf("CreativePackage production.data.scene_schedule must contain at least one scene")
+		}
+		seen := make(map[string]bool, len(scenes))
+		previousStart := 0.0
+		hasPrevious := false
+		for index, rawScene := range scenes {
+			scene, ok := rawScene.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("CreativePackage scene schedule item %d must be an object", index+1)
+			}
+			rawID, idOK := scene["id"].(string)
+			id := strings.TrimSpace(rawID)
+			start, startOK := schemaNumber(scene["start"])
+			end, endOK := schemaNumber(scene["end"])
+			if !idOK || id == "" || id != rawID || seen[id] {
+				return nil, fmt.Errorf("CreativePackage scene schedule item %d requires a unique non-empty id without surrounding whitespace", index+1)
+			}
+			if !startOK || !endOK || start < 0 || end <= start || end > duration {
+				return nil, fmt.Errorf("CreativePackage scene schedule item %d must satisfy 0 <= start < end <= duration", index+1)
+			}
+			if hasPrevious && start < previousStart {
+				return nil, fmt.Errorf("CreativePackage scene schedule must be ordered by non-decreasing start time")
+			}
+			seen[id] = true
+			previousStart = start
+			hasPrevious = true
+		}
+		return map[string]any{
+			"duration": creative.Production["duration_seconds"],
+			"scenes":   scenes,
+		}, nil
+	case codeDataProjectionScienceSceneStory:
+		duration, ok := schemaNumber(creative.Production["duration_seconds"])
+		if !ok || duration <= 0 {
+			return nil, fmt.Errorf("CreativePackage production.duration_seconds must be positive for science scene story projection")
+		}
+		title, titleOK := data["title"].(string)
+		subtitle, subtitleOK := data["subtitle"].(string)
+		source, sourceOK := data["source"].(string)
+		scenes, scenesOK := data["scenes"].([]any)
+		if !titleOK || strings.TrimSpace(title) == "" || !subtitleOK || strings.TrimSpace(subtitle) == "" || !sourceOK || strings.TrimSpace(source) == "" || !scenesOK || len(scenes) == 0 {
+			return nil, fmt.Errorf("CreativePackage production.data requires non-empty title, subtitle, source and scenes for science scene story projection")
+		}
+		seen := make(map[string]bool, len(scenes))
+		expectedStart := 0.0
+		for index, rawScene := range scenes {
+			scene, ok := rawScene.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("CreativePackage science scene %d must be an object", index+1)
+			}
+			rawID, idOK := scene["id"].(string)
+			id := strings.TrimSpace(rawID)
+			sceneType, typeOK := scene["type"].(string)
+			sceneTitle, sceneTitleOK := scene["title"].(string)
+			caption, captionOK := scene["caption"].(string)
+			start, startOK := schemaNumber(scene["start"])
+			end, endOK := schemaNumber(scene["end"])
+			if !idOK || id == "" || id != rawID || seen[id] {
+				return nil, fmt.Errorf("CreativePackage science scene %d requires a unique non-empty id without surrounding whitespace", index+1)
+			}
+			if !typeOK || strings.TrimSpace(sceneType) == "" || !sceneTitleOK || strings.TrimSpace(sceneTitle) == "" || !captionOK || strings.TrimSpace(caption) == "" {
+				return nil, fmt.Errorf("CreativePackage science scene %d requires non-empty type, title and caption", index+1)
+			}
+			if !startOK || !endOK || start < 0 || end <= start || end > duration {
+				return nil, fmt.Errorf("CreativePackage science scene %d must satisfy 0 <= start < end <= duration", index+1)
+			}
+			if start != expectedStart {
+				return nil, fmt.Errorf("CreativePackage science scenes must cover the story without gaps or overlaps; scene %d starts at %.3f, expected %.3f", index+1, start, expectedStart)
+			}
+			if sceneType == "image" {
+				image, imageOK := scene["image"].(string)
+				if !imageOK || strings.TrimSpace(image) == "" {
+					return nil, fmt.Errorf("CreativePackage science image scene %d requires image", index+1)
+				}
+			}
+			seen[id] = true
+			expectedStart = end
+		}
+		if expectedStart != duration {
+			return nil, fmt.Errorf("CreativePackage science scenes must end at production duration %.3f, got %.3f", duration, expectedStart)
+		}
+		return data, nil
+	case codeDataProjectionMVSceneLyrics:
+		duration, ok := schemaNumber(creative.Production["duration_seconds"])
+		if !ok || duration <= 0 {
+			return nil, fmt.Errorf("CreativePackage production.duration_seconds must be positive for MV scene/lyric projection")
+		}
+		scenes, ok := data["scenes"].([]any)
+		if !ok || len(scenes) == 0 {
+			return nil, fmt.Errorf("CreativePackage production.data.scenes must contain at least one scene")
+		}
+		cues, ok := data["lyric_cues"].([]any)
+		if !ok || len(cues) == 0 {
+			return nil, fmt.Errorf("CreativePackage production.data.lyric_cues must contain at least one cue")
+		}
+		seen := make(map[string]bool, len(scenes))
+		previousStart := 0.0
+		hasPrevious := false
+		for index, rawScene := range scenes {
+			scene, ok := rawScene.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("CreativePackage MV scene %d must be an object", index+1)
+			}
+			rawID, idOK := scene["id"].(string)
+			id := strings.TrimSpace(rawID)
+			start, startOK := schemaNumber(scene["start"])
+			end, endOK := schemaNumber(scene["end"])
+			if !idOK || id == "" || id != rawID || seen[id] {
+				return nil, fmt.Errorf("CreativePackage MV scene %d requires a unique non-empty id without surrounding whitespace", index+1)
+			}
+			if !startOK || !endOK || start < 0 || end <= start || end > duration {
+				return nil, fmt.Errorf("CreativePackage MV scene %d must satisfy 0 <= start < end <= duration", index+1)
+			}
+			if hasPrevious && start < previousStart {
+				return nil, fmt.Errorf("CreativePackage MV scenes must be ordered by non-decreasing start time")
+			}
+			seen[id] = true
+			previousStart = start
+			hasPrevious = true
+		}
+		for index, rawCue := range cues {
+			cue, ok := rawCue.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("CreativePackage MV lyric cue %d must be an object", index+1)
+			}
+			start, startOK := schemaNumber(cue["start"])
+			end, endOK := schemaNumber(cue["end"])
+			text, textOK := cue["text"].(string)
+			if !startOK || !endOK || start < 0 || end <= start || end > duration {
+				return nil, fmt.Errorf("CreativePackage MV lyric cue %d must satisfy 0 <= start < end <= duration", index+1)
+			}
+			if !textOK || strings.TrimSpace(text) == "" {
+				return nil, fmt.Errorf("CreativePackage MV lyric cue %d requires non-empty text", index+1)
+			}
+		}
+		return map[string]any{"duration": creative.Production["duration_seconds"], "scenes": scenes, "subtitles": cues}, nil
+	case codeDataProjectionSceneScheduleLyricCues:
+		sceneProjection, err := projectCreativeRendererInput(creative, codeDataProjectionSceneSchedule)
+		if err != nil {
+			return nil, err
+		}
+		lyricProjection, err := projectCreativeRendererInput(creative, codeDataProjectionLyricCues)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"duration":  sceneProjection["duration"],
+			"scenes":    sceneProjection["scenes"],
+			"subtitles": lyricProjection["subtitles"],
+		}, nil
+	default:
+		return nil, fmt.Errorf("unsupported CreativePackage renderer input projection: %s", projection)
+	}
+}
+
+func jsonValuesEqual(left, right any) bool {
+	leftJSON, leftErr := json.Marshal(left)
+	rightJSON, rightErr := json.Marshal(right)
+	return leftErr == nil && rightErr == nil && string(leftJSON) == string(rightJSON)
 }
 
 func sourceRootForProject(root string, item project) (string, error) {
@@ -415,7 +844,7 @@ func previewReview(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	if _, err := exec.LookPath("node"); err != nil {
+	if _, err := toolPath("node"); err != nil {
 		return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("renderer_runtime_missing", "runtime", "缺少 Node.js", "安装 Node.js 后重试")}, "retryable": true}, nil
 	}
 	chrome := findRemotionBrowser()
@@ -531,7 +960,7 @@ func ensureCodeDependencies(sourceRoot string) error {
 	if fileExists(filepath.Join(sourceRoot, "node_modules", "puppeteer-core", "package.json")) {
 		return nil
 	}
-	npmPath, err := lookPathAny("npm.cmd", "npm")
+	npmPath, err := toolPath("npm")
 	if err != nil {
 		return fmt.Errorf("缺少 npm")
 	}
@@ -547,8 +976,15 @@ func ensureCodeDependencies(sourceRoot string) error {
 }
 
 func runCodeNode(sourceRoot string, args []string, timeout time.Duration) ([]byte, error) {
-	nodePath, err := exec.LookPath("node")
+	nodePath, err := toolPath("node")
 	if err != nil {
+		return nil, err
+	}
+	// Browser-Code renderers create temporary Chromium profiles. Keep those
+	// files inside the project so restricted agent processes do not depend on
+	// the user's system temp directory.
+	tempDir := filepath.Join(sourceRoot, "out", ".tmp")
+	if err := os.MkdirAll(tempDir, 0755); err != nil {
 		return nil, err
 	}
 	pack, _ := readCodeStylePack(sourceRoot)
@@ -568,6 +1004,9 @@ func runCodeNode(sourceRoot string, args []string, timeout time.Duration) ([]byt
 	command := exec.CommandContext(ctx, nodePath, nodeArgs...)
 	command.Dir = sourceRoot
 	env := append([]string{}, os.Environ()...)
+	env = setEnvironmentVariable(env, "TMP", tempDir)
+	env = setEnvironmentVariable(env, "TEMP", tempDir)
+	env = setEnvironmentVariable(env, "TMPDIR", tempDir)
 	env = append(env, "HIMIND_NETWORK_MODE="+networkMode)
 	env = append(env, "HIMIND_ALLOWED_HOSTS="+strings.Join(pack.Network.Allow, ","))
 	chromeArgs := []string{}
@@ -588,6 +1027,18 @@ func runCodeNode(sourceRoot string, args []string, timeout time.Duration) ([]byt
 	}
 	command.Env = env
 	return command.CombinedOutput()
+}
+
+func setEnvironmentVariable(env []string, key, value string) []string {
+	result := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		name, _, ok := strings.Cut(entry, "=")
+		if ok && strings.EqualFold(name, key) {
+			continue
+		}
+		result = append(result, entry)
+	}
+	return append(result, key+"="+value)
 }
 
 func qualityCheckCode(root string, item project) (any, *himindjsonrpc.Error) {
@@ -657,10 +1108,10 @@ func startCodeRender(root string, item project, in requestInput) (any, *himindjs
 	} else if projectDataHasNarration(sourceRoot) {
 		return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("AUDIO_REQUIRED_FOR_NARRATION", "audio", "项目已有字幕/旁白，但 render.start 未提供 audio_path", "调用 audio.build 生成 mix.m4a，并在 render.start 传 audio_path")}, "retryable": true}, nil
 	}
-	if _, err := exec.LookPath("node"); err != nil {
+	if _, err := toolPath("node"); err != nil {
 		return rendererRuntimeBlocked("Node.js")
 	}
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	if _, err := toolPath("ffmpeg"); err != nil {
 		return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("ffmpeg_missing", "runtime", "缺少 ffmpeg", "安装 ffmpeg 并加入 PATH")}, "retryable": true}, nil
 	}
 	chrome := findRemotionBrowser()
@@ -685,7 +1136,7 @@ func startCodeRender(root string, item project, in requestInput) (any, *himindjs
 	}
 	pack, _ := readCodeStylePack(sourceRoot)
 	workers := effectiveWorkerCount(in.Workers, pack.Runtime.MaxWorkers)
-	spec := codeWorkerSpec{Kind: "browser-code", WorkspaceRoot: root, JobPath: jobPath, ProjectID: item.ID, SourceDir: item.SourceDir, Entry: item.Entry, ArtifactID: artifactID, ArtifactPath: artifactPath, Workers: workers, DurationSeconds: item.DurationSeconds, Chrome: chrome, AudioPath: in.AudioPath, WebCopy: pack.Delivery.Web, WebWidth: pack.Delivery.WebWidth, WebCRF: pack.Delivery.WebCRF, MaxMasterMB: pack.Delivery.MaxMasterMB}
+	spec := codeWorkerSpec{Kind: "browser-code", WorkspaceRoot: root, JobPath: jobPath, ProjectID: item.ID, SourceDir: item.SourceDir, Entry: item.Entry, ArtifactID: artifactID, ArtifactPath: artifactPath, Workers: workers, DurationSeconds: item.DurationSeconds, Chrome: chrome, AudioPath: in.AudioPath, WebCopy: pack.Delivery.Web, WebWidth: pack.Delivery.WebWidth, WebCRF: pack.Delivery.WebCRF, MaxMasterMB: pack.Delivery.MaxMasterMB, Lineage: browserCodeRenderLineage(item, hash)}
 	specPath := filepath.Join(jobRoot, jobID+".worker.json")
 	if err := writeJSON(specPath, spec); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
@@ -769,6 +1220,9 @@ func runCodeWorker(specPath string) error {
 	if err != nil {
 		return fail(err)
 	}
+	if err := validateCodeRenderSourceHash(sourceRoot, spec.Lineage.SourceHash); err != nil {
+		return fail(err)
+	}
 	update("rendering", 10, "正在渲染帧")
 	frameArgs := []string{entryPath, "--frames", fmt.Sprintf("--workers=%d", maxInt(1, spec.Workers)), "--chrome=" + spec.Chrome}
 	if spec.DurationSeconds > 0 {
@@ -794,7 +1248,14 @@ func runCodeWorker(specPath string) error {
 	if statErr != nil || info.Size() == 0 {
 		return fail(fmt.Errorf("Browser-Code 未生成有效 MP4"))
 	}
-	artifactItem, err := makeArtifact(spec.ArtifactID, "video/mp4", spec.ArtifactPath, spec.ProjectID, "browser-code", true)
+	if err := validateCodeRenderSourceHash(sourceRoot, spec.Lineage.SourceHash); err != nil {
+		return fail(err)
+	}
+	var lineage *renderLineage
+	if spec.Lineage.SourceHash != "" {
+		lineage = &spec.Lineage
+	}
+	artifactItem, err := makeArtifactWithLineage(spec.ArtifactID, "video/mp4", spec.ArtifactPath, spec.ProjectID, "browser-code", true, lineage)
 	if err != nil {
 		return fail(err)
 	}
@@ -803,7 +1264,7 @@ func runCodeWorker(specPath string) error {
 		message += fmt.Sprintf("；母版 %.1f MB 超过建议上限 %d MB", float64(info.Size())/1048576, spec.MaxMasterMB)
 	}
 	if spec.WebCopy {
-		ffmpegPath, ffmpegErr := exec.LookPath("ffmpeg")
+		ffmpegPath, ffmpegErr := toolPath("ffmpeg")
 		if ffmpegErr != nil {
 			message += "；Web copy 跳过：缺少 ffmpeg"
 		} else {
@@ -824,7 +1285,7 @@ func runCodeWorker(specPath string) error {
 			if runErr != nil {
 				message += "；Web copy 失败：" + conciseProcessOutput(output, runErr)
 			} else if webInfo, statErr := os.Stat(webPath); statErr == nil && webInfo.Size() > 0 {
-				if webArtifact, makeErr := makeArtifact(webID, "video/web", webPath, spec.ProjectID, "browser-code-web", true); makeErr == nil {
+				if webArtifact, makeErr := makeArtifactWithLineage(webID, "video/web", webPath, spec.ProjectID, "browser-code-web", true, lineage); makeErr == nil {
 					message += fmt.Sprintf("；Web copy 长边 %dpx %.1f MB", width, float64(webArtifact.Size)/1048576)
 				}
 			}
@@ -917,6 +1378,9 @@ func runRenderJob(specPath string) error {
 		Kind string `json:"kind"`
 	}
 	_ = readJSON(specPath, &head)
+	if head.Kind == "timeline-ffmpeg" {
+		return runTimelineWorker(specPath)
+	}
 	if head.Kind == "browser-code" {
 		return runCodeWorker(specPath)
 	}
@@ -942,7 +1406,7 @@ func previewDeterminism(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	if _, err := exec.LookPath("node"); err != nil {
+	if _, err := toolPath("node"); err != nil {
 		return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("renderer_runtime_missing", "runtime", "缺少 Node.js", "安装 Node.js 后重试")}, "retryable": true}, nil
 	}
 	chrome := findRemotionBrowser()
@@ -1038,10 +1502,74 @@ func projectDataWrite(in requestInput) (any, *himindjsonrpc.Error) {
 	if len(in.Data) == 0 {
 		return nil, himindjsonrpc.InvalidParams("data is required")
 	}
+	creativeID := strings.TrimSpace(in.CreativeID)
+	creativeHash := ""
+	sourceCreative := creativePackage{}
+	if creativeID != "" {
+		if in.CreativeRevision < 1 {
+			return nil, himindjsonrpc.InvalidParams("creative_revision is required when creative_id is provided")
+		}
+		creative, loadErr := loadCreative(root, creativeID)
+		if loadErr != nil {
+			return nil, himindjsonrpc.InvalidParams(loadErr.Error())
+		}
+		sourceCreative = creative
+		if creative.Revision != in.CreativeRevision {
+			return nil, himindjsonrpc.InvalidParams(fmt.Sprintf("creative revision conflict: requested %d, current %d; reload the creative package", in.CreativeRevision, creative.Revision))
+		}
+		creativeHash, err = creativeRevisionSnapshotHash(root, creativeID, in.CreativeRevision)
+		if err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
+		if expectedHash := strings.TrimSpace(in.CreativeHash); expectedHash != "" && !strings.EqualFold(expectedHash, creativeHash) {
+			return nil, himindjsonrpc.InvalidParams("creative hash conflict: reload the creative package before writing project data")
+		}
+	} else if in.CreativeRevision != 0 || strings.TrimSpace(in.CreativeHash) != "" {
+		return nil, himindjsonrpc.InvalidParams("creative_id is required when creative_revision or creative_hash is provided")
+	}
 	sourceRoot, err := sourceRootForProject(root, item)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
+	pack, err := readCodeStylePack(sourceRoot)
+	if err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	contractIssues, err := validateCodeRendererInput(sourceRoot, pack, in.Data)
+	if err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	if len(contractIssues) > 0 {
+		messages := make([]string, 0, len(contractIssues))
+		for _, contractIssue := range contractIssues {
+			messages = append(messages, asString(contractIssue["message"]))
+		}
+		return nil, himindjsonrpc.InvalidParams("renderer input does not satisfy data_contract: " + strings.Join(messages, "; "))
+	}
+	if pack.DataContract.ID != "" && creativeID != "" {
+		projectedData, projectErr := projectCreativeRendererInput(sourceCreative, pack.DataContract.Projection)
+		if projectErr != nil {
+			return nil, himindjsonrpc.InvalidParams(projectErr.Error())
+		}
+		if !jsonValuesEqual(in.Data, projectedData) {
+			return nil, himindjsonrpc.InvalidParams("renderer input differs from the bound CreativePackage projection")
+		}
+	}
+	renderDuration := item.DurationSeconds
+	switch pack.DataContract.Projection {
+	case codeDataProjectionLyricCues, codeDataProjectionSceneSchedule, codeDataProjectionSceneScheduleLyricCues, codeDataProjectionMVSceneLyrics:
+		duration, ok := schemaNumber(in.Data["duration"])
+		if !ok || duration <= 0 || duration > 300 {
+			return nil, himindjsonrpc.InvalidParams("renderer input duration must be greater than 0 and no more than 300 seconds")
+		}
+		renderDuration = duration
+	}
+	canonicalInput, err := json.Marshal(in.Data)
+	if err != nil {
+		return nil, himindjsonrpc.InvalidParams("renderer input is not valid JSON: " + err.Error())
+	}
+	inputDigest := sha256.Sum256(canonicalInput)
+	inputHash := hex.EncodeToString(inputDigest[:])
 	inputRoot := filepath.Join(sourceRoot, "input")
 	if err := os.MkdirAll(inputRoot, 0755); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
@@ -1061,9 +1589,24 @@ func projectDataWrite(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	item.SourceHash = hash
+	item.DurationSeconds = renderDuration
 	item.PreviewStatus = "stale"
 	item.DeterminismStatus = "stale"
 	item.DeterminismHash = ""
+	item.SourceCreativeID = creativeID
+	item.SourceCreativeRevision = in.CreativeRevision
+	item.SourceCreativeHash = creativeHash
+	item.RendererInputContractID = pack.DataContract.ID
+	item.RendererInputContractVersion = pack.DataContract.Version
+	item.RendererInputProjection = pack.DataContract.Projection
+	item.RendererInputDataSHA256 = inputHash
+	item.RendererInputValidation = "unverified"
+	if pack.DataContract.ID != "" {
+		item.RendererInputValidation = "schema_validated"
+		if creativeID != "" {
+			item.RendererInputValidation = "verified"
+		}
+	}
 	item.Revision++
 	item.UpdatedAt = now()
 	if err := writeJSON(filepath.Join(root, metadataDir, projectDir, item.ID, "project.json"), item); err != nil {
@@ -1071,10 +1614,49 @@ func projectDataWrite(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	return map[string]any{
 		"project": item, "data_path": dataPath, "brief_path": briefPath,
-		"source_hash": hash, "preview_status": item.PreviewStatus,
+		"source_hash": hash, "creative_hash": creativeHash, "preview_status": item.PreviewStatus,
+		"renderer_input": map[string]any{
+			"contract_id": item.RendererInputContractID, "contract_version": item.RendererInputContractVersion,
+			"projection": item.RendererInputProjection, "data_sha256": item.RendererInputDataSHA256,
+			"validation": item.RendererInputValidation,
+		},
 		"next": []string{"调用 preview.review 重新生成审查图", "调用 preview.determinism", "通过 quality.check 后 render.start"},
 	}, nil
 }
+
+func creativeRevisionSnapshotHash(root, creativeID string, revision int) (string, error) {
+	if revision < 1 {
+		return "", fmt.Errorf("creative_revision must be positive")
+	}
+	snapshotPath := filepath.Join(creativeRoot(root, creativeID), "revisions", fmt.Sprintf("r%04d.json", revision))
+	rawSnapshot, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		return "", fmt.Errorf("creative revision snapshot not found: %s r%d", creativeID, revision)
+	}
+	var snapshot creativePackage
+	if err := json.Unmarshal(rawSnapshot, &snapshot); err != nil {
+		return "", fmt.Errorf("creative revision snapshot is invalid: %s r%d", creativeID, revision)
+	}
+	if snapshot.ID != creativeID || snapshot.Revision != revision {
+		return "", fmt.Errorf("creative revision snapshot identity mismatch: %s r%d", creativeID, revision)
+	}
+	// Workflow state changes may rewrite a revision snapshot without changing
+	// its creative content. Keep the provenance hash stable across those writes.
+	var contentFields map[string]json.RawMessage
+	if err := json.Unmarshal(rawSnapshot, &contentFields); err != nil {
+		return "", fmt.Errorf("creative revision snapshot is invalid: %s r%d", creativeID, revision)
+	}
+	for _, key := range []string{"status", "approval", "links", "created_at", "updated_at"} {
+		delete(contentFields, key)
+	}
+	content, err := json.Marshal(contentFields)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256(content)
+	return hex.EncodeToString(hash[:]), nil
+}
+
 func projectDataHasNarration(sourceRoot string) bool {
 	dataPath := filepath.Join(sourceRoot, "input", "data.json")
 	raw, err := os.ReadFile(dataPath)

@@ -10,14 +10,14 @@
     "content-production"
   ],
   "description": "从视频帧生成封面，提供无品牌标题与品牌模板，支持多比例预览和本地导出。",
-  "release_notes": "新增无品牌标题封面与多比例输出，保留原有品牌模板；修复同进程重复渲染字体失效。",
-  "version": "0.1.7",
+  "release_notes": "支持封面底图调色与可拖动的分层预览。",
+  "version": "0.2.3",
   "entry": "bin/video-cover.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [
     "windows-x64"
   ],
-  "min_agent_version": "0.3.93",
+  "min_agent_version": "0.3.94",
   "governance": "optional",
   "distribution_targets": [
     "workbench"
@@ -39,7 +39,12 @@
       "risk_level": "read_only",
       "input_schema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
         "required": [],
         "additionalProperties": false
       }
@@ -77,11 +82,107 @@
           "title": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 80
+            "maxLength": 30
           },
           "detail": {
             "type": "string",
-            "maxLength": 120
+            "maxLength": 40
+          },
+          "typography": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "object",
+                "properties": {
+                  "font": {
+                    "enum": [
+                      "",
+                      "zcool-xiaowei",
+                      "ma-shan-zheng",
+                      "long-cang"
+                    ]
+                  },
+                  "font_size": {
+                    "type": "integer",
+                    "minimum": 16,
+                    "maximum": 240
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 90
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 90
+                  }
+                },
+                "additionalProperties": false
+              },
+              "brand": {
+                "type": "object",
+                "properties": {
+                  "font": {
+                    "enum": [
+                      "",
+                      "zcool-xiaowei",
+                      "ma-shan-zheng",
+                      "long-cang"
+                    ]
+                  },
+                  "font_size": {
+                    "type": "integer",
+                    "minimum": 16,
+                    "maximum": 240
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 90
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 90
+                  }
+                },
+                "additionalProperties": false
+              },
+              "plain_background": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "preview_only": {
+            "type": "boolean"
+          },
+          "adjustments": {
+            "type": "object",
+            "properties": {
+              "brightness": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "contrast": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "saturation": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "warmth": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false
           },
           "focus_x": {
             "type": "number",
@@ -130,6 +231,34 @@
           },
           "inline": {
             "type": "boolean"
+          },
+          "pack_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "pack_version": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "style_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "brand_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "template_sha256": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "engine_version": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "pack_content_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
@@ -202,5 +331,9 @@
         "title": "批量渲染封面"
       }
     ]
-  }
+  },
+  "capability_dependencies": [
+    "asset.pack.list",
+    "asset.pack.resolve"
+  ]
 }

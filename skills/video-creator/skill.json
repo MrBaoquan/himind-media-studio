@@ -1,16 +1,16 @@
 {
   "id": "com.himind.media.creator",
-  "name": "短视频创作助手",
+  "name": "视频创作助手",
   "author": "马宝全",
   "categories": [
     "video-post",
     "content-production",
     "visual-design"
   ],
-  "version": "0.9.4",
+  "version": "1.0.0",
   "scope": "user",
-  "description": "把对话需求转成模板化短视频项目，按叙事结构选择模板（含占比构成与流程链路），完成预览、反馈迭代和构建。",
-  "release_notes": "新增 visual.video.qa：成片均匀/指定时间抽帧质检，worst_banding 阈值与 image.qa 一致。",
+  "description": "规划、制作、修改和交付视频，按需加载导演、宣传片、代码视频及素材许可方法；用户要求创作或编辑视频时使用。",
+  "release_notes": "聚合相关创作方法，按任务加载引用章节，移除重复技能入口。",
   "min_agent_version": "0.3.40",
   "supported_clients": [
     "agent-skills"
@@ -19,293 +19,440 @@
     {
       "id": "media.workbench.catalog.list",
       "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.runtime.status",
-      "required": true,
-      "min_version": "0.3.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.3.0"
     },
     {
       "id": "media.workbench.style.list",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.style.describe",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.template.list",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.template.describe",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.template.schema",
-      "required": true,
-      "min_version": "0.17.2",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.17.2"
     },
     {
       "id": "media.workbench.project.create",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.project.duplicate",
-      "required": true,
-      "min_version": "0.3.11",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.3.11"
     },
     {
       "id": "media.workbench.project.list",
       "required": true,
-      "min_version": "0.2.0",
-      "provider": "com.himind.media-workbench"
+      "min_version": "0.7.2"
     },
     {
       "id": "media.workbench.project.get",
       "required": true,
-      "min_version": "0.2.0",
-      "provider": "com.himind.media-workbench"
+      "min_version": "0.7.2"
     },
     {
       "id": "media.workbench.project.update",
-      "required": true,
-      "min_version": "0.2.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.2.0"
     },
     {
       "id": "media.workbench.recipe.validate",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.preview.start",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.preview.status",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.feedback.record",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.7.2"
     },
     {
       "id": "media.workbench.feedback.list",
-      "required": true,
-      "min_version": "0.2.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.7.2"
     },
     {
       "id": "media.workbench.quality.check",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.7.2"
     },
     {
       "id": "media.workbench.render.start",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.7.2"
     },
     {
       "id": "media.workbench.render.status",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.7.2"
     },
     {
       "id": "media.workbench.render.complete",
-      "required": true,
-      "min_version": "0.2.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.2.0"
     },
     {
       "id": "media.workbench.artifact.export",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.artifact.open",
-      "required": true,
-      "min_version": "0.3.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.7.2"
     },
     {
       "id": "media.workbench.route.repair",
-      "required": true,
-      "min_version": "0.4.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.4.0"
     },
     {
       "id": "media.workbench.route.validate",
-      "required": true,
-      "min_version": "0.4.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.4.0"
     },
     {
       "id": "media.workbench.label.place",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.label.validate",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.quality.banding",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.quality.visual",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "audio.catalog",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.audio-production"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "audio.runtime.install",
       "required": false,
-      "min_version": "0.1.0",
-      "provider": "com.himind.audio-production"
+      "min_version": "0.1.0"
     },
     {
       "id": "audio.pipeline.render",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.audio-production"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "audio.qa.signal",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.audio-production"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "audio.manifest.get",
-      "required": true,
-      "min_version": "0.1.0",
-      "provider": "com.himind.audio-production"
+      "required": false,
+      "min_version": "0.1.0"
     },
     {
       "id": "audio.align",
       "required": false,
-      "min_version": "0.1.0",
-      "provider": "com.himind.audio-intelligence"
+      "min_version": "0.1.0"
     },
     {
       "id": "audio.subtitle.from-alignment",
       "required": false,
-      "min_version": "0.1.0",
-      "provider": "com.himind.audio-intelligence"
+      "min_version": "0.1.0"
     },
     {
       "id": "audio.qa.sync",
       "required": false,
-      "min_version": "0.1.0",
-      "provider": "com.himind.audio-intelligence"
+      "min_version": "0.1.0"
     },
     {
       "id": "media.workbench.subtitle.generate",
-      "required": true,
-      "min_version": "0.17.3",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.17.3"
     },
     {
       "id": "media.workbench.audio.attach",
-      "required": true,
-      "min_version": "0.17.3",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.17.3"
     },
     {
       "id": "media.workbench.creative.get",
-      "required": true,
-      "min_version": "0.9.2",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.9.2"
     },
     {
       "id": "media.workbench.creative.materialize",
-      "required": true,
-      "min_version": "0.9.2",
-      "provider": "com.himind.media-workbench"
+      "required": false,
+      "min_version": "0.9.2"
     },
     {
       "id": "visual.reference.pack",
       "required": false,
-      "min_version": "0.2.0",
-      "provider": "com.himind.media-visual"
+      "min_version": "0.2.0"
     },
     {
       "id": "visual.reference.validate",
       "required": false,
-      "min_version": "0.2.0",
-      "provider": "com.himind.media-visual"
+      "min_version": "0.2.0"
     },
     {
       "id": "visual.reference.character.consistency",
       "required": false,
-      "min_version": "0.2.0",
-      "provider": "com.himind.media-visual"
+      "min_version": "0.2.0"
     },
     {
       "id": "visual.image.qa",
       "required": false,
-      "min_version": "0.2.0",
-      "provider": "com.himind.media-visual"
+      "min_version": "0.2.0"
     },
     {
       "id": "visual.video.qa",
       "required": false,
-      "min_version": "0.3.0",
-      "provider": "com.himind.media-visual"
+      "min_version": "0.3.0"
+    },
+    {
+      "id": "media.workbench.plan.normalize",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.plan.validate",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.plan.estimate",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.plan.from-recipe",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.recipe.compile",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.generate.run",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.series.plan",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.series.generate",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.data.ingest",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.data.bind",
+      "required": false,
+      "min_version": "0.17.2"
+    },
+    {
+      "id": "media.workbench.creative.create",
+      "required": false,
+      "min_version": "0.9.2"
+    },
+    {
+      "id": "media.workbench.creative.list",
+      "required": false,
+      "min_version": "0.9.2"
+    },
+    {
+      "id": "media.workbench.creative.update",
+      "required": false,
+      "min_version": "0.9.2"
+    },
+    {
+      "id": "media.workbench.creative.validate",
+      "required": false,
+      "min_version": "0.9.2"
+    },
+    {
+      "id": "media.workbench.intent.plan",
+      "required": false,
+      "min_version": "0.83.0"
+    },
+    {
+      "id": "media.workbench.creative.approve",
+      "required": false,
+      "min_version": "0.9.2"
+    },
+    {
+      "id": "media.workbench.asset.list",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.asset.read",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.asset.validate",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.stylepack.scaffold",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.stylepack.validate",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.project.import",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.project.sync",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.project.data.write",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.project.context",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.preview.review",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.preview.determinism",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.feedback.resolve",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.artifact.read",
+      "required": false,
+      "min_version": "0.7.2"
+    },
+    {
+      "id": "media.workbench.project.upgrade-style",
+      "required": false,
+      "min_version": "0.1.0"
+    },
+    {
+      "id": "media-library.repository.list",
+      "required": false
+    },
+    {
+      "id": "media-library.search",
+      "required": false
+    },
+    {
+      "id": "media-library.discovery.search",
+      "required": false
+    },
+    {
+      "id": "media-library.remote.resolve",
+      "required": false
+    },
+    {
+      "id": "media-library.acquisition.start",
+      "required": false
+    },
+    {
+      "id": "media-library.acquisition.status",
+      "required": false
+    },
+    {
+      "id": "media-library.acquisition.retry",
+      "required": false
+    },
+    {
+      "id": "media-library.acquisition.cancel",
+      "required": false
+    },
+    {
+      "id": "media-library.asset.materialize",
+      "required": false
+    },
+    {
+      "id": "media-library.asset.usage.record",
+      "required": false
+    },
+    {
+      "id": "media.workbench.source.register",
+      "required": false
+    },
+    {
+      "id": "media.workbench.source.adopt",
+      "required": false
     }
   ],
   "plugin_dependencies": [
     {
       "plugin_id": "com.himind.media-workbench",
       "required": true,
-      "min_version": "0.17.3"
+      "min_version": "0.7.2"
     },
     {
       "plugin_id": "com.himind.audio-production",
-      "required": true,
-      "min_version": "0.1.0"
-    },
-    {
-      "plugin_id": "com.himind.audio-intelligence",
       "required": false,
       "min_version": "0.1.0"
     },
@@ -317,9 +464,22 @@
   ],
   "risk_summary": "创建项目、预览和构建会写入调用方指定目录；内置 Remotion 只执行固定版本和固定参数，不接受任意命令。",
   "contents": [
-    "skill.json",
     "SKILL.md",
-    "agents/openai.yaml"
+    "agents/openai.yaml",
+    "references/methods/code-project/README.md",
+    "references/methods/direction/README.md",
+    "references/methods/production/README.md",
+    "references/methods/promo/README.md",
+    "references/methods/promo/references/校验清单.md",
+    "references/methods/promo/references/案例复盘.md",
+    "references/methods/promo/references/素材获取.md",
+    "references/methods/promo/references/踩坑记录.md",
+    "references/methods/promo/references/需求问询.md",
+    "references/methods/promo/references/风格方向.md",
+    "references/methods/sourcing/README.md",
+    "references/methods/sourcing/references/license-checklist.md",
+    "references/methods/sourcing/references/source-recipes.md",
+    "skill.json"
   ],
   "distribution_targets": [
     "workbench",

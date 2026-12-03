@@ -25,13 +25,21 @@ func main() { _ = himindjsonrpc.Serve(os.Stdin, os.Stdout, handle) }
 func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 	switch request.Method {
 	case capTemplateList:
-		return map[string]any{"templates": cover.Templates()}, nil
+		var in struct {
+			WorkspaceRoot string `json:"workspace_root"`
+		}
+		if len(request.Params) > 0 {
+			if e := himindjsonrpc.DecodeParams(request, &in); e != nil {
+				return nil, e
+			}
+		}
+		return cover.Discover(in.WorkspaceRoot), nil
 	case capLayoutRender:
 		var in cover.RenderInput
 		if e := himindjsonrpc.DecodeParams(request, &in); e != nil {
 			return nil, e
 		}
-		assets, err := loadAssets()
+		assets, err := loadAssets([]cover.RenderInput{in})
 		if err != nil {
 			return nil, &himindjsonrpc.Error{Code: -32000, Message: err.Error()}
 		}
@@ -51,7 +59,7 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		if len(in.Items) > 50 {
 			return nil, &himindjsonrpc.Error{Code: -32602, Message: "单批最多 50 项"}
 		}
-		assets, err := loadAssets()
+		assets, err := loadAssets(in.Items)
 		if err != nil {
 			return nil, &himindjsonrpc.Error{Code: -32000, Message: err.Error()}
 		}
@@ -73,7 +81,7 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 	}
 }
 
-func loadAssets() (cover.Assets, error) {
+func loadAssets(inputs []cover.RenderInput) (cover.Assets, error) {
 	root, err := assetRoot()
 	if err != nil {
 		return cover.Assets{}, err
@@ -82,11 +90,34 @@ func loadAssets() (cover.Assets, error) {
 	if err != nil {
 		return cover.Assets{}, fmt.Errorf("读取字体失败：%w", err)
 	}
-	seal, err := os.ReadFile(filepath.Join(root, "assets", "seal-wanmei.png"))
-	if err != nil {
-		return cover.Assets{}, fmt.Errorf("读取印章失败：%w", err)
+	fonts := make(map[string][]byte)
+	for _, item := range inputs {
+		if item.Typography == nil {
+			continue
+		}
+		for _, text := range []*cover.TextOverride{item.Typography.Title, item.Typography.Brand} {
+			var filename string
+			if text == nil || fonts[text.Font] != nil {
+				continue
+			}
+			switch text.Font {
+			case "zcool-xiaowei":
+				filename = "ZCOOLXiaoWei-Regular.ttf"
+			case "ma-shan-zheng":
+				filename = "MaShanZheng-Regular.ttf"
+			case "long-cang":
+				filename = "LongCang-Regular.ttf"
+			default:
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(root, "assets", "fonts", filename))
+			if err != nil {
+				return cover.Assets{}, fmt.Errorf("读取封面字体失败：%w", err)
+			}
+			fonts[text.Font] = data
+		}
 	}
-	return cover.Assets{SerifFont: serif, SansFont: serif, SealPNG: seal}, nil
+	return cover.Assets{SerifFont: serif, SansFont: serif, TitleFonts: fonts}, nil
 }
 
 func assetRoot() (string, error) {

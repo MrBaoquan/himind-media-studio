@@ -7,7 +7,7 @@
       {"id":"video_path","label":"纯净视频","type":"text","placeholder":"选择无标题、无字幕的视频文件","span":"full"}
     ]},
     {"id":"output","title":"交付设置","fields":[
-      {"id":"template_id","label":"品牌模板","type":"select","default":"wanmei-d-v1","options":[{"value":"wanmei-d-v1","label":"皖美拾光 · 中英联署"}]}
+      {"id":"cover_style_note","label":"封面品牌与样式","type":"text","placeholder":"例如：艺路繁华 · 墨金宋韵，或皖美拾光 · 中英联署","hint":"渲染阶段会读取实际素材包目录，并确认精确版本与样式。","span":"full"}
     ]}
   ],
   "actions":["title","render","freeze"]

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/style-audit.v1.json",
+  "title": "HiMind Style Audit",
+  "type": "object",
+  "required": ["schema", "id", "created_at", "reference_profile_id", "target_profile_id", "style_fidelity", "content_similarity", "identity_risk", "decision", "blockers", "warnings", "manual_review_required"],
+  "properties": {
+    "schema": {"type": "string", "const": "himind.style-audit.v1"},
+    "id": {"type": "string", "minLength": 1},
+    "created_at": {"type": "string", "minLength": 1},
+    "reference_profile_id": {"type": "string"},
+    "target_profile_id": {"type": "string"},
+    "reference_path": {"type": "string"},
+    "target_video_path": {"type": "string"},
+    "target_profile_path": {"type": "string"},
+    "style_fidelity": {
+      "type": "object",
+      "required": ["score", "status", "dimensions"],
+      "properties": {
+        "score": {"type": "number", "minimum": 0, "maximum": 1},
+        "status": {"type": "string", "enum": ["low", "medium", "high"]},
+        "dimensions": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+      },
+      "additionalProperties": false
+    },
+    "content_similarity": {
+      "type": "object",
+      "required": ["score", "status", "method", "note"],
+      "properties": {
+        "score": {"type": "number", "minimum": 0, "maximum": 1},
+        "status": {"type": "string", "enum": ["unknown", "low", "medium", "high"]},
+        "method": {"type": "string"},
+        "mean_best_frame_similarity": {"type": "number"},
+        "max_best_frame_similarity": {"type": "number"},
+        "exact_source_file": {"type": "boolean"},
+        "note": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "identity_risk": {
+      "type": "object",
+      "required": ["score", "status", "flags", "blocked", "note"],
+      "properties": {
+        "score": {"type": "number", "minimum": 0, "maximum": 1},
+        "status": {"type": "string", "enum": ["low", "medium", "high"]},
+        "flags": {"type": "array", "items": {"type": "string"}},
+        "blocked": {"type": "boolean"},
+        "note": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "decision": {"type": "string", "enum": ["approved", "needs_review", "blocked"]},
+    "blockers": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+    "warnings": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+    "transferable_rules": {"type": "array", "items": {"type": "string"}},
+    "non_transferable_elements": {"type": "array", "items": {"type": "string"}},
+    "manual_review_required": {"type": "boolean"}
+  },
+  "additionalProperties": false
+}

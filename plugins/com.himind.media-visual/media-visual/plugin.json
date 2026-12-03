@@ -7,8 +7,8 @@
     "testing-quality"
   ],
   "description": "视觉制作：角色/参考图资产包、参考一致性校验、确定性图像相似度与画面质量检查（色带/色块/过曝/失焦）。图像/视频生成模型调用仍由 Agent Media Kernel 的 media.image.generate / media.video.generate 承担。",
-  "release_notes": "0.6.0：新增 visual.upscale，图片/视频确定性 Lanczos 放大，支持 scale 或目标宽高、视频 CRF/preset、静音保留与输出 SHA。",
-  "version": "0.6.1",
+  "release_notes": "优先使用 Agent 统一注入的 ffmpeg/ffprobe，并声明运行环境；未注入时仍回落到系统 PATH。",
+  "version": "0.7.2",
   "entry": "bin/media-visual.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [
@@ -16,9 +16,53 @@
   ],
   "min_agent_version": "0.3.40",
   "governance": "optional",
+  "package_role": "application",
   "plugin_dependencies": [],
   "capabilities": [
     {
+      "id": "visual.reference.style-compare",
+      "description": "比较风格保真、内容相似与身份风险。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "profile_path": {"type": "string"},
+          "video_path": {"type": "string"},
+          "output_path": {"type": "string"},
+          "sample_count": {"type": "integer", "minimum": 2, "maximum": 12},
+          "scene_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+          "commercial_use": {"type": "boolean"},
+          "reference_rights_confirmed": {"type": "boolean"},
+          "has_brand_assets": {"type": "boolean"},
+          "has_people": {"type": "boolean"},
+          "has_third_party_music": {"type": "boolean"}
+        },
+        "required": ["workspace_root", "profile_path", "video_path"],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 300
+    },    {
+      "id": "visual.reference.style-profile",
+      "description": "从本地参考视频提取可证据化风格画像。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "video_path": {"type": "string"},
+          "output_path": {"type": "string"},
+          "sample_count": {"type": "integer", "minimum": 2, "maximum": 12},
+          "scene_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+          "max_cuts": {"type": "integer", "minimum": 1, "maximum": 500}
+        },
+        "required": ["workspace_root", "video_path"],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 300
+    },    {
       "id": "visual.reference.pack",
       "description": "把角色/主体参考图打包成 himind.asset-pack.v1，并记录 SHA-256、尺寸、许可证与商用标记。",
       "risk_level": "local_write",
@@ -383,8 +427,13 @@
     "filesystem.workspace.read",
     "filesystem.workspace.write"
   ],
+    "environment": [
+    { "id": "ffmpeg", "constraint": ">=6", "required": false, "fallback": "degrade" },
+    { "id": "ffprobe", "constraint": ">=6", "required": false, "fallback": "degrade" }
+  ],
   "capability_namespace": "visual",
   "distribution_targets": [
     "github"
   ]
 }
+

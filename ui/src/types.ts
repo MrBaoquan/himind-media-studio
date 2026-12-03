@@ -1,6 +1,8 @@
 export interface ProjectSummary {
   id: string;
   name: string;
+  description?: string;
+  creative_brief?: string;
   template_id?: string;
   style_id?: string;
   mode?: 'template' | 'code' | string;
@@ -64,14 +66,51 @@ export interface FeedbackEntry {
   created_at: string;
 }
 
+export interface CoverOutput {
+  width: number;
+  height: number;
+  path: string;
+  sha256?: string;
+  size?: number;
+}
+
+export interface CoverMetadata {
+  pack_id?: string;
+  pack_version?: string; pack_content_sha256?: string;
+  style_id?: string;
+  brand_id?: string;
+  template_sha256?: string;
+  engine_version?: string;
+  schema?: string;
+  state?: 'draft' | 'approved' | 'stale' | string;
+  video_artifact_id: string;
+  timeline_revision: number;
+  timeline_sha256: string;
+  source_time_ms: number;
+  template_id: string;
+  title: string;
+  detail?: string;
+  copy_sha256?: string;
+  title_safe_score: number;
+  focus_x?: number;
+  focus_y?: number;
+  outputs: CoverOutput[];
+}
+
 export interface Artifact {
   artifact_id: string;
   kind: string;
+  title?: string;
+  role?: 'source' | 'delivery' | 'media' | 'artifact' | 'cover' | string;
   path: string;
   size: number;
   sha256: string;
+  project_id?: string;
+  renderer?: string;
+  lineage?: ArtifactLineage;
   ready: boolean;
   quality_status?: string;
+  cover?: CoverMetadata;
   quality_report?: {
     ok?: boolean;
     warnings?: string[];
@@ -79,6 +118,21 @@ export interface Artifact {
     findings?: Array<{code: string; message: string; remediation?: string; stage?: string}>;
   };
   created_at: string;
+}
+
+export interface ArtifactLineage {
+  timeline_revision?: number;
+  timeline_sha256?: string;
+  project_revision?: number;
+  source_hash?: string;
+  source_creative_id?: string;
+  source_creative_revision?: number;
+  source_creative_hash?: string;
+  renderer_input_contract_id?: string;
+  renderer_input_contract_version?: string;
+  renderer_input_projection?: string;
+  renderer_input_data_sha256?: string;
+  renderer_input_validation?: string;
 }
 
 export interface Job {
@@ -95,8 +149,12 @@ export interface ProjectDetail {
   storyboard?: string;
   feedback?: FeedbackEntry[];
   plan?: VideoPlan | null;
+  brief?: NonNullable<VideoPlan['brief']> | null;
   jobs?: Job[];
   artifacts?: Artifact[];
+  latest_job?: Job | null;
+  latest_video?: Artifact | null;
+  latest_preview?: Artifact | null;
 }
 
 export interface ConstraintRule {
@@ -109,6 +167,34 @@ export interface ConstraintRule {
   detail?: string;
 }
 
+export interface DurationAuditFact {
+  source_id: string;
+  label: string;
+  seconds: number;
+  available: boolean;
+  detail?: string;
+}
+
+export interface DurationAuditConflict {
+  source_id: string;
+  label: string;
+  seconds: number;
+  delta_seconds: number;
+}
+
+export interface ProjectDurationAudit {
+  state: 'ok' | 'conflict' | 'partial' | string;
+  blocking: boolean;
+  canonical_seconds: number;
+  tolerance_seconds: number;
+  facts: DurationAuditFact[];
+  conflicts: DurationAuditConflict[];
+  reason: string;
+  project_id?: string;
+  project_revision?: number;
+  creative_id?: string;
+  creative_revision?: number;
+}
 export interface ConstraintPayload {
   constraints: {id: string; version: string; rules: ConstraintRule[]};
   resolved: ConstraintRule[];
@@ -142,14 +228,19 @@ export interface TemplateSchemaPayload {
 }
 /** Plan 是 AI 与确定性执行之间的规划契约。 */
 export interface PlanKeyPoint {
+  claim_id?: string;
   claim: string;
   evidence_ref?: string;
+  evidence_refs?: string[];
 }
 
 export interface PlanShot {
+  id?: string;
   shot: string;
   role?: string;
   duration_seconds: number;
+  beat_id?: string;
+  claim_refs?: string[];
   data_binding?: string;
   rationale?: string;
   title?: string;
@@ -196,6 +287,7 @@ export interface AssetResource {
   runtime?: string;
   entry?: string;
   description?: string;
+  source_manifest_refs?: string[];
 }
 
 export interface AssetPack {
@@ -206,6 +298,9 @@ export interface AssetPack {
   description?: string;
   license?: string;
   resources: AssetResource[];
+  provenance?: Record<string, any>;
+  quality?: Record<string, any>;
+  permissions?: Record<string, any>;
   entrypoints?: Array<{id: string; resource: string; runtime: string; entry: string}>;
   consumers?: string[];
   tags?: string[];
@@ -254,15 +349,29 @@ export interface CreativeSummary {
 }
 
 export interface CreativePackage {
+  copy?: Record<string, any>;
+  origin?: Record<string, any>;
   version: string;
   id: string;
   revision: number;
   status: string;
   title: string;
   brief: Record<string, any>;
+  directions?: Array<Record<string, any>>;
+  selected_direction_id?: string;
+  treatment?: Record<string, any>;
   research: Record<string, any>;
+  story: Record<string, any>;
+  characters: Record<string, any>;
+  scenes: Record<string, any>;
+  assets: Record<string, any>;
+  asset_anchors?: Record<string, any>;
   script: Record<string, any>;
+  script_review?: Record<string, any>;
+  creative_feedback?: Array<Record<string, any>>;
   storyboard: Record<string, any>;
+  storyboard_grid?: Record<string, any>;
+  atelier_canvas?: Record<string, any>;
   production: Record<string, any>;
   approval: Record<string, any>;
   links: Record<string, any>;
@@ -339,6 +448,7 @@ export interface ShotProduceAsset {
   sha256?: string;
   size?: number;
   mock?: boolean;
+  kind?: string;
   preview_data_url?: string;
 }
 
@@ -347,7 +457,7 @@ export interface ShotStatusItem {
   provider?: string;
   status?: string;
   asset_refs?: string[];
-  assets?: Array<{path: string; exists: boolean; size?: number; preview_data_url?: string}>;
+  assets?: Array<{path: string; exists: boolean; kind?: string; size?: number; preview_data_url?: string}>;
   mock?: boolean;
 }
 
@@ -365,3 +475,31 @@ export interface ShotProduceResult {
   blockers?: Array<{code: string; message: string; remediation?: string}>;
   warnings?: Array<{code: string; message: string; remediation?: string}>;
 }
+
+
+/** Agent 本机异步视频任务；媒体仅以路径和元数据返回，避免进入模型上下文。 */
+export interface MediaVideoTask {
+  job_id: string;
+  capability?: string;
+  service_id?: string;
+  provider?: string;
+  model?: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled';
+  progress?: number;
+  outputs?: Array<{
+    media_id?: string;
+    path: string;
+    mime_type?: string;
+    size_bytes?: number;
+    duration_seconds?: number;
+    width?: number;
+    height?: number;
+    cover_path?: string;
+  }>;
+  error?: string;
+  message?: string;
+  timeout?: boolean;
+  hint?: string;
+}
+
+export interface MediaVideoGenerateResult extends MediaVideoTask {}

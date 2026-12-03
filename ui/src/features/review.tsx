@@ -2,16 +2,14 @@ import {useEffect, useMemo, useState} from 'react';
 import {CheckCircle2, ExternalLink, Film, Grid3X3, Image as ImageIcon, Loader2, MessageSquare, Play, RefreshCw, Rows3, Send, ShieldCheck} from 'lucide-react';
 import {callCapability} from '../api/capability';
 import {useArtifactBlob} from './timeline/hooks';
+import {UserError} from '../components/ui';
+import {friendlyError, humanizeJobStatus, humanizeQualityStatus, humanizeStyle} from '../utils/userFacing';
+import {reviewPreviewView} from '../utils/review-preview-state';
 import type {Artifact, FeedbackEntry, ProjectSummary} from '../types';
+import {CoverDraftCard} from './cover-dock';
+import {CandidateReview} from './candidate-review';
 
 
-function imageMime(path: string): string {
-  const lower = path.toLowerCase();
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  if (lower.endsWith('.gif')) return 'image/gif';
-  return 'image/jpeg';
-}
 
 type RenderJob = {
   job_id: string;
@@ -28,14 +26,32 @@ function previewArtifacts(items: Artifact[]): Artifact[] {
   return items.filter((item) => item.ready && item.kind.startsWith('preview/')).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
+function feedbackCategoryLabel(category: string): string {
+  const labels: Record<string, string> = {style: '风格', layout: '布局', motion: '动效', narrative: '叙事', quality: '质量', data: '数据'};
+  return labels[category] ?? '其他';
+}
+
+function previewKindLabel(kind: string): string {
+  if (kind.includes('sheet')) return '关键帧总览';
+  if (kind.includes('strip')) return '连续帧';
+  if (kind.includes('still')) return '静帧';
+  return '审片画面';
+}
+
 function PreviewThumb({workspace, artifact, enabled}: {workspace: string; artifact: Artifact; enabled: boolean}) {
-  const {url} = useArtifactBlob(workspace, artifact.artifact_id, enabled);
+  const {url} = useArtifactBlob(workspace, artifact.artifact_id, enabled, artifact.kind);
   return url
     ? <img src={url} alt="" className="h-8 w-8 shrink-0 rounded-md object-cover" style={{border: '1px solid var(--line)'}} />
     : <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md" style={{background: 'var(--ink-850)', border: '1px solid var(--line)'}}><ImageIcon size={12} style={{color: 'var(--fg-dim)'}} /></span>;
 }
 
-export function ReviewPane({
+export function ReviewPane(props: Parameters<typeof LegacyReviewPane>[0]) {
+  const [advanced, setAdvanced] = useState(false);
+  if (!props.project) return <p className="p-4">选择一个项目开始审片</p>;
+  return <div className="review-workspace"><CandidateReview project={props.project} workspace={props.workspace} artifacts={props.artifacts} onRefresh={props.onRefresh} /><details className="review-auxiliary" onToggle={(event) => setAdvanced(event.currentTarget.open)}><summary>辅助检查：关键帧与代码渲染</summary>{advanced ? <LegacyReviewPane {...props} /> : null}</details></div>;
+}
+
+function LegacyReviewPane({
   project,
   workspace,
   artifacts,
@@ -52,7 +68,7 @@ export function ReviewPane({
 }) {
   const [items, setItems] = useState<Artifact[]>(() => previewArtifacts(artifacts));
   const [selectedId, setSelectedId] = useState<string>('');
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [previewRetryKey, setPreviewRetryKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -76,6 +92,20 @@ export function ReviewPane({
   const qaVideo = videos.find((item) => Boolean(item.quality_status)) ?? null;
   const pendingFeedback = feedbackItems.filter((item) => (item.status ?? 'open') === 'open');
   const selected = previews.find((item) => item.artifact_id === selectedId) ?? previews[0] ?? null;
+  const {url: imageUrl, error: previewError, loading: previewLoading} = useArtifactBlob(
+    workspace,
+    selected?.artifact_id,
+    Boolean(selected),
+    selected?.kind,
+    previewRetryKey,
+  );
+  const previewView = reviewPreviewView({
+    selected: Boolean(selected),
+    imageReady: Boolean(imageUrl),
+    loading: previewLoading,
+    error: previewError,
+    projectStatus: project?.preview_status,
+  });
 
   useEffect(() => {
     setItems(previewArtifacts(artifacts));
@@ -98,7 +128,7 @@ export function ReviewPane({
         });
         if (cancelled) return;
         const job = result.job;
-        if (!job) throw new Error('渲染任务没有返回状态');
+        if (!job) throw new Error('导出任务没有返回状态');
         setRenderJob(job);
         if (job.status === 'completed') {
           setRenderNotice('成片已生成');
@@ -106,7 +136,7 @@ export function ReviewPane({
           return;
         }
         if (job.status === 'failed' || job.status === 'cancelled') {
-          setRenderError(job.message || '渲染未完成');
+          setRenderError(job.message || '成片导出没有完成，请重试。');
           return;
         }
       } catch (err) {
@@ -122,30 +152,6 @@ export function ReviewPane({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renderJob?.job_id, renderJob?.status, workspace]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!selected) {
-      setImageUrl(null);
-      return;
-    }
-    (async () => {
-      try {
-        const read = await callCapability<{base64?: string}>('media.workbench.artifact.read', {
-          workspace_root: workspace,
-          artifact_id: selected.artifact_id,
-        });
-        if (!cancelled && read?.base64) {
-          setImageUrl(`data:${imageMime(selected.path)};base64,${read.base64}`);
-        }
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [selected, workspace]);
 
   function sampleTimes(fractions: number[]): string {
     const duration = Math.max(1, project?.duration_seconds ?? 10);
@@ -181,7 +187,7 @@ export function ReviewPane({
         setItems((current) => [...next, ...current]);
         setSelectedId(next[0].artifact_id);
       }
-      setNotice(kind === 'sheet' ? '关键帧总览已生成' : kind === 'strip' ? '连续帧审查条已生成' : '静帧已生成');
+      setNotice(kind === 'sheet' ? '关键帧总览已生成' : kind === 'strip' ? '连续帧检查条已生成' : '静帧已生成');
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -207,7 +213,7 @@ export function ReviewPane({
         status: 'resolved',
       });
       await onRefresh();
-      setNotice('反馈已标记为已处理');
+      setNotice('修改意见已处理');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -227,7 +233,7 @@ export function ReviewPane({
         accepted: false,
       });
       setFeedbackText('');
-      setNotice('反馈已记录。回到 AI 对话后，让它读取 project.context 继续修改。');
+      setNotice('修改意见已记录，可继续创作并按这些意见修改。');
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -264,8 +270,8 @@ export function ReviewPane({
         project_id: project.id,
         times: sampleTimes([0.15, 0.5, 0.85]),
       });
-      if (!result.valid) throw new Error('确定性检查未通过；先检查随机种子、时间和外部资源');
-      setRenderNotice('确定性检查通过');
+      if (!result.valid) throw new Error('渲染一致性检查未通过。请先检查随机种子、时间和外部资源。');
+      setRenderNotice('渲染一致性检查通过');
       await onRefresh();
       return true;
     } catch (err) {
@@ -288,8 +294,8 @@ export function ReviewPane({
       });
       const changed = result.changed ?? [];
       setUpgradeNotice(result.message || (result.state === 'current'
-        ? '当前 renderer 已是最新版本'
-        : `已升级 ${changed.join(', ') || 'renderer'}；请重新生成审查图并检查确定性`));
+        ? '当前渲染版本已是最新'
+        : '渲染版本已更新；请重新生成审片画面并检查渲染一致性'));
       await onRefresh();
     } catch (err) {
       setUpgradeError(err instanceof Error ? err.message : String(err));
@@ -304,16 +310,23 @@ export function ReviewPane({
     setQaError(null);
     setQaNotice(null);
     try {
-      const result = await callCapability<{ok?: boolean; checks?: Array<{id: string; status: string; detail?: string}>; warnings?: string[]}>('media.workbench.quality.visual', {
+      const latest = latestVideo;
+      if (!latest) throw new Error('还没有可检查的成片');
+      if (!latest.sha256) throw new Error('这个成片缺少文件摘要，请刷新项目后再检查。');
+      const result = await callCapability<{quality?: {ok?: boolean; checks?: Array<{id: string; status: string; detail?: string}>; warnings?: string[]}}>('media.workbench.quality.artifact.record', {
         workspace_root: workspace,
         project_id: project.id,
+        artifact_id: latest.artifact_id,
+        sha256: latest.sha256,
       });
-      const checks = result.checks ?? [];
+      const quality = result.quality;
+      const checks = quality?.checks ?? [];
       const failed = checks.filter((check) => check.status === 'failed');
       const warnings = checks.filter((check) => check.status === 'warning');
-      setQaNotice(result.ok
-        ? `视觉 QA 通过${warnings.length ? `（${warnings.length} 个 warning）` : ''}`
-        : `视觉 QA 失败：${failed.map((check) => check.id).join(', ') || '未知检查'}`);
+      setQaNotice(quality?.ok
+        ? `画面检查通过${warnings.length ? `（${warnings.length} 个提醒）` : ''}`
+        : `画面检查未通过：${failed.length ? `${failed.length} 项需要处理` : '请展开诊断查看原因'}`);
+      await onRefresh();
     } catch (err) {
       setQaError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -335,9 +348,9 @@ export function ReviewPane({
         workspace_root: workspace,
         project_id: project.id,
       });
-      if (!result.job?.job_id) throw new Error('渲染任务没有返回 job_id');
+      if (!result.job?.job_id) throw new Error('导出任务没有返回任务编号。');
       setRenderJob(result.job);
-      setRenderNotice('渲染任务已启动');
+      setRenderNotice('成片导出已开始');
       await onRefresh();
     } catch (err) {
       setRenderError(err instanceof Error ? err.message : String(err));
@@ -347,7 +360,7 @@ export function ReviewPane({
   }
 
   if (!project) {
-    return <div className="flex h-full items-center justify-center text-[12px]" style={{color: 'var(--fg-dim)'}}>选择一个代码项目开始审查</div>;
+    return <div className="flex h-full items-center justify-center text-[12px]" style={{color: 'var(--fg-dim)'}}>选择一个项目开始审片</div>;
   }
 
   return (
@@ -357,10 +370,10 @@ export function ReviewPane({
           <div className="flex items-center gap-2 text-[12px] font-medium">
             <span className="truncate">{project.name}</span>
             <span className="badge">代码项目</span>
-            <span className="font-mono text-[10px]" style={{color: 'var(--fg-dim)'}}>{project.style_pack} · r{project.revision}</span>
+            <span className="text-[10px]" style={{color: 'var(--fg-dim)'}}>{humanizeStyle(project.style_pack)} · 第 {project.revision} 版</span>
           </div>
           <div className="mt-0.5 text-[10.5px]" style={{color: 'var(--fg-dim)'}}>
-            {project.preview_status === 'ready' ? '审查图已生成' : project.preview_status === 'stale' ? '源码已变化，审查图过期' : '尚未生成审查图'}
+            {previewView.headline}
           </div>
         </div>
         <button type="button" className="btn" onClick={() => void generate('sheet')} disabled={busy}>
@@ -378,24 +391,33 @@ export function ReviewPane({
         </button>
       </div>
 
+      <CoverDraftCard workspace={workspace} projectId={project.id} />
+
       <div className="grid min-h-0 flex-1" style={{gridTemplateColumns: '1fr 230px'}}>
-        <div className="flex min-h-0 flex-col items-center justify-center overflow-auto p-3" style={{background: '#070b16'}}>
+        <div className="flex min-h-0 flex-col items-center justify-center overflow-auto p-3" style={{background: 'var(--ink-950)'}}>
           {imageUrl ? (
-            <img src={imageUrl} alt="审查图" className="max-h-full max-w-full rounded-md object-contain" style={{border: '1px solid var(--line)'}} />
+            <img src={imageUrl} alt="审片画面" className="max-h-full max-w-full rounded-md object-contain" style={{border: '1px solid var(--line)'}} />
+          ) : previewLoading && selected ? (
+            <div className="flex flex-col items-center gap-3 text-center" role="status">
+              <Loader2 size={30} className="animate-spin" style={{color: 'var(--accent)'}} />
+              <div className="text-[12.5px]" style={{color: 'var(--fg-muted)'}}>{previewView.emptyTitle}</div>
+            </div>
+          ) : previewError && selected ? (
+            <UserError error={previewError} context="读取审片画面" onRetry={() => setPreviewRetryKey((value) => value + 1)} compact />
           ) : (
             <div className="flex flex-col items-center gap-3 text-center">
               <ImageIcon size={34} style={{color: 'var(--fg-dim)'}} />
-              <div className="text-[12.5px]" style={{color: 'var(--fg-muted)'}}>还没有审查图</div>
-              <button type="button" className="btn" onClick={() => void generate('sheet')} disabled={busy}>
+              <div className="text-[12.5px]" style={{color: 'var(--fg-muted)'}}>{previewView.emptyTitle}</div>
+              {!selected && project.preview_status !== 'ready' ? <button type="button" className="btn" onClick={() => void generate('sheet')} disabled={busy}>
                 {busy ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
                 生成关键帧总览
-              </button>
+              </button> : null}
             </div>
           )}
         </div>
 
         <aside className="min-h-0 overflow-auto border-l p-2" style={{borderColor: 'var(--line)', background: 'var(--ink-900)'}}>
-          <div className="mb-1 px-1 text-[10.5px] font-medium" style={{color: 'var(--fg-dim)'}}>审查产物</div>
+          <div className="mb-1 px-1 text-[10.5px] font-medium" style={{color: 'var(--fg-dim)'}}>审片文件</div>
           {previews.length === 0 ? (
             <div className="px-1 py-2 text-[11px]" style={{color: 'var(--fg-dim)'}}>生成后可在这里切换</div>
           ) : (
@@ -410,7 +432,7 @@ export function ReviewPane({
                   title={item.path}
                 >
                   <PreviewThumb workspace={workspace} artifact={item} enabled={index < 3} />
-                  <span className="min-w-0 flex-1 truncate text-left text-[10.5px]">{item.kind.replace('preview/', '')}</span>
+                  <span className="min-w-0 flex-1 truncate text-left text-[10.5px]">{previewKindLabel(item.kind)}</span>
                   <span className="text-[9.5px]" style={{color: 'var(--fg-dim)'}}>{Math.round(item.size / 1024)}k</span>
                 </button>
               ))}
@@ -425,42 +447,42 @@ export function ReviewPane({
           </button>
           {qaVideo?.quality_status ? (
             <div className="mt-1 px-1 text-[10px]" style={{color: qaVideo.quality_status === 'failed' || qaVideo.quality_status === 'error' ? 'var(--err)' : qaVideo.quality_status === 'warning' ? 'var(--warn)' : 'var(--ok)'}}>
-              母版 QA：{qaVideo.quality_status === 'warning' ? '通过（有 warning）' : qaVideo.quality_status === 'passed' ? '通过' : qaVideo.quality_status === 'failed' ? '失败，不建议交付' : '未完成'}
+              成片检查：{qaVideo.quality_status === 'warning' ? '通过（有提醒）' : qaVideo.quality_status === 'passed' ? '通过' : qaVideo.quality_status === 'failed' ? '未通过，不建议导出' : '未完成'}
             </div>
           ) : null}
           <div className="divider my-2" />
-          <div className="mb-1 px-1 text-[10.5px] font-medium" style={{color: 'var(--fg-dim)'}}>成片渲染</div>
+          <div className="mb-1 px-1 text-[10.5px] font-medium" style={{color: 'var(--fg-dim)'}}>导出成片</div>
           <div className="review-render-sticky">
           <button type="button" className="btn mt-1 w-full" onClick={() => void checkDeterminism()} disabled={detBusy || rendering || !previewReady || determinismPassed}>
             {detBusy ? <Loader2 size={11} className="animate-spin" /> : determinismPassed ? <CheckCircle2 size={11} /> : <ShieldCheck size={11} />}
-            {determinismPassed ? '确定性已通过' : '检查确定性'}
+            {determinismPassed ? '渲染一致性通过' : '检查渲染一致性'}
           </button>
           <button type="button" className="btn btn-primary mt-1 w-full" onClick={() => void startRender()} disabled={renderBusy || rendering || detBusy || !previewReady}>
             {rendering ? <Loader2 size={11} className="animate-spin" /> : detBusy ? <Loader2 size={11} className="animate-spin" /> : <Film size={11} />}
-            {rendering ? `渲染中 ${renderJob?.progress ?? 0}%` : detBusy ? '正在检查确定性…' : determinismPassed ? '渲染成片' : '检查确定性并渲染'}
+            {rendering ? `导出中 ${renderJob?.progress ?? 0}%` : detBusy ? '正在检查渲染一致性…' : determinismPassed ? '导出成片' : '检查一致性并导出'}
           </button>
           </div>
           <button type="button" className="btn mt-1 w-full" onClick={() => void upgradeStyle()} disabled={upgradeBusy || rendering || detBusy}>
             {upgradeBusy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
-            {upgradeBusy ? '正在升级风格…' : '升级风格渲染器'}
+            {upgradeBusy ? '正在更新渲染版本…' : '更新渲染版本'}
           </button>
           <button type="button" className="btn mt-1 w-full" onClick={() => void runVisualQA()} disabled={qaBusy || rendering || detBusy || !latestVideo}>
             {qaBusy ? <Loader2 size={11} className="animate-spin" /> : <ShieldCheck size={11} />}
-            {qaBusy ? '正在检查视觉…' : '视觉 QA'}
+            {qaBusy ? '正在检查画面…' : '画面检查'}
           </button>
-          {qaError ? <div className="mt-1 px-1 text-[10px]" style={{color: 'var(--err)'}}>{qaError}</div> : null}
+          <UserError error={qaError} context="画面检查" onRetry={() => void runVisualQA()} compact />
           {qaNotice ? <div className="mt-1 px-1 text-[10px]" style={{color: 'var(--ok)'}}>{qaNotice}</div> : null}
-          {upgradeError ? <div className="mt-1 px-1 text-[10px]" style={{color: 'var(--err)'}}>{upgradeError}</div> : null}
+          <UserError error={upgradeError} context="更新渲染版本" onRetry={() => void upgradeStyle()} compact />
           {upgradeNotice ? <div className="mt-1 px-1 text-[10px]" style={{color: 'var(--ok)'}}>{upgradeNotice}</div> : null}
           {renderJob ? (
             <div className="mt-2 rounded-md p-2 text-[10px]" style={{background: 'var(--ink-850)', border: '1px solid var(--line)'}}>
               <div className="flex items-center gap-2">
-                <span className="truncate" style={{color: 'var(--fg-muted)'}}>{renderJob.message || renderJob.status}</span>
+                <span className="truncate" style={{color: 'var(--fg-muted)'}}>{renderJob.message ? friendlyError(renderJob.message, humanizeJobStatus(renderJob.status)) : humanizeJobStatus(renderJob.status)}</span>
                 <span className="ml-auto font-mono" style={{color: 'var(--fg-dim)'}}>{renderJob.progress ?? 0}%</span>
               </div>
               {renderJob.quality_status ? (
                 <div className="mt-1 text-[10px]" style={{color: renderJob.quality_status === 'failed' || renderJob.quality_status === 'error' ? 'var(--err)' : renderJob.quality_status === 'warning' ? 'var(--warn)' : 'var(--ok)'}}>
-                  视觉 QA：{renderJob.quality_status === 'warning' ? '通过（有 warning）' : renderJob.quality_status === 'passed' ? '通过' : renderJob.quality_status === 'failed' ? '失败' : '未完成'}
+                  画面检查：{humanizeQualityStatus(renderJob.quality_status)}
                 </div>
               ) : null}
               <div className="mt-1 h-1 overflow-hidden rounded-full" style={{background: 'var(--ink-800)'}}>
@@ -468,20 +490,20 @@ export function ReviewPane({
               </div>
             </div>
           ) : null}
-          {!previewReady ? <div className="mt-1 px-1 text-[9.5px]" style={{color: 'var(--fg-dim)'}}>先生成审查图</div> : null}
-          {previewReady && !determinismPassed ? <div className="mt-1 px-1 text-[9.5px]" style={{color: 'var(--fg-dim)'}}>点击渲染会先自动检查确定性</div> : null}
-          {renderError ? <div className="mt-1 px-1 text-[10px]" style={{color: 'var(--err)'}}>{renderError}</div> : null}
+          {!previewReady ? <div className="mt-1 px-1 text-[9.5px]" style={{color: 'var(--fg-dim)'}}>先生成审片画面</div> : null}
+          {previewReady && !determinismPassed ? <div className="mt-1 px-1 text-[9.5px]" style={{color: 'var(--fg-dim)'}}>点击导出会先检查渲染一致性</div> : null}
+          <UserError error={renderError} context="导出成片" onRetry={() => void startRender()} compact />
           {renderNotice ? <div className="mt-1 px-1 text-[10px]" style={{color: 'var(--ok)'}}>{renderNotice}</div> : null}
           <div className="divider my-2" />
-          <div className="mb-1 px-1 text-[10.5px]" style={{color: 'var(--fg-dim)'}}>待处理反馈 {pendingFeedback.length}</div>
+          <div className="mb-1 px-1 text-[10.5px]" style={{color: 'var(--fg-dim)'}}>待处理修改意见 {pendingFeedback.length}</div>
           {pendingFeedback.length === 0 ? (
-            <div className="px-1 py-1 text-[10.5px]" style={{color: 'var(--fg-dim)'}}>没有待处理反馈</div>
+            <div className="px-1 py-1 text-[10.5px]" style={{color: 'var(--fg-dim)'}}>没有待处理修改意见</div>
           ) : (
             <div className="flex flex-col gap-1">
               {pendingFeedback.slice(0, 6).map((item) => (
                 <div key={item.id} className="rounded-md p-2 text-[10.5px]" style={{background: 'var(--ink-850)', border: '1px solid var(--line)'}}>
                   <div className="mb-1 flex items-center gap-1">
-                    <span className="badge">{item.category}</span>
+                    <span className="badge">{feedbackCategoryLabel(item.category)}</span>
                     <span className="ml-auto text-[9px]" style={{color: 'var(--fg-dim)'}}>{item.created_at.slice(11, 16)}</span>
                   </div>
                   <div style={{color: 'var(--fg-muted)'}}>{item.feedback}</div>
@@ -498,7 +520,7 @@ export function ReviewPane({
       <div className="border-t p-3" style={{borderColor: 'var(--line)', background: 'var(--ink-900)'}}>
         <div className="flex items-center gap-2">
           <MessageSquare size={12} style={{color: 'var(--fg-dim)'}} />
-          <span className="text-[11px]" style={{color: 'var(--fg-muted)'}}>把修改意见写下来，AI 下一轮会读取</span>
+          <span className="text-[11px]" style={{color: 'var(--fg-muted)'}}>写下具体修改意见，下一轮创作时可直接参考</span>
           <select className="field ml-auto w-[110px]" value={category} onChange={(event) => setCategory(event.target.value)}>
             <option value="style">风格</option>
             <option value="layout">布局</option>
@@ -508,7 +530,7 @@ export function ReviewPane({
             <option value="data">数据</option>
           </select>
           <button type="button" className="btn" onClick={() => void submitFeedback()} disabled={busy || !feedbackText.trim()}>
-            <Send size={11} />记录反馈
+            <Send size={11} />记录意见
           </button>
         </div>
         <textarea
@@ -517,7 +539,7 @@ export function ReviewPane({
           value={feedbackText}
           onChange={(event) => setFeedbackText(event.target.value)}
         />
-        {error ? <div className="mt-1 text-[11px]" style={{color: 'var(--err)'}}>{error}</div> : null}
+        <UserError error={error} context="审片操作" compact />
         {notice ? <div className="mt-1 text-[11px]" style={{color: 'var(--ok)'}}>{notice}</div> : null}
       </div>
     </div>
@@ -559,7 +581,7 @@ function parseStoryboard(markdown: string): {scenes: StoryboardScene[]; sections
 export function CodeStoryboardPane({storyboard}: {storyboard?: string}) {
   const [selected, setSelected] = useState(0);
   if (!storyboard) {
-    return <div className="flex h-full items-center justify-center text-[12px]" style={{color: 'var(--fg-dim)'}}>还没有 STORYBOARD.md</div>;
+    return <div className="flex h-full items-center justify-center text-[12px]" style={{color: 'var(--fg-dim)'}}>还没有分镜稿</div>;
   }
   const {scenes, sections} = parseStoryboard(storyboard);
   if (!scenes.length) {

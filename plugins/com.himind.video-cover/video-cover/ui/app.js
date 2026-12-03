@@ -1,5 +1,39 @@
 const el = (id) => document.getElementById(id);
-const state = { workspaceRoot: '', video: null, durationMs: 0, times: [], framePaths: [], selectedIndex: -1, rendering: false };
+const state = { workspaceRoot: '', video: null, durationMs: 0, times: [], framePaths: [], selectedIndex: -1, rendering: false, templates: [], catalogLoading: false };
+
+function selectedTemplate() { return state.templates.find((item) => templateKey(item) === el('cover-template').value); }
+function templateKey(item) { return [item.id, item.pack_id || '', item.pack_version || '', item.style_id || ''].join('|'); }
+function invalidatePreview() {
+  const hadPreview = !el('cover-preview').hidden;
+  el('cover-preview').hidden = true; el('cover-preview').removeAttribute('src');
+  el('cover-placeholder').hidden = false; el('mobile-check').hidden = true;
+  el('quality-row').hidden = true; el('outputs').replaceChildren();
+  if (hadPreview) setStatus('内容已更新，请重新生成封面。');
+}
+async function loadTemplates() {
+  const previous = el('cover-template').value;
+  state.catalogLoading = true; el('cover-template').disabled = true; el('refresh-templates').disabled = true; setBusy(state.rendering);
+  try {
+    const result = await invokeCapability('media.cover.template.list', {workspace_root: state.workspaceRoot});
+    state.templates = result.templates || []; el('cover-template').replaceChildren();
+    for (const item of state.templates) {
+      const option = document.createElement('option'); option.value = templateKey(item);
+      option.textContent = `${item.signature_cn ? item.signature_cn + ' · ' : ''}${item.name}${item.pack_version ? ' · v' + item.pack_version : ''}`;
+      el('cover-template').appendChild(option);
+    }
+    if (state.templates.some((item) => templateKey(item) === previous)) el('cover-template').value = previous;
+    el('template-status').textContent = (result.warnings || []).join('；') || (state.templates.some((item) => item.pack_id) ? '品牌素材包已就绪。' : '尚未发现品牌素材包，可先使用简洁标题。');
+    el('cover-template').disabled = !state.templates.length;
+    updateTemplate();
+  } catch (error) {
+    state.templates = []; el('cover-template').replaceChildren(); el('template-status').textContent = '模板读取失败：' + describe(error);
+  } finally { state.catalogLoading = false; el('refresh-templates').disabled = false; setBusy(state.rendering); }
+}
+function updateTemplate() {
+  const item = selectedTemplate();
+  el('template-id').textContent = item ? [item.pack_id, item.pack_version, item.style_id].filter(Boolean).join(' / ') || item.id : '请选择封面样式';
+  invalidatePreview(); setBusy(state.rendering);
+}
 
 function invokeCapability(capabilityId, input = {}) {
   const internals = window.__TAURI_INTERNALS__ || {};
@@ -10,7 +44,7 @@ function invokeCapability(capabilityId, input = {}) {
 function fileBase(path) { return String(path || '').split(/[\\/]/).pop() || ''; }
 function formatDuration(ms) { const sec = Math.max(0, Math.round(Number(ms || 0) / 1000)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
 function setStatus(text, bad = false) { const node = el('status'); node.textContent = text; node.classList.toggle('error', Boolean(bad)); }
-function setBusy(value) { state.rendering = Boolean(value); el('pick-video').disabled = value; el('load-frames').disabled = value || !state.video; el('render-cover').disabled = value || !state.video || state.selectedIndex < 0 || !el('title').value.trim(); }
+function setBusy(value) { state.rendering = Boolean(value); el('pick-video').disabled = value; el('load-frames').disabled = value || !state.video; el('render-cover').disabled = value || state.catalogLoading || !selectedTemplate() || !state.video || state.selectedIndex < 0 || !el('title').value.trim(); el('cover-template').disabled = value || state.catalogLoading || !state.templates.length; }
 function extractDuration(result) { return Number(result?.duration_ms || result?.video?.duration_ms || result?.media?.duration_ms || 0); }
 function describe(error) { return String(error?.message || error || '未知错误'); }
 
@@ -19,6 +53,7 @@ async function loadWorkspace() {
     const context = await window.__TAURI_INTERNALS__.invoke('get_plugin_view_context', {});
     state.workspaceRoot = context?.workspace_root || '';
     el('workspace-status').textContent = state.workspaceRoot ? '本机服务已连接' : '没有可用工作区';
+    await loadTemplates();
   } catch (_) {
     el('workspace-status').textContent = '本机服务连接失败';
   }
@@ -36,6 +71,7 @@ async function pickVideo() {
       return;
     }
     state.video = file;
+    invalidatePreview();
     state.times = []; state.framePaths = []; state.selectedIndex = -1;
     el('source-card').hidden = false;
     el('source-name').textContent = file.name || fileBase(file.path);
@@ -87,12 +123,15 @@ async function loadFrames() {
 function selectFrame(index) {
   if (index < 0 || index >= state.times.length) return;
   state.selectedIndex = index;
+  invalidatePreview();
   [...el('frame-grid').querySelectorAll('.sheet-cell')].forEach((node, i) => node.classList.toggle('selected', i === index));
   setBusy(false);
   setStatus(`已选择第 ${index + 1} 格，约 ${formatDuration(state.times[index])}。`);
 }
 
 async function renderCover() {
+  const template = selectedTemplate();
+  if (!template) return setStatus('请选择可用的封面样式。', true);
   if (state.selectedIndex < 0) return setStatus('请先选择一帧候选画面。', true);
   if (!el('title').value.trim()) return setStatus('主标题不能为空。', true);
   setBusy(true); setStatus('正在抽取高分辨率画面并渲染封面…');
@@ -109,7 +148,14 @@ async function renderCover() {
       source_image: source,
       output_dir: `.himind/video-cover/outputs/${stamp}`,
       filename: fileBase(state.video.name || state.video.path).replace(/\.[^.]+$/, '') + '-cover',
-      template_id: 'wanmei-d-v1',
+      template_id: template.id,
+      pack_id: template.pack_id,
+      pack_version: template.pack_version,
+      pack_content_sha256: template.pack_content_sha256,
+      style_id: template.style_id,
+      brand_id: template.brand_id,
+      template_sha256: template.template_sha256,
+      engine_version: template.engine_version,
       title: el('title').value.trim(),
       detail: el('detail').value.trim(),
       focus_x: 0.5,
@@ -135,12 +181,14 @@ async function renderCover() {
   } catch (error) { setStatus('生成封面失败：' + describe(error), true); setBusy(false); }
 }
 
-function updateCount(input, output) { el(output).textContent = el(input).value.length + ' / ' + el(input).maxLength; setBusy(state.rendering); }
+function updateCount(input, output) { el(output).textContent = el(input).value.length + ' / ' + el(input).maxLength; invalidatePreview(); setBusy(state.rendering); }
 
 el('pick-video').addEventListener('click', pickVideo);
 el('load-frames').addEventListener('click', loadFrames);
 el('render-cover').addEventListener('click', renderCover);
 el('title').addEventListener('input', () => updateCount('title','title-count'));
 el('detail').addEventListener('input', () => updateCount('detail','detail-count'));
-el('focus-y').addEventListener('input', () => { const v=Number(el('focus-y').value); el('focus-value').textContent=v===50?'居中':v<50?'偏上':'偏下'; });
+el('focus-y').addEventListener('input', () => { const v=Number(el('focus-y').value); el('focus-value').textContent=v===50?'居中':v<50?'偏上':'偏下'; invalidatePreview(); });
+el('cover-template').addEventListener('change', updateTemplate);
+el('refresh-templates').addEventListener('click', loadTemplates);
 loadWorkspace();

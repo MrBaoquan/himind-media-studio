@@ -23,7 +23,7 @@ var silenceStartPattern = regexp.MustCompile(`silence_start: ([0-9.]+)`)
 var silenceEndPattern = regexp.MustCompile(`silence_end: ([0-9.]+)`)
 
 func detectSilence(path string, noiseDB, minSilence float64) ([]silenceRange, string, error) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := toolPath("ffmpeg")
 	if err != nil {
 		return nil, "", fmt.Errorf("ffmpeg not found in PATH")
 	}

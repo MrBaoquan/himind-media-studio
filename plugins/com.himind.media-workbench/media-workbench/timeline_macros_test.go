@@ -62,6 +62,7 @@ func TestTranscriptSearchAndRoughCut(t *testing.T) {
 
 func TestTimelinePIPAndReframe(t *testing.T) {
 	doc := timelineEditFixture()
+	doc.Media = []timelineMediaRef{{ID: doc.Tracks[0].Clips[0].MediaID, Width: 1920, Height: 1080}}
 	value, rpcErr := timelinePIPCapability(requestInput{Timeline: doc, ClipID: "a"})
 	if rpcErr != nil {
 		t.Fatal(rpcErr)
@@ -121,5 +122,24 @@ func TestTimelineCommandPlan(t *testing.T) {
 	}
 	if result["target_clip"] != "b" {
 		t.Fatalf("target=%v", result["target_clip"])
+	}
+}
+
+func TestTimelineCommandPlanParsesSpacedOrdinal(t *testing.T) {
+	doc := timelineEditFixture()
+	doc.Tracks[0].Clips = append(doc.Tracks[0].Clips, timelineClip{
+		ID: "c", MediaID: "m3", TrackID: "V1", StartFrame: 120,
+		DurationFrames: 40, SourceInFrame: 0, SourceOutFrame: 60, Speed: 1.5,
+	})
+	result := timelineCommandPlanCapability(requestInput{Timeline: doc, CommandText: "把第 3 段缩短到 1 秒"}).(map[string]any)
+	if result["state"] != "ready" {
+		t.Fatalf("result=%+v", result)
+	}
+	if result["target_clip"] != "c" || result["target_index"] != 3 {
+		t.Fatalf("target=%v index=%v", result["target_clip"], result["target_index"])
+	}
+	commands := result["commands"].([]timelineCommand)
+	if len(commands) != 1 || commands[0].Op != "ripple_trim" || commands[0].ClipID != "c" || commands[0].DurationFrames != 30 {
+		t.Fatalf("commands=%+v", commands)
 	}
 }

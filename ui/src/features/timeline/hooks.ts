@@ -1,11 +1,14 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {callCapability} from '../../api/capability';
+import {bytesToBlob, readArtifact, readPreviewFile} from '../../api/capability';
+import {retryCapacity} from '../../utils/capability-retry';
+import {createPreviewReadQueue} from '../../utils/preview-read-queue';
 import type {Artifact} from './types';
 
 const blobCache = new Map<string, string>();
+const blobDataCache = new Map<string, Blob>();
 const pendingBlobCache = new Map<string, Promise<string>>();
 const MAX_BLOB_CACHE = 80;
-
+const previewReadQueue = createPreviewReadQueue(3);
 function trimBlobCache() {
   while (blobCache.size > MAX_BLOB_CACHE) {
     const first = blobCache.keys().next().value as string | undefined;
@@ -35,37 +38,70 @@ export function usePersistentState<T>(key: string, initial: T): [T, (value: T | 
   return [value, update];
 }
 
-export function useArtifactBlob(workspace: string, artifactId?: string, enabled = true) {
+export function useArtifactBlob(workspace: string, artifactId?: string, enabled = true, mimeHint = '', retryKey = 0) {
   const [url, setUrl] = useState('');
+  const [blob, setBlob] = useState<Blob | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   useEffect(() => {
-    if (!enabled || !artifactId || !workspace) { setUrl(''); setError(''); return; }
+    if (!enabled || !artifactId || !workspace) { setUrl(''); setBlob(null); setError(''); setLoading(false); return; }
     const key = workspace + ':' + artifactId;
     const cached = blobCache.get(key);
-    if (cached) { setUrl(cached); setError(''); return; }
+    if (cached) { setUrl(cached); setBlob(blobDataCache.get(key) ?? null); setError(''); setLoading(false); return; }
     let cancelled = false;
-    setLoading(true); setError('');
+    setUrl(''); setBlob(null); setLoading(true); setError('');
     let promise = pendingBlobCache.get(key);
     if (!promise) {
       promise = (async () => {
-        const result = await callCapability<any>('media.workbench.artifact.read', {workspace_root: workspace, artifact_id: artifactId});
-        if (!result?.base64) throw new Error('artifact has no content');
-        const bytes = Uint8Array.from(atob(result.base64), (ch) => ch.charCodeAt(0));
-        const kind = String(result.kind || '');
-        const mime = kind.startsWith('audio/') ? kind : kind.startsWith('image/') ? kind : 'video/mp4';
-        const objectUrl = URL.createObjectURL(new Blob([bytes], {type: mime}));
+        const result = await retryCapacity(() => previewReadQueue.run(() => readArtifact(workspace, artifactId)), () => !cancelled, {attempts: 4, baseDelayMs: 140});
+        const mime = mimeHint || result.kind || 'video/mp4';
+        const blob = bytesToBlob(result.bytes, mime);
+        const objectUrl = URL.createObjectURL(blob);
+        blobDataCache.set(key, blob);
         blobCache.set(key, objectUrl);
         trimBlobCache();
         return objectUrl;
       })().finally(() => pendingBlobCache.delete(key));
       pendingBlobCache.set(key, promise);
     }
-    promise.then((objectUrl) => { if (!cancelled) { setUrl(objectUrl); setLoading(false); } })
-      .catch((err) => { if (!cancelled) { setError(err instanceof Error ? err.message : String(err)); setLoading(false); } });
+    promise.then((objectUrl) => { if (!cancelled) { setUrl(objectUrl); setBlob(blobDataCache.get(key) ?? null); setLoading(false); } })
+      .catch((err) => { if (!cancelled) { setBlob(null); setError(err instanceof Error ? err.message : String(err)); setLoading(false); } });
     return () => { cancelled = true; };
-  }, [artifactId, enabled, workspace]);
-  return {url, error, loading};
+  }, [artifactId, enabled, mimeHint, retryKey, workspace]);
+  return {url, blob, error, loading};
+}
+
+export function usePreviewBlob(workspace: string, path: string, enabled = true, mimeHint = '', retryKey = 0) {
+  const [url, setUrl] = useState('');
+  const [blob, setBlob] = useState<Blob | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (!enabled || !path || !workspace) { setUrl(''); setBlob(null); setError(''); setLoading(false); return; }
+    const key = 'preview:' + workspace + ':' + path;
+    const cached = blobCache.get(key);
+    if (cached) { setUrl(cached); setBlob(blobDataCache.get(key) ?? null); setError(''); setLoading(false); return; }
+    let cancelled = false;
+    setLoading(true); setError('');
+    let promise = pendingBlobCache.get(key);
+    if (!promise) {
+      promise = (async () => {
+        const result = await retryCapacity(() => previewReadQueue.run(() => readPreviewFile(workspace, path)), () => !cancelled, {attempts: 4, baseDelayMs: 140});
+        const mime = mimeHint || result.kind || 'video/mp4';
+        const blob = bytesToBlob(result.bytes, mime);
+        const objectUrl = URL.createObjectURL(blob);
+        blobDataCache.set(key, blob);
+        blobCache.set(key, objectUrl);
+        trimBlobCache();
+        return objectUrl;
+      })().finally(() => pendingBlobCache.delete(key));
+      pendingBlobCache.set(key, promise);
+    }
+    promise.then((objectUrl) => { if (!cancelled) { setUrl(objectUrl); setBlob(blobDataCache.get(key) ?? null); setLoading(false); } })
+      .catch((err) => { if (!cancelled) { setBlob(null); setError(err instanceof Error ? err.message : String(err)); setLoading(false); } });
+    return () => { cancelled = true; };
+  }, [enabled, mimeHint, path, retryKey, workspace]);
+  return {url, blob, error, loading};
 }
 
 export function useMediaDuration(url: string) {
@@ -85,15 +121,14 @@ export function useMediaDuration(url: string) {
 }
 
 /** Client-side audio peaks for the A-track. Decoding failures degrade to an empty wave. */
-export function useAudioPeaks(url: string, buckets = 160) {
+export function useAudioPeaks(blob: Blob | null, buckets = 160) {
   const [peaks, setPeaks] = useState<number[]>([]);
   useEffect(() => {
-    if (!url) { setPeaks([]); return; }
+    if (!blob) { setPeaks([]); return; }
     let cancelled = false;
     (async () => {
       try {
-        const response = await fetch(url);
-        const arrayBuffer = await response.arrayBuffer();
+        const arrayBuffer = await blob.arrayBuffer();
         const context = new AudioContext();
         const audio = await context.decodeAudioData(arrayBuffer.slice(0));
         const data = audio.getChannelData(0);
@@ -114,7 +149,7 @@ export function useAudioPeaks(url: string, buckets = 160) {
       } catch { if (!cancelled) setPeaks([]); }
     })();
     return () => { cancelled = true; };
-  }, [buckets, url]);
+  }, [blob, buckets]);
   return peaks;
 }
 

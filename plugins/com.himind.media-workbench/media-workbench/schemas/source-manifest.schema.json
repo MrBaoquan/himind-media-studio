@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/source-manifest.v1.json",
+  "title": "HiMind Source Manifest",
+  "type": "object",
+  "required": ["schema", "asset_id", "kind", "path", "source", "rights", "integrity", "usage"],
+  "properties": {
+    "schema": {"type": "string", "const": "himind.source-manifest.v1"},
+    "asset_id": {"type": "string", "minLength": 1},
+    "kind": {"type": "string", "enum": ["video", "image", "audio", "music", "sfx", "font", "data", "model", "document"]},
+    "path": {"type": "string", "minLength": 1},
+    "source": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"type": "string", "enum": ["local", "user", "download", "stock", "generator", "reference"]},
+        "provider": {"type": "string"},
+        "url": {"type": "string"},
+        "page_url": {"type": "string"},
+        "author": {"type": "string"},
+        "retrieved_at": {"type": "string"},
+        "download_tool": {"type": "string"},
+        "download_tool_version": {"type": "string"},
+        "query": {"type": "string"},
+        "redirect_chain": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "rights": {
+      "type": "object",
+      "required": ["status", "commercial_use", "attribution_required"],
+      "properties": {
+        "status": {"type": "string", "enum": ["verified", "declared", "unknown", "restricted"]},
+        "license": {"type": "string"},
+        "license_url": {"type": "string"},
+        "commercial_use": {"type": "boolean"},
+        "attribution_required": {"type": "boolean"},
+        "attribution": {"type": "string"},
+        "consent_or_release": {"type": "string"},
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "project_draft_use": {"type": "string", "enum": ["allowed", "denied", "unknown"]},
+            "cross_project_reuse": {"type": "string", "enum": ["allowed", "denied", "unknown"]},
+            "public_output": {"type": "string", "enum": ["allowed", "denied", "unknown"]},
+            "asset_redistribution": {"type": "string", "enum": ["allowed", "denied", "unknown"]}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "integrity": {
+      "type": "object",
+      "required": ["sha256", "size_bytes", "mime"],
+      "properties": {
+        "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+        "size_bytes": {"type": "integer", "minimum": 1},
+        "mime": {"type": "string", "minLength": 1},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1},
+        "duration_seconds": {"type": "number", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "usage": {
+      "type": "object",
+      "required": ["purpose", "transformations"],
+      "properties": {
+        "project_id": {"type": "string"},
+        "shot_ids": {"type": "array", "items": {"type": "string"}},
+        "purpose": {"type": "string", "minLength": 1},
+        "transformations": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "reference": {
+      "type": "object",
+      "properties": {
+        "reference_id": {"type": "string"},
+        "style_profile_id": {"type": "string"},
+        "originality_report_id": {"type": "string"},
+        "transferable": {"type": "boolean"},
+        "style_transfer_declaration": {
+          "type": "object",
+          "properties": {
+            "commercial_use": {"type": "boolean"},
+            "reference_rights_confirmed": {"type": "boolean"},
+            "risk_items_reviewed": {"type": "boolean"},
+            "has_brand_assets": {"type": "boolean"},
+            "has_people": {"type": "boolean"},
+            "has_third_party_music": {"type": "boolean"}
+          },
+          "required": ["commercial_use", "reference_rights_confirmed", "risk_items_reviewed", "has_brand_assets", "has_people", "has_third_party_music"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "status": {"type": "string", "enum": ["ready", "blocked", "archived"]}
+  },
+  "additionalProperties": false
+}

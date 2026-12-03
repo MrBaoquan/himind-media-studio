@@ -1,0 +1,37 @@
+{
+  "schema_version": "workflow_view.v1",
+  "title": "每日创作灵感",
+  "sections": [
+    {
+      "id": "config",
+      "title": "创作配置",
+      "fields": [
+        {
+          "id": "workspace_root",
+          "label": "创作工作区",
+          "type": "text",
+          "picker": "directory",
+          "required": true
+        },
+        {
+          "id": "profile_id",
+          "label": "创作配置标识",
+          "type": "text",
+          "required": true,
+          "placeholder": "在内容灵感中保存的配置标识"
+        },
+        {
+          "id": "context_id",
+          "label": "复用快照标识",
+          "type": "text",
+          "required": false,
+          "hint": "仅“复用快照生成”需要，同时选择原始输入快照。"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    "collect",
+    "generate"
+  ]
+}

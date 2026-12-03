@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/storyboard-grid-view.v1.json",
+  "title": "HiMind Storyboard Grid View",
+  "description": "9/25 宫格分镜布局，只引用 Storyboard shots，不复制镜头内容。",
+  "type": "object",
+  "required": ["schema", "layout", "shot_order", "cell_map"],
+  "properties": {
+    "schema": {"type": "string", "const": "himind.video.storyboard-grid-view.v1"},
+    "layout": {"type": "integer", "enum": [9, 25]},
+    "shot_order": {"type": "array", "items": {"type": "string"}},
+    "cell_map": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["shot_id", "row", "column"],
+        "properties": {
+          "shot_id": {"type": "string"},
+          "row": {"type": "integer", "minimum": 0, "maximum": 4},
+          "column": {"type": "integer", "minimum": 0, "maximum": 4}
+        },
+        "additionalProperties": true
+      }
+    },
+    "selected_shot_id": {"type": "string"},
+    "compare_shot_ids": {"type": "array", "maxItems": 4, "items": {"type": "string"}},
+    "compare_take_ids": {"type": "array", "maxItems": 4, "items": {"type": "string"}}
+  },
+  "additionalProperties": false
+}

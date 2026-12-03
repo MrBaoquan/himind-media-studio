@@ -1,36 +1,885 @@
 {
   "id": "com.himind.media-workbench",
   "name": "自媒体创作台",
-  "author": "马宝全",
+  "author": "本地开发者",
   "categories": [
     "video-post",
     "visual-design",
     "content-production",
     "testing-quality"
   ],
-  "description": "自媒体视频项目与资产中枢：管理项目与修订、解析模板与风格资产、校验配方与质量门禁，并把渲染交给可替换的适配器。",
-  "release_notes": "0.83.0：新增产品宣传片模板、promo-cinema 风格、PromoVideo Remotion 组合、真实 HiMind 页面素材、promo intent 路由、video-promo Skill 与 generate-promo-video Workflow；剪辑工作台 UIP-04~17 与 OSS-01：三栏布局持久化、节目监视器联动、直接拖拽/修剪/刀片/右键菜单、多选批量、波形/缩略图、历史对比、素材市场、AI diff、文稿联动、语义检索、关键帧 lane、窗口化渲染；OTIO/EDL 交换；媒体库时长探测与 100 素材压测；时间轴转场手柄；OTIO/EDL format 参数修复；宽屏标题栏全宽、工具栏抗压缩、窄屏抽屉互斥；轨道 M/L 控制、增删轨道、视频轨隐藏与播放头复位；轨道头 128px 布局修正；视频轨静音参与主轨选择测试；五轨首屏适配、字幕轨标签与低高度窗口时间线优先；逐轨高度拖拽与紧凑/标准/高预设；音频 Solo 与时间线音频试听；轨道排序、重命名与自定义颜色；轨道音量与实时音频表；保存后 revision 同步修复；视觉基线：字号/对比度/设计 token；toolbar/章节标签特异性修正；轨道头 220px、VO/BGM/OVR 短角色与音频轨 56px；监视器/状态元数据补齐 11px；viewer 标签与 clip badge 收口；控件高度/圆角/间距统一；Tailwind 圆角归一；图标/素材徽章高度收口；全局头/页签带语法统一；根网格头部行高修正；窄屏全局头响应式收口；窄屏侧栏改覆盖抽屉；关闭态不占位；审阅页主 CTA 收敛；渲染 CTA 粘性可达；剪辑三模式各一主 CTA；审阅技术折叠/QA 摘要/缩略图；缩略图调用预算收敛；插件 UI 加载看门狗：资源失败/空 root 显示错误页与重试；新增 intent.plan 创作路由（快路径/故事路径、缺口、能力序列、CreativePackage 审批门禁；显式时长/默认时长分离；分镜色条改为目录顺序驱动（去除题材硬编码）；剪辑页对宿主调用配额拥塞自动重试一次）；Agent persona 覆盖脚本、分镜、镜头、音频、时间线与渲染轮询。",
-  "version": "0.83.1",
+  "description": "从创意、脚本、分镜到素材、剪辑与导出的多类型视频创作工作台，支持风格资产复用。",
+  "release_notes": "选帧后直接预览，支持封面调色与拖动主标题和品牌字。",
+  "version": "0.97.30",
   "entry": "bin/media-workbench.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [
     "windows-x64"
   ],
-  "min_agent_version": "0.3.40",
+  "min_agent_version": "0.3.94",
   "governance": "optional",
+  "package_role": "application",
   "plugin_dependencies": [
     {
       "plugin_id": "com.himind.audio-production",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "0.2.0"
     },
     {
-      "plugin_id": "com.himind.audio-intelligence",
+      "plugin_id": "com.himind.media-library",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "2.9.1"
+    },
+    {
+      "plugin_id": "com.himind.media-ai",
+      "required": false,
+      "min_version": "1.2.2"
     }
   ],
+  "capability_dependencies": [
+    "media.provider.catalog",
+    "media.audio.voice.list",
+    "media.audio.speech",
+    "media.audio.transcribe",
+    "media.text.generate",
+    "media.image.generate",
+    "media.image.edit",
+    "media.ai.describe",
+    "media.video.generate",
+    "media.job.*",
+    "visual.*",
+    "audio.*",
+    "media-library.asset.adopt",
+    "media-library.ingest.start",
+    "media-library.ingest.status",
+    "media-library.ingest.retry",
+    "mcp.davinci_resolve.get_resolve_status",
+    "mcp.davinci_resolve.run_script",
+    "mcp.davinci_resolve.get_image",
+    "mcp.davinci_resolve.get_thumbnails",
+    "mcp.davinci_resolve.describe_grade",
+    "media.cover.*",
+    "media.toolkit.*",
+    "media.ai.runtime.status",
+    "media.ai.models",
+    "media.ai.transcribe",
+    "media.ai.job.*",
+    "media-library.asset.get",
+    "media-library.asset.verify",
+    "media-library.asset.resolve",
+    "media-library.asset.materialize",
+    "media-library.asset.usage.record",
+    "asset.pack.list",
+    "asset.pack.describe",
+    "asset.pack.versions",
+    "asset.pack.read",
+    "asset.pack.validate",
+    "asset.pack.package",
+    "asset.pack.install",
+    "asset.pack.uninstall",
+    "asset.pack.catalog.list",
+    "asset.pack.catalog.install"
+  ],
   "capabilities": [
+    {
+      "id": "media.workbench.conversation.context",
+      "description": "读取单个创作稿版本的创作目标摘要",
+      "availability": "local",
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "creative-goal"
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 20
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "version"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "target"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.conversation.proposal.stage",
+      "description": "将版本匹配的创作目标提案保存为待预览草稿",
+      "availability": "local",
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "creative-goal"
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 20
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          "schema": {
+            "const": "himind.media-workbench.creative-goal.v1"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "request": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36
+          }
+        },
+        "required": [
+          "workspace_root",
+          "target",
+          "schema",
+          "text",
+          "request"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.nle.qa.record",
+      "description": "记录 Resolve 时间线缩略图、当前帧和调色 QA 证据。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expected_timeline_sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "thumbnails_base64": {
+            "type": "string",
+            "maxLength": 44739248
+          },
+          "thumbnail_mime": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "frame_base64": {
+            "type": "string",
+            "maxLength": 22369624
+          },
+          "frame_mime": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "qa_summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "grade_payload": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "session_id",
+          "expected_revision",
+          "expected_timeline_sha256",
+          "thumbnails_base64",
+          "thumbnail_mime",
+          "frame_base64",
+          "frame_mime",
+          "qa_summary",
+          "grade_payload"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.nle.handoff.validate",
+      "description": "只读校验精剪包、保存版本与媒体完整性。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expected_timeline_sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "expected_manifest_sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "path",
+          "session_id",
+          "expected_revision",
+          "expected_timeline_sha256",
+          "expected_manifest_sha256"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.nle.handoff.prepare",
+      "description": "准备 DaVinci Resolve 外部精剪交换包。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "adapter": {
+            "type": "string",
+            "enum": [
+              "davinci-resolve"
+            ]
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "output_dir": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expected_timeline_sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.nle.roundtrip.apply",
+      "description": "把 Resolve 导出的 OTIO 回导为时间线新版本。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "otio_path": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expected_timeline_sha256": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "otio_path",
+          "expected_revision",
+          "expected_timeline_sha256"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.character.plan",
+      "description": "由 AI 根据一句话或参考素材生成角色蓝图、标准视图或服装变体提示词，不直接改角色库。",
+      "risk_level": "local_action",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "character_id": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6000
+          },
+          "reference_assets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8
+          },
+          "target_views": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6
+          },
+          "generation_mode": {
+            "type": "string",
+            "enum": [
+              "blueprint",
+              "view_set",
+              "view_regenerate",
+              "wardrobe_variant"
+            ]
+          }
+        },
+        "required": [
+          "workspace_root",
+          "instruction"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.character.generate",
+      "description": "在用户确认费用后启动角色标准视图生成任务；结果先进入待审草稿，不污染正式角色版本。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 900,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "generation_id": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "generation_id",
+          "confirmed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.character.generation.qa",
+      "description": "重新检查已生成角色视图的视觉 QA，不重新生成图片、不修改角色库。",
+      "risk_level": "local_action",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "generation_id": {
+            "type": "string"
+          },
+          "target_views": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6
+          }
+        },
+        "required": [
+          "workspace_root",
+          "generation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.character.generation.get",
+      "description": "读取一次 AI 角色生成任务、视图状态、视觉 QA 和错误。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "generation_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "generation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.character.generation.list",
+      "description": "列出工作区 AI 角色生成草稿和采纳状态。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "character_id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.character.generation.accept",
+      "description": "用户确认后把一个或多个已生成视图写入角色库并创建不可变角色版本；未采纳结果保持隔离。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "generation_id": {
+            "type": "string"
+          },
+          "target_views": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6
+          }
+        },
+        "required": [
+          "workspace_root",
+          "generation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.character.view.regenerate",
+      "description": "根据自然语言局部意见只重生成一个标准视图，其他已采纳视图保持不变。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 900,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "generation_id": {
+            "type": "string"
+          },
+          "target_views": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "generation_id",
+          "target_views",
+          "instruction",
+          "confirmed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.production.record",
+      "description": "校验并登记不可变 ProductionRecord 修订。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "document": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.production.get",
+      "description": "读取 ProductionRecord 当前版本。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "production_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "production_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.production.run.project",
+      "description": "将 Agent WorkflowRun 快照投影为可恢复的生产关联视图。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workflow_run_id": {
+            "type": "string"
+          },
+          "workflow_run": {
+            "type": "object"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "creative_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "creative_snapshot": {
+            "type": "object"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "candidate_refs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "qa_refs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "approval_refs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "production_id": {
+            "type": "string"
+          },
+          "production_record": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workflow_run"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.candidate.promote",
+      "description": "将通过验证的候选提升为不可变正式资产。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "candidate_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "value": {
+            "type": "object",
+            "properties": {
+              "license": {
+                "type": "string"
+              },
+              "qa": {
+                "type": "object"
+              },
+              "rights_basis": {
+                "type": "string",
+                "enum": [
+                  "creator_owned",
+                  "source_manifests"
+                ]
+              },
+              "permissions": {
+                "type": "object",
+                "properties": {
+                  "project_draft_use": {
+                    "type": "string",
+                    "enum": [
+                      "allowed",
+                      "denied",
+                      "unknown"
+                    ]
+                  },
+                  "cross_project_reuse": {
+                    "type": "string",
+                    "enum": [
+                      "allowed",
+                      "denied",
+                      "unknown"
+                    ]
+                  },
+                  "public_output": {
+                    "type": "string",
+                    "enum": [
+                      "allowed",
+                      "denied",
+                      "unknown"
+                    ]
+                  },
+                  "asset_redistribution": {
+                    "type": "string",
+                    "enum": [
+                      "allowed",
+                      "denied",
+                      "unknown"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "contract": {
+                "type": "object"
+              },
+              "golden": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "approved_by": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "license",
+              "qa"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "candidate_id",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas-contribution.list",
+      "description": "列出应用内插件声明的画布节点与工具。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.contract.validate",
+      "description": "校验工作流、制作记录与素材来源契约。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "contract_kind": {
+            "type": "string",
+            "enum": [
+              "workflow_manifest",
+              "production_record",
+              "source_manifest"
+            ]
+          },
+          "document": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "contract_kind",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30
+    },
     {
       "id": "media.workbench.intent.plan",
       "description": "把创作请求分流为快路径或故事路径，并列出缺口与能力序列。",
@@ -59,7 +908,9 @@
             "type": "boolean"
           }
         },
-        "required": ["request"],
+        "required": [
+          "request"
+        ],
         "additionalProperties": false
       },
       "risk_level": "read_only",
@@ -342,7 +1193,7 @@
     },
     {
       "id": "media.workbench.project.create",
-      "description": "在指定目录创建短视频项目并生成默认配方。",
+      "description": "创建短视频项目。省略 workspace_root 时使用创作台的默认保存位置。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -384,13 +1235,17 @@
           "highlight": {},
           "data": {
             "type": "object"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "source_cut",
+              "blank"
+            ]
           }
         },
         "required": [
-          "workspace_root",
-          "name",
-          "template_id",
-          "style_id"
+          "name"
         ],
         "additionalProperties": false
       },
@@ -459,8 +1314,23 @@
       "availability": "local"
     },
     {
-      "id": "media.workbench.project.list",
-      "description": "列出指定项目目录下已创建的短视频项目。",
+      "id": "media.workbench.project.location",
+      "description": "读取创作台当前默认保存位置，或检查指定的项目文件夹。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local"
+    },
+    {
+      "id": "media.workbench.project.location.set",
+      "description": "设置界面和 AI 建工程共用的默认保存位置。空字符串恢复系统默认。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -471,6 +1341,21 @@
         "required": [
           "workspace_root"
         ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local"
+    },
+    {
+      "id": "media.workbench.project.list",
+      "description": "列出短视频项目。省略 workspace_root 时使用创作台的默认保存位置。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          }
+        },
         "additionalProperties": false
       },
       "risk_level": "read_only",
@@ -633,6 +1518,388 @@
       "risk_level": "local_write",
       "availability": "local",
       "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.creative.review.run",
+      "description": "运行创意审查，检查钩子、目标阻力代价、场景推进与情绪变化。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.drama.series.list",
+      "description": "列出应用层短剧系列及分集数量。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local"
+    },
+    {
+      "id": "media.workbench.drama.series.get",
+      "description": "读取短剧系列、分集和制作板。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "series_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "series_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local"
+    },
+    {
+      "id": "media.workbench.drama.series.save",
+      "description": "创建或更新短剧系列与角色圣经。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "series": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "series"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.drama.episode.create",
+      "description": "为短剧系列创建分集并可复制角色。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "series_id": {
+            "type": "string"
+          },
+          "episode": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "series_id",
+          "episode"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.drama.character.sync",
+      "description": "同步系列角色、声纹与参考资产到分集。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "series_id": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "series_id",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.character.voice.generate",
+      "description": "用当前角色声音配置生成一段可试听的 TTS 声纹样本，不直接修改角色版本。",
+      "risk_level": "local_action",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "character_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "name": {
+            "type": "string"
+          },
+          "voice_provider": {
+            "type": "string"
+          },
+          "voice": {
+            "type": "string"
+          },
+          "voice_model": {
+            "type": "string"
+          },
+          "voice_license": {
+            "type": "string"
+          },
+          "voice_commercial_use": {
+            "type": "boolean"
+          },
+          "voice_rate": {
+            "type": "integer"
+          },
+          "voice_volume": {
+            "type": "integer"
+          },
+          "allow_restricted_voice": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "character_id",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.character.voice.bind",
+      "description": "把已生成的试听样本绑定到角色声音档案并创建新角色 revision。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "character_id": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer"
+          },
+          "sample": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "character_id",
+          "sample"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.character.library.list",
+      "description": "列出工作区全局角色库、标准视图覆盖与使用关系。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.character.library.get",
+      "description": "读取单个角色档案、标准视图、声纹、许可、版本和使用关系。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "character_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "character_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.character.library.save",
+      "description": "创建或更新全局角色档案，保存标准视图集、声纹、许可和版本快照。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "character": {
+            "type": "object"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "workspace_root",
+          "character"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.character.library.import",
+      "description": "从系列角色圣经或分集角色设定导入全局角色库。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "series_id": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.character.library.sync",
+      "description": "将全局角色库中的角色同步到当前分集和/或系列角色圣经。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "series_id": {
+            "type": "string"
+          },
+          "character_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.drama.production.board",
+      "description": "汇总分集脚本、Take、QA、连续性和时间线。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "series_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "series_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local"
     },
     {
       "id": "media.workbench.series.plan",
@@ -995,6 +2262,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "source_manifest_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
           }
         },
         "required": [
@@ -1051,6 +2326,196 @@
       },
       "risk_level": "read_only",
       "availability": "local"
+    },
+    {
+      "id": "media.workbench.reusable-asset.list",
+      "description": "列出通过摘要校验的已批准资产记录，并报告无效版本。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.reusable-asset.resolve",
+      "description": "按资产 ID、版本和目标项目读取资产元数据，并校验摘要、来源与复用权限；不复制文件。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "asset_id",
+          "version",
+          "project_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.reusable-asset.bind-payload",
+      "description": "绑定已批准资产与 .hmpack 资源，校验摘要和来源；不复制、不安装文件。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
+          },
+          "package_path": {
+            "type": "string"
+          },
+          "package_sha256": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          },
+          "resource_ids": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "asset_id",
+          "version",
+          "package_path",
+          "package_sha256",
+          "resource_ids"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.reusable-asset.materialize",
+      "description": "将已绑定资产物化到指定项目，复核权利并记录来源，不覆盖文件。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "asset_id",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.reusable-asset.uses",
+      "description": "列出项目已物化资产，并校验使用记录与文件完整性。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.quality.artifact.record",
+      "description": "对指定视频产物重新执行成片检查并持久化检查结论，校验项目、文件摘要与报告一致。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "times": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "artifact_id",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300
     },
     {
       "id": "media.workbench.quality.visual",
@@ -1217,6 +2682,12 @@
       "input_schema": {
         "type": "object",
         "properties": {
+          "background": {
+            "type": "boolean"
+          },
+          "reuse_completed": {
+            "type": "boolean"
+          },
           "workspace_root": {
             "type": "string"
           },
@@ -1271,7 +2742,8 @@
         "additionalProperties": false
       },
       "risk_level": "local_write",
-      "availability": "local"
+      "availability": "local",
+      "timeout_seconds": 1800
     },
     {
       "id": "media.workbench.render.status",
@@ -1387,7 +2859,7 @@
     },
     {
       "id": "media.workbench.artifact.open",
-      "description": "用系统应用打开工作区内已登记的预览、视频或所在目录。",
+      "description": "用系统应用打开已登记产物；mode=file/folder。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1402,7 +2874,8 @@
             "enum": [
               "file",
               "folder"
-            ]
+            ],
+            "description": "file 打开文件，folder 打开所在目录；默认 file"
           }
         },
         "required": [
@@ -1416,7 +2889,7 @@
     },
     {
       "id": "media.workbench.artifact.read",
-      "description": "读取已登记产物内容（base64，64MB 上限）。",
+      "description": "分页读取已登记产物；单批最多 8 MiB。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1425,6 +2898,17 @@
           },
           "artifact_id": {
             "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "分页起始字节，默认 0"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8388608,
+            "description": "本批最多读取的原始字节数，默认 8 MiB；传入后启用分页响应"
           }
         },
         "required": [
@@ -1435,6 +2919,40 @@
       },
       "risk_level": "read_only",
       "availability": "local"
+    },
+    {
+      "id": "media.workbench.media.preview.read",
+      "description": "分页读取工作区内视频、图片或音频预览文件；用于代理监视器，不登记新产物。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "分页起始字节，默认 0"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8388608,
+            "description": "本批最多读取的原始字节数，默认 8 MiB"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
     },
     {
       "id": "media.workbench.route.repair",
@@ -1710,6 +3228,10 @@
           },
           "version": {
             "type": "string"
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
@@ -1736,6 +3258,10 @@
           },
           "version": {
             "type": "string"
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
@@ -1765,6 +3291,10 @@
           },
           "resource_id": {
             "type": "string"
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
@@ -1780,7 +3310,7 @@
     },
     {
       "id": "media.workbench.asset.materialize",
-      "description": "把资产包资源复制到工作区指定目录。",
+      "description": "把资产包资源复制到工作区；来源素材必须明确允许跨项目复用。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1813,7 +3343,7 @@
     },
     {
       "id": "media.workbench.stylepack.scaffold",
-      "description": "从资产包模板创建并登记视频项目。",
+      "description": "从资产包模板创建并登记视频项目；来源素材必须明确允许跨项目复用。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1921,7 +3451,7 @@
     },
     {
       "id": "media.workbench.project.data.write",
-      "description": "把规范化数据写入代码项目的 input 目录。",
+      "description": "写入代码项目数据并校验来源稿版本。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1930,6 +3460,17 @@
           },
           "project_id": {
             "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "creative_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "creative_hash": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
           },
           "data": {
             "type": "object"
@@ -1977,6 +3518,96 @@
       "risk_level": "local_write",
       "availability": "local",
       "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.project.rebuild.plan",
+      "description": "只读预检稿件输入与 Timeline 重建，返回阻断项和两步写入后果。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "transition": {
+            "type": "string"
+          },
+          "transition_frames": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "shot_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.project.rebuild.execute",
+      "description": "按已确认的只读预览执行项目数据与 Timeline 重建，记录可恢复日志。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "confirmation_token": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "transition": {
+            "type": "string"
+          },
+          "transition_frames": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "shot_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "creative_id",
+          "confirmation_token",
+          "confirmed"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 180
     },
     {
       "id": "media.workbench.project.sync",
@@ -2114,6 +3745,10 @@
           },
           "output": {
             "type": "string"
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
@@ -2125,6 +3760,58 @@
       "risk_level": "local_write",
       "availability": "local",
       "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.asset.media-pack.create",
+      "description": "从已通过 QA 的项目视频创建媒体资产包，不覆盖已有包。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "pack_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "attribution": {
+            "type": "string"
+          },
+          "time": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "artifact_id",
+          "pack_id",
+          "version",
+          "name",
+          "license"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300
     },
     {
       "id": "media.workbench.asset.install",
@@ -2159,6 +3846,10 @@
           },
           "version": {
             "type": "string"
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
@@ -2217,8 +3908,156 @@
       "timeout_seconds": 300
     },
     {
+      "id": "media.workbench.creative.code-plan",
+      "description": "由 AI 生成受控代码动画模板、动效参数和数据草稿；不执行 AI 代码。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6000
+          },
+          "ai_service": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "instruction"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.creative.ai-draft.plan",
+      "description": "生成短剧六段草稿；仅保存待审计划，不修改创作稿。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6000
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "full",
+              "brief",
+              "story",
+              "characters",
+              "scenes",
+              "script",
+              "storyboard"
+            ]
+          },
+          "target_ref": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "instruction"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.creative.ai-draft.apply",
+      "description": "确认后把 AI 草稿分区一次性写入创作稿，保留 revision 基线并返回校验结果。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 120,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan_id",
+          "expected_updated_at",
+          "confirmed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.creative.ai-draft.undo",
+      "description": "撤销最近一次已应用的 AI 草稿，并从基线 revision 快照恢复创作稿。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 120,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan_id",
+          "expected_updated_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "id": "media.workbench.creative.create",
-      "description": "创建创作需求包",
+      "description": "创建创作需求包。省略 workspace_root 时使用创作台的默认保存位置。",
       "risk_level": "local_write",
       "availability": "local",
       "input_schema": {
@@ -2240,15 +4079,53 @@
             "type": "object"
           }
         },
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.creative.import-seed",
+      "description": "幂等采用版本化灵感候选，创建创作稿并保留文字和来源。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "adoption_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+          },
+          "idea_seed": {
+            "type": "object",
+            "required": [
+              "schema",
+              "idea_id",
+              "idea_revision",
+              "profile_id",
+              "context_id",
+              "title",
+              "angle",
+              "creative_path",
+              "duration_seconds",
+              "selected_copy",
+              "copy_candidates"
+            ],
+            "additionalProperties": true
+          }
+        },
         "required": [
-          "workspace_root"
+          "workspace_root",
+          "adoption_id",
+          "idea_seed"
         ],
         "additionalProperties": false
       }
     },
     {
       "id": "media.workbench.creative.list",
-      "description": "列出创作需求包",
+      "description": "列出创作需求包。省略 workspace_root 时使用创作台的默认保存位置。",
       "risk_level": "read_only",
       "availability": "local",
       "input_schema": {
@@ -2261,9 +4138,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "workspace_root"
-        ],
         "additionalProperties": false
       }
     },
@@ -2291,7 +4165,7 @@
     },
     {
       "id": "media.workbench.creative.update",
-      "description": "按分区更新创作需求包",
+      "description": "按分区更新故事制作包",
       "risk_level": "local_write",
       "availability": "local",
       "input_schema": {
@@ -2307,14 +4181,41 @@
             "type": "string",
             "enum": [
               "brief",
+              "copy",
+              "directions",
+              "selected_direction",
+              "treatment",
               "research",
+              "story",
+              "characters",
+              "scenes",
+              "assets",
               "script",
+              "script_review",
+              "creative_feedback",
               "storyboard",
-              "production"
+              "production",
+              "asset_anchors",
+              "storyboard_grid",
+              "atelier_canvas"
             ]
           },
           "value": {
             "type": "object"
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "creative_feedback": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
           },
           "expected_updated_at": {
             "type": "string"
@@ -2323,11 +4224,757 @@
         "required": [
           "workspace_root",
           "creative_id",
-          "section",
-          "value"
+          "section"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "value"
+            ]
+          },
+          {
+            "required": [
+              "directions"
+            ]
+          },
+          {
+            "required": [
+              "creative_feedback"
+            ]
+          }
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "id": "media.workbench.storyboard.grid.get",
+      "description": "读取 9/25 宫格布局和当前镜头摘要。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.storyboard.grid.update",
+      "description": "保存 9/25 宫格布局，并按宫格顺序重排 Storyboard shots。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "grid": {
+            "type": "object",
+            "properties": {
+              "schema": {
+                "type": "string"
+              },
+              "layout": {
+                "type": "integer",
+                "enum": [
+                  9,
+                  25
+                ]
+              },
+              "shot_order": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cell_map": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "selected_shot_id": {
+                "type": "string"
+              },
+              "compare_shot_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 4
+              },
+              "compare_take_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 4
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "grid"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.source.manifest.get",
+      "description": "读取来源清单、文件完整性和当前风格分析关联。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "source_manifest_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "source_manifest_ref"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.source.style-transfer.link",
+      "description": "把风格画像和审计报告关联到来源清单，并记录本次用途与风险声明。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "source_manifest_ref": {
+            "type": "string"
+          },
+          "expected_manifest_sha256": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          },
+          "style_profile_id": {
+            "type": "string"
+          },
+          "style_audit_id": {
+            "type": "string"
+          },
+          "style_transfer_declaration": {
+            "type": "object",
+            "properties": {
+              "commercial_use": {
+                "type": "boolean"
+              },
+              "reference_rights_confirmed": {
+                "type": "boolean"
+              },
+              "risk_items_reviewed": {
+                "type": "boolean"
+              },
+              "has_brand_assets": {
+                "type": "boolean"
+              },
+              "has_people": {
+                "type": "boolean"
+              },
+              "has_third_party_music": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "commercial_use",
+              "reference_rights_confirmed",
+              "risk_items_reviewed",
+              "has_brand_assets",
+              "has_people",
+              "has_third_party_music"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "source_manifest_ref",
+          "expected_manifest_sha256",
+          "style_profile_id",
+          "style_audit_id",
+          "style_transfer_declaration"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.style.review.get",
+      "description": "读取风格样片的人工审片记录与当前有效性。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "style_audit_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "style_audit_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.style.review.record",
+      "description": "记录风格样片的人工结论、审片人与依据。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "style_audit_id": {
+            "type": "string"
+          },
+          "expected_audit_sha256": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          },
+          "expected_target_video_sha256": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          },
+          "review_action": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "returned"
+            ]
+          },
+          "reviewer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "watched_full_sample": {
+            "type": "boolean"
+          },
+          "originality_risk_confirmed": {
+            "type": "boolean"
+          },
+          "rights_boundary_confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "style_audit_id",
+          "expected_audit_sha256",
+          "expected_target_video_sha256",
+          "review_action",
+          "reviewer",
+          "watched_full_sample",
+          "originality_risk_confirmed",
+          "rights_boundary_confirmed"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.source.integrity.verify",
+      "description": "只读校验来源清单引用文件的大小与 SHA-256；不修改素材或来源清单。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "source_manifest_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "source_manifest_ref"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 180
+    },
+    {
+      "id": "media.workbench.atelier.canvas.get",
+      "description": "读取 Atelier 画布投影、对象摘要与失效引用。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.atelier.canvas.save",
+      "description": "保存 Atelier 画布布局、连线和视口；不写业务对象内容。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "canvas": {
+            "type": "object",
+            "properties": {
+              "schema": {
+                "type": "string"
+              },
+              "viewport": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "edges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "canvas"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.atelier.proposal.create",
+      "description": "创建 Agent 画布操作提案，不直接修改布局。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "preconditions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cost_estimate": {
+            "type": "number",
+            "minimum": 0
+          },
+          "cost_currency": {
+            "type": "string"
+          },
+          "cost_basis": {
+            "type": "string"
+          },
+          "agent_source": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "run_id": {
+                "type": "string"
+              },
+              "workflow_id": {
+                "type": "string"
+              },
+              "workflow_version": {
+                "type": "string"
+              },
+              "package_digest": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "risk_notes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 240
+            },
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "intent",
+          "operations"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.atelier.proposal.list",
+      "description": "列出画布操作提案及确认状态。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.atelier.proposal.apply",
+      "description": "用户确认后应用画布操作提案。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "proposal_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "confirmation_token": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "proposal_id",
+          "confirmation_token",
+          "confirmed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.atelier.proposal.undo",
+      "description": "在创作稿未继续变化时撤销最近应用的 Agent 提案，并保留撤销记录。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "proposal_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "proposal_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.atelier.proposal.reject",
+      "description": "拒绝画布操作提案并保留原因。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "proposal_id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "proposal_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.shot.identity.preflight",
+      "description": "在视频生成前检查单镜头身份参考、锚点首帧、服装状态和上一镜头连续性。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.shot.identity.confirm",
+      "description": "在无 blocker 时将当前镜头锚点/身份连续性锁确认为 approved。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.creative.continuity.audit",
+      "description": "审计角色身份契约、镜头锚点、服装状态、上一镜头视频 Take 和首帧连续性。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.visual-continuity.audit",
+      "description": "用 CPU 计算相邻镜头 pHash、直方图、亮度和 SSIM。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 180
+    },
+    {
+      "id": "media.workbench.contact-sheet.create",
+      "description": "按采用视频 Take 生成镜头联系表。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "cols": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 180
+    },
+    {
+      "id": "media.workbench.ai-provider.list",
+      "description": "列出外部 AI 能力状态、许可和推荐路线。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.native-audio.import",
+      "description": "批量提取 selected video Take 的原生音频并写入 SFX 元数据。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 300
     },
     {
       "id": "media.workbench.creative.validate",
@@ -2487,7 +5134,7 @@
     },
     {
       "id": "media.workbench.shot.produce",
-      "description": "生成镜头资产；ai.image 使用模拟图，ai.video 暂未接入。",
+      "description": "生成镜头资产；传入 path 时接入外部真实生成结果并记录 manifest，否则保留本地模拟。",
       "risk_level": "local_write",
       "availability": "local",
       "input_schema": {
@@ -2510,6 +5157,40 @@
           },
           "mode": {
             "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_assets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "model": {
+            "type": "string"
+          },
+          "media_id": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "manifest": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [
@@ -2519,6 +5200,238 @@
         "additionalProperties": false
       },
       "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.shot.proposal.create",
+      "description": "Agent 建议将可复用资源接入镜头；提案需用户确认。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "source_context": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id",
+          "project_id",
+          "asset_id",
+          "version",
+          "resource_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.shot.proposal.apply",
+      "description": "用户确认后应用可复用资源镜头提案。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "proposal_id": {
+            "type": "string"
+          },
+          "confirmation_token": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "proposal_id",
+          "confirmation_token",
+          "shot_id",
+          "project_id",
+          "asset_id",
+          "version",
+          "resource_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.shot.resource.link",
+      "description": "接入已批准可复用资产资源到指定镜头；重新校验包、使用记录和文件摘要。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id",
+          "project_id",
+          "asset_id",
+          "version",
+          "resource_id",
+          "confirmed_by"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "resource_action": {
+            "type": "string",
+            "enum": [
+              "attach",
+              "detach"
+            ]
+          },
+          "confirmed_by": {
+            "type": "string",
+            "enum": [
+              "user"
+            ]
+          }
+        }
+      },
+      "timeout_seconds": 180
+    },
+    {
+      "id": "media.workbench.shot.video-job",
+      "description": "持久化单个 AI 视频镜头的本机异步任务身份、粗粒度状态和请求指纹，避免 UI 重写整段分镜。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "canceled"
+            ]
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_assets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "duration_seconds": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "manifest": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id",
+          "job_id",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
     },
     {
       "id": "media.workbench.shot.status",
@@ -2544,6 +5457,810 @@
       "timeout_seconds": 30
     },
     {
+      "id": "media.workbench.shot.source.link",
+      "description": "关联来源素材与镜头，保留来源和许可记录。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "creative_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "source_manifest_ref": {
+            "type": "string"
+          },
+          "source_action": {
+            "type": "string",
+            "enum": [
+              "attach",
+              "detach"
+            ]
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "creative_revision",
+          "shot_id",
+          "source_manifest_ref",
+          "source_action"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas.v2.migrate-v1",
+      "description": "幂等迁移遗留 V1 画布到 Canvas V2；保留 V1 快照，不覆盖已有有效 V2。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas.v2.get",
+      "description": "读取应用层生产画布 V2；缺失时返回默认自由画布。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.canvas.v2.save",
+      "description": "校验并保存应用层生产画布 V2，使用 expected_updated_at 防止并发覆盖。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "document": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas.v2.merge-shot-chain",
+      "description": "把单镜生产链合并进创作稿的同一张 V2 画布，保留其他镜头的节点与连线。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "document": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas.action-plan.apply",
+      "description": "应用经校验的画布动作计划，仅变更拓扑并返回延迟能力调用。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "object"
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "confirmation_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas.action-plan.execute",
+      "description": "执行已应用到画布的通用 Action Plan Invocation，提供审批、幂等与失败关闭。",
+      "risk_level": "network_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "object"
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "confirmation_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 600
+    },
+    {
+      "id": "media.workbench.canvas.action-plan.recover",
+      "description": "恢复任务状态并回投 Artifact 输出绑定。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "plan_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas.action-plan.retry",
+      "description": "用新 effect_key 显式重试失败的 Invocation，并回投输出绑定。",
+      "risk_level": "network_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "effect_key": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan_id",
+          "effect_key"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 600
+    },
+    {
+      "id": "media.workbench.canvas.action-plan.cancel",
+      "description": "取消画布 Invocation 对应任务并同步本地执行状态。",
+      "risk_level": "network_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "effect_key": {
+            "type": "string"
+          },
+          "external_canceled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan_id",
+          "effect_key"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.canvas.action-plan.undo",
+      "description": "撤销仍对应当前创作稿版本的最近一次画布动作计划。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "plan_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas-instance.create",
+      "description": "创建固定版本的画布工作流实例",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "workflow_id": {
+            "type": "string"
+          },
+          "workflow_version": {
+            "type": "string"
+          },
+          "package_digest": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "input_slots": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "input_bindings": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "workflow_id",
+          "workflow_version",
+          "package_digest"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas-instance.preview",
+      "description": "预览工作流实例升级差异",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "target_workflow_id": {
+            "type": "string"
+          },
+          "target_workflow_version": {
+            "type": "string"
+          },
+          "target_package_digest": {
+            "type": "string"
+          },
+          "input_slots": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "instance_id",
+          "target_workflow_id",
+          "target_workflow_version",
+          "target_package_digest"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.canvas-instance.apply",
+      "description": "应用已确认的工作流实例升级",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "target_workflow_id": {
+            "type": "string"
+          },
+          "target_workflow_version": {
+            "type": "string"
+          },
+          "target_package_digest": {
+            "type": "string"
+          },
+          "input_slots": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "preview_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "instance_id",
+          "target_workflow_id",
+          "target_workflow_version",
+          "target_package_digest",
+          "preview_token"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas-instance.rollback",
+      "description": "回滚已确认的工作流实例版本",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "history_id": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "instance_id",
+          "history_id",
+          "confirmed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.canvas-run.update",
+      "description": "记录工作流 Run 与产物到实例",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "run_status": {
+            "type": "string"
+          },
+          "run_artifact_ref": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "instance_id",
+          "run_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas.recipe.compile",
+      "description": "编译选中的画布生产链为可安装工作流候选",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "selected_node_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.canvas.recipe.apply",
+      "description": "将工作流 Artifact 回填到画布结果节点",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "run_output": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "run_id",
+          "run_output"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas.v2.restore",
+      "description": "从历史版本恢复 V2 画布并先备份当前版本",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "target_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "target_revision"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.canvas.v2.audit",
+      "description": "审计画布 Artifact 血缘、文件、质量和权利",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.canvas.v2.auto-layout",
+      "description": "按节点语义自动整理画布布局并保存新版本",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.image.crop",
+      "description": "在工作区内对 PNG/JPEG 图片执行确定性归一化裁切，输出 PNG Artifact。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "source_path": {
+            "type": "string"
+          },
+          "output_path": {
+            "type": "string"
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "aspect": {
+            "type": "string",
+            "enum": [
+              "1:1",
+              "9:16",
+              "16:9"
+            ]
+          },
+          "crop": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              },
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "source_path",
+          "output_path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
       "id": "media.workbench.shot.attach-asset",
       "description": "把已生成的图片/视频登记到指定镜头 asset_refs。",
       "risk_level": "local_write",
@@ -2556,6 +6273,10 @@
           },
           "creative_id": {
             "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string",
+            "description": "读取创作稿时的更新时间，用于拒绝并发覆盖"
           },
           "shot_id": {
             "type": "string"
@@ -2586,6 +6307,22 @@
           },
           "mock": {
             "type": "boolean"
+          },
+          "manifest": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "生成该资产时使用的提示词；只写入 Generation Manifest"
+          },
+          "reference_assets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "生成时使用的参考资产 ID 或路径"
           }
         },
         "required": [
@@ -2674,6 +6411,32 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100
+          },
+          "voice_model": {
+            "type": "string"
+          },
+          "voice_license": {
+            "type": "string"
+          },
+          "voice_commercial_use": {
+            "type": "boolean"
+          },
+          "voice_speed": {
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 4
+          },
+          "voice_format": {
+            "type": "string",
+            "enum": [
+              "wav",
+              "mp3",
+              "opus"
+            ]
+          },
+          "provider_options": {
+            "type": "object",
+            "additionalProperties": true
           },
           "allow_restricted_voice": {
             "type": "boolean"
@@ -2940,6 +6703,32 @@
             "minimum": 0,
             "maximum": 100
           },
+          "voice_model": {
+            "type": "string"
+          },
+          "voice_license": {
+            "type": "string"
+          },
+          "voice_commercial_use": {
+            "type": "boolean"
+          },
+          "voice_speed": {
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 4
+          },
+          "voice_format": {
+            "type": "string",
+            "enum": [
+              "wav",
+              "mp3",
+              "opus"
+            ]
+          },
+          "provider_options": {
+            "type": "object",
+            "additionalProperties": true
+          },
           "allow_restricted_voice": {
             "type": "boolean"
           },
@@ -3055,7 +6844,7 @@
     },
     {
       "id": "media.workbench.timeline.apply",
-      "description": "应用时间轴命令批次，返回新 revision、timeline 与 blockers。",
+      "description": "预演时间轴修改，不落盘也不写历史。",
       "risk_level": "read_only",
       "availability": "local",
       "input_schema": {
@@ -3065,18 +6854,19 @@
             "type": "object",
             "additionalProperties": true
           },
-          "commands": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": true
-            }
-          },
           "workspace_root": {
             "type": "string"
           },
           "project_id": {
             "type": "string"
+          },
+          "commands": {
+            "type": "array",
+            "description": "待预演的时间轴命令；结果仅返回给界面，不写入项目。",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
           }
         },
         "required": [
@@ -3176,6 +6966,73 @@
       "timeout_seconds": 30
     },
     {
+      "id": "media.workbench.delivery.publish",
+      "description": "把项目内成片复制到用户设置的绝对保存目录，并可显式采纳到媒体资源库。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 1800,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "output_dir": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "library_id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "license": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "video_only": {
+            "type": "boolean",
+            "description": "仅保存视频，不要求或附带封面。"
+          },
+          "cover_artifact_id": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "delivery_preset": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "workspace_root",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "id": "media.workbench.timeline.export",
       "description": "将 Timeline 单视频轨导出为 MP4（ffmpeg 拼接，确定性输出）。",
       "risk_level": "local_write",
@@ -3221,6 +7078,9 @@
               "type": "object",
               "additionalProperties": true
             }
+          },
+          "project_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -3257,7 +7117,7 @@
     },
     {
       "id": "media.workbench.timeline.save",
-      "description": "保存 Timeline 到项目 metadata，支持 revision 冲突校验。",
+      "description": "同锁保存，日志失败时回滚；保存前校验版本。",
       "risk_level": "local_write",
       "availability": "local",
       "input_schema": {
@@ -3275,6 +7135,14 @@
           },
           "expected_revision": {
             "type": "integer"
+          },
+          "commands": {
+            "type": "array",
+            "description": "本次保存要写入 append-only 命令历史的命令；预演调用不应传入。",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
           }
         },
         "required": [
@@ -3384,6 +7252,84 @@
       }
     },
     {
+      "id": "media.workbench.font.list",
+      "description": "列出剪辑可用字体与明确的回退字体",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 10,
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.timeline.subtitle.export",
+      "description": "导出当前时间线字幕为工作区 SRT（不改时间线）",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "timeline"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.timeline.subtitle.update",
+      "description": "更新单条 Timeline 字幕的文本、开始帧和持续时间，并返回新 Timeline。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "clip_id": {
+            "type": "string"
+          },
+          "start_frame": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_frames": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "timeline",
+          "clip_id",
+          "start_frame",
+          "duration_frames",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
       "id": "media.workbench.timeline.media.catalog",
       "description": "探测项目产物或显式媒体路径，返回统一 MediaRef 元数据。",
       "risk_level": "read_only",
@@ -3443,11 +7389,111 @@
       }
     },
     {
-      "id": "media.workbench.timeline.qa",
-      "description": "渲染前 QA：结构、媒体存在性、轨道间隙、链接与字幕。",
+      "id": "media.workbench.media.facts",
+      "description": "只读汇合项目、素材、镜头、Take、时间线、检查与交付事实。",
       "risk_level": "read_only",
       "availability": "local",
       "timeout_seconds": 60,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.timeline.qa",
+      "description": "导出前检查：结构、媒体存在性、轨道间隙、字幕，以及源素材分辨率、画幅、帧率和片段时长。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 60,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "media_paths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "delivery_preset": {
+            "type": "string",
+            "enum": [
+              "master",
+              "web",
+              "douyin",
+              "bilibili",
+              "youtube",
+              "xigua"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "timeline"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.timeline.rights.check",
+      "description": "公开权利检查：核对来源台账、发布范围与商用授权；只读。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 60,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "release_intent": {
+            "type": "string",
+            "enum": [
+              "public_noncommercial",
+              "public_commercial"
+            ]
+          }
+        },
+        "required": [
+          "workspace_root",
+          "timeline",
+          "release_intent"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.audio-bus.inspect",
+      "description": "测量对白、SFX、音乐总线电平与对白窗口主导度。",
+      "risk_level": "read_only",
+      "availability": "local",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -3467,10 +7513,12 @@
         },
         "required": [
           "workspace_root",
-          "timeline"
+          "timeline",
+          "media_paths"
         ],
         "additionalProperties": false
-      }
+      },
+      "timeout_seconds": 300
     },
     {
       "id": "media.workbench.delivery.presets",
@@ -3480,7 +7528,10 @@
       "timeout_seconds": 30,
       "input_schema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "width": {"type": "integer", "minimum": 1},
+          "height": {"type": "integer", "minimum": 1}
+        },
         "additionalProperties": false
       }
     },
@@ -3597,6 +7648,156 @@
         "required": [
           "workspace_root",
           "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.timeline.transcript.prepare",
+      "description": "按音频片段、轨道或节目范围准备16kHz识别音频；保留裁切、变速和节目时间，不调用识别服务。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "media_paths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "transcription": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "track",
+                  "range"
+                ]
+              },
+              "track_id": {
+                "type": "string"
+              },
+              "clip_id": {
+                "type": "string"
+              },
+              "start_frame": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "end_frame": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "scope"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "timeline",
+          "media_paths",
+          "transcription"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 150
+    },
+    {
+      "id": "media.workbench.timeline.transcript.preview",
+      "description": "校验识别音频及时间轴来源，将真实分段时间码映射为字幕预览；无时间码不生成字幕，不落盘。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "transcription": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "provider_result": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "source",
+              "provider_result"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "timeline",
+          "transcription"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.timeline.ai-roughcut.plan",
+      "description": "根据转写、视频片段和剪辑目标生成可审阅粗剪计划；不直接写入项目。",
+      "risk_level": "local_action",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6000
+          },
+          "duration_seconds": {
+            "type": "number"
+          },
+          "ai_service": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "workspace_root",
+          "timeline",
+          "instruction"
         ],
         "additionalProperties": false
       }
@@ -3917,7 +8118,7 @@
     },
     {
       "id": "media.workbench.timeline.pip.apply",
-      "description": "把选中片段复制到 V2 并套用画中画位置/缩放。",
+      "description": "复制到独立叠轨或将现有画中画定位右上角。",
       "risk_level": "read_only",
       "availability": "local",
       "timeout_seconds": 30,
@@ -3933,6 +8134,15 @@
           },
           "clip_id": {
             "type": "string"
+          },
+          "media_paths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "placement_only": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -4067,12 +8277,29 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "timeline": {"type": "object", "additionalProperties": true},
-          "format": {"type": "string", "enum": ["otio", "edl", "both"]},
-          "output": {"type": "string"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "otio",
+              "edl",
+              "both"
+            ]
+          },
+          "output": {
+            "type": "string"
+          }
         },
-        "required": ["workspace_root", "timeline"],
+        "required": [
+          "workspace_root",
+          "timeline"
+        ],
         "additionalProperties": false
       }
     },
@@ -4085,10 +8312,23 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "path": {"type": "string"},
-          "content": {"type": "string"},
-          "format": {"type": "string", "enum": ["otio", "edl", "auto"]}
+          "workspace_root": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "otio",
+              "edl",
+              "auto"
+            ]
+          }
         },
         "additionalProperties": false
       }
@@ -4102,13 +8342,30 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "timeline": {"type": "object", "additionalProperties": true},
-          "query": {"type": "string"},
-          "media_paths": {"type": "object", "additionalProperties": true},
-          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "query": {
+            "type": "string"
+          },
+          "media_paths": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
         },
-        "required": ["timeline", "query"],
+        "required": [
+          "timeline",
+          "query"
+        ],
         "additionalProperties": false
       }
     },
@@ -4139,9 +8396,1405 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "id": "media.workbench.audio.dialogue.build",
+      "description": "生成多角色对白、字幕、BGM 与混音",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 1200,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "bgm_preset": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "voice_gain_db": {
+            "type": "number",
+            "minimum": -30,
+            "maximum": 30
+          },
+          "bgm_gain_db": {
+            "type": "number",
+            "minimum": -60,
+            "maximum": 10
+          },
+          "ducking": {
+            "type": "boolean"
+          },
+          "voice_model": {
+            "type": "string"
+          },
+          "voice_license": {
+            "type": "string"
+          },
+          "voice_commercial_use": {
+            "type": "boolean"
+          },
+          "voice_speed": {
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 4
+          },
+          "voice_format": {
+            "type": "string",
+            "enum": [
+              "wav",
+              "mp3",
+              "opus"
+            ]
+          },
+          "provider_options": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "allow_restricted_voice": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.cover.context",
+      "description": "读取创作台封面工作所需的成片、时间线与封面状态",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.cover.draft.save",
+      "description": "保存创作台封面标题与选帧草案",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "artifact_id": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "source_time_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "adjustments": {
+            "type": "object",
+            "properties": {
+              "brightness": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "contrast": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "saturation": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "warmth": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false
+          },
+          "typography": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "object",
+                "properties": {
+                  "font": {
+                    "enum": [
+                      "",
+                      "zcool-xiaowei",
+                      "ma-shan-zheng",
+                      "long-cang"
+                    ]
+                  },
+                  "font_size": {
+                    "type": "integer",
+                    "minimum": 16,
+                    "maximum": 240
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 90
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 90
+                  }
+                },
+                "additionalProperties": false
+              },
+              "brand": {
+                "type": "object",
+                "properties": {
+                  "font": {
+                    "enum": [
+                      "",
+                      "zcool-xiaowei",
+                      "ma-shan-zheng",
+                      "long-cang"
+                    ]
+                  },
+                  "font_size": {
+                    "type": "integer",
+                    "minimum": 16,
+                    "maximum": 240
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 90
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 90
+                  }
+                },
+                "additionalProperties": false
+              },
+              "plain_background": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "cover_ratio": {
+            "enum": [
+              "3:4",
+              "9:16",
+              "1:1",
+              "16:9"
+            ]
+          },
+          "cover_focus_y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "cover_template": {
+            "type": "object",
+            "properties": {
+              "template_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "pack_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "pack_version": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "style_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "brand_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "template_sha256": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "engine_version": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "pack_content_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "template_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.artifact.register",
+      "description": "登记项目媒体或成片产物",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "renderer": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "artifact_role": {
+            "enum": [
+              "source",
+              "media",
+              "delivery",
+              "artifact",
+              "cover"
+            ]
+          },
+          "external_asset_ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_library_id",
+              "source_asset_id",
+              "source_kind"
+            ],
+            "properties": {
+              "schema": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "source_library_id": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "source_asset_id": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "source_kind": {
+                "enum": [
+                  "image",
+                  "video",
+                  "audio"
+                ]
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "content_key": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "relative_path": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "materialized_path": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "materialization_mode": {
+                "enum": [
+                  "copy",
+                  "hardlink",
+                  "reference"
+                ]
+              },
+              "source_url": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "author": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "license_name": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "license_url": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "redistribution_allowed": {
+                "type": "boolean"
+              },
+              "rights_snapshot_at": {
+                "type": "string"
+              },
+              "fingerprint": {
+                "type": "string"
+              },
+              "fixed_ref": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "const": "himind.media-asset-ref.v1"
+                  },
+                  "catalog_id": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "library_id": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "asset_id": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "version_id": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "file_id": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "content_digest": {
+                    "type": "object",
+                    "properties": {
+                      "algorithm": {
+                        "const": "sha256"
+                      },
+                      "value": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    },
+                    "required": [
+                      "algorithm",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "role": {
+                    "const": "original"
+                  }
+                },
+                "required": [
+                  "schema",
+                  "catalog_id",
+                  "library_id",
+                  "asset_id",
+                  "version_id",
+                  "role"
+                ],
+                "additionalProperties": false
+              },
+              "materialization_receipt": {
+                "type": "object"
+              },
+              "usage_state": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "usage_error": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          },
+          "cover": {
+            "type": "object",
+            "properties": {
+              "schema": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "state": {
+                "enum": [
+                  "draft",
+                  "approved"
+                ]
+              },
+              "video_artifact_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "timeline_revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "timeline_sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "source_time_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "template_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "pack_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "pack_version": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "style_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "brand_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "template_sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "engine_version": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 30
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "copy_sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "title_safe_score": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "adjustments": {
+                "type": "object",
+                "properties": {
+                  "brightness": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "contrast": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "saturation": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "warmth": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  }
+                },
+                "additionalProperties": false
+              },
+              "typography": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "object",
+                    "properties": {
+                      "font": {
+                        "enum": [
+                          "",
+                          "zcool-xiaowei",
+                          "ma-shan-zheng",
+                          "long-cang"
+                        ]
+                      },
+                      "font_size": {
+                        "type": "integer",
+                        "minimum": 16,
+                        "maximum": 240
+                      },
+                      "x": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 90
+                      },
+                      "y": {
+                        "type": "integer",
+                        "minimum": 3,
+                        "maximum": 90
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "brand": {
+                    "type": "object",
+                    "properties": {
+                      "font": {
+                        "enum": [
+                          "",
+                          "zcool-xiaowei",
+                          "ma-shan-zheng",
+                          "long-cang"
+                        ]
+                      },
+                      "font_size": {
+                        "type": "integer",
+                        "minimum": 16,
+                        "maximum": 240
+                      },
+                      "x": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 90
+                      },
+                      "y": {
+                        "type": "integer",
+                        "minimum": 3,
+                        "maximum": 90
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "plain_background": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "focus_x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "focus_y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "outputs": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "minimum": 540,
+                      "maximum": 4320
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": 720,
+                      "maximum": 5760
+                    },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-fA-F0-9]{64}$"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height",
+                    "path"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "pack_content_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "video_artifact_id",
+              "timeline_revision",
+              "timeline_sha256",
+              "source_time_ms",
+              "template_id",
+              "title",
+              "title_safe_score",
+              "outputs"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.shot.take",
+      "description": "查看并选择或淘汰镜头 Take；采用 Take 是追加式指针，不覆盖历史。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "take_id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "select",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id",
+          "take_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.shot.continuity.prepare",
+      "description": "提取上一镜头已采用视频 Take 的尾帧，写入当前镜头首帧参考和 continuity 链路。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "previous_shot_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id",
+          "previous_shot_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.timeline.from-creative",
+      "description": "按已采用 Take 顺序组装 Timeline，可提交到项目并标记 Take 指纹。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "transition": {
+            "type": "string"
+          },
+          "transition_frames": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "commit_timeline": {
+            "type": "boolean"
+          },
+          "shot_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "可选的镜头 ID 子集，按 storyboard 顺序组装"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.shot.take.qa",
+      "description": "检查单个视频 Take 的帧数、黑帧、冻结、分辨率和连续性结构；自动指标只告警，不冒充身份识别。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string",
+            "description": "读取创作稿时的更新时间，用于拒绝并发覆盖"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "take_id": {
+            "type": "string"
+          },
+          "times": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id",
+          "take_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.shot.qa-batch",
+      "description": "批量检查已采用视频镜头；只回写一个创意修订。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "shot_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "times": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 600
+    },
+    {
+      "id": "media.workbench.continuity.review.update",
+      "description": "持久化相邻镜头的连续性人工复核、风险放行和重拍请求。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "review_action": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "waived",
+              "retake"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "reviewer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id",
+          "review_action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.continuity.policy.set",
+      "description": "设置连续性复核策略为 advisory 或 strict。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "review_policy": {
+            "type": "string",
+            "enum": [
+              "advisory",
+              "strict"
+            ]
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "review_policy"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.project.duration.audit",
+      "description": "只读汇总项目、创作稿、脚本、分镜、分镜文档和时间线的时长事实，并标记冲突。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.ui.audit.save",
+      "description": "将当前界面几何诊断保存到工作区",
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 2097152
+          }
+        },
+        "required": [
+          "workspace_root",
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "availability": "local",
+      "execution_mode": "sync",
+      "supports_progress": false,
+      "supports_cancel": false,
+      "idempotency": "not_guaranteed",
+      "retry_policy": "never",
+      "concurrency": "keyed",
+      "approval_required": true
+    },
+    {
+      "id": "media.workbench.timeline.frame",
+      "description": "按导出合成生成指定帧，核对调色、叠轨、转场与文字。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "media_paths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "start_frame": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "burn_subtitles": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "timeline",
+          "media_paths",
+          "start_frame"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.timeline.preview.range",
+      "description": "按导出合成播放时间线区间，最长 10 秒，保存到预览缓存。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "media_paths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "start_frame": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "burn_subtitles": {
+            "type": "boolean"
+          },
+          "duration_frames": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "delivery_preset": {
+            "type": "string",
+            "enum": [
+              "master",
+              "web",
+              "douyin",
+              "bilibili",
+              "youtube",
+              "xigua"
+            ]
+          }
+        },
+        "required": [
+          "workspace_root",
+          "timeline",
+          "media_paths",
+          "start_frame",
+          "duration_frames"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.creative.montage.prepare",
+      "description": "将已保存主副标题、视频和BGM固定为可编辑音乐短片时间线；重复请求复用已有项目。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "value": {
+            "type": "object",
+            "properties": {
+              "video_path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "music_path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "video_start_seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "music_start_seconds": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "video_path",
+              "music_path"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "expected_updated_at",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.archive.configure",
+      "description": "配置已采用 AI 素材的自动归档，或查看并重试持久归档任务",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "job_id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "document": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "library_id": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.archive.status",
+      "description": "配置已采用 AI 素材的自动归档，或查看并重试持久归档任务",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "job_id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "document": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "library_id": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.archive.retry",
+      "description": "配置已采用 AI 素材的自动归档，或查看并重试持久归档任务",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "job_id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "document": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "library_id": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.archive.reconcile",
+      "description": "按指定创意补齐采用素材的归档意图，不重新生成",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "document": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "library_id": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "creative_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.source.register",
+      "description": "保存经过文件校验的项目来源与使用范围。",
+      "availability": "local",
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "document": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "document"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.source.adopt",
+      "description": "将项目来源素材采纳到媒体库并保留完整许可与用途。",
+      "availability": "local",
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "source_manifest_ref": {
+            "type": "string"
+          },
+          "library_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "source_manifest_ref",
+          "library_id"
+        ],
+        "additionalProperties": false
+      }
     }
   ],
   "permissions": [
+    "conversation.proposals",
     "filesystem.workspace.read",
     "filesystem.workspace.write",
     "process.node",
@@ -4160,7 +9813,7 @@
       },
       {
         "id": "media.workbench.project.update",
-        "title": "保存短视频 Recipe"
+        "title": "保存项目设置"
       },
       {
         "id": "media.workbench.preview.start",
@@ -4168,7 +9821,7 @@
       },
       {
         "id": "media.workbench.render.start",
-        "title": "构建最终视频"
+        "title": "导出成片"
       },
       {
         "id": "media.workbench.candidate.save",
@@ -4186,13 +9839,73 @@
         "location": "plugin_navigation",
         "entry": "ui/app/index.html",
         "external_capabilities": [
+          "media.provider.catalog",
+          "media.audio.transcribe",
           "audio.*",
+          "media-library.repository.list",
+          "media-library.asset.search",
+          "media-library.asset.preview",
+          "media-library.asset.adopt",
+          "mcp.davinci_resolve.get_resolve_status",
+          "mcp.davinci_resolve.run_script",
+          "mcp.davinci_resolve.get_image",
+          "mcp.davinci_resolve.get_thumbnails",
+          "mcp.davinci_resolve.describe_grade",
           "media.job.*",
-          "visual.*"
+          "media.text.generate",
+          "media.image.generate",
+          "media.image.edit",
+          "media.ai.describe",
+          "media.video.generate",
+          "visual.*",
+          "media.workbench.canvas.action-plan.apply",
+          "media.workbench.canvas.action-plan.execute",
+          "media.workbench.canvas.action-plan.recover",
+          "media.workbench.canvas.action-plan.retry",
+          "media.workbench.canvas.action-plan.cancel",
+          "media.cover.*",
+          "media.toolkit.*",
+          "media.ai.runtime.status",
+          "media.ai.models",
+          "media.ai.transcribe",
+          "media.ai.job.status",
+          "media.ai.job.cancel"
         ]
       }
     ]
   },
+  "environment": [
+    {
+      "id": "ffmpeg",
+      "constraint": ">=6",
+      "required": false,
+      "fallback": "degrade"
+    },
+    {
+      "id": "ffprobe",
+      "constraint": ">=6",
+      "required": false,
+      "fallback": "degrade"
+    },
+    {
+      "id": "node",
+      "constraint": ">=20",
+      "required": false,
+      "fallback": "degrade"
+    },
+    {
+      "id": "npm",
+      "constraint": ">=10",
+      "required": false,
+      "fallback": "degrade"
+    },
+    {
+      "id": "chrome",
+      "constraint": ">=120",
+      "required": false,
+      "fallback": "degrade"
+    }
+  ],
   "capability_namespace": "media.workbench",
   "distribution_targets": [
     "github"

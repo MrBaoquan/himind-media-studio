@@ -1,0 +1,12 @@
+{
+  "reference_width": 1080,
+  "font_family": "Microsoft YaHei",
+  "font_size": 56,
+  "line_height": 1.25,
+  "outline": 2,
+  "shadow": 1,
+  "bottom_margin": 0.08,
+  "horizontal_margin": 0.06,
+  "wrap_units": 16,
+  "ascii_width": 0.55
+}

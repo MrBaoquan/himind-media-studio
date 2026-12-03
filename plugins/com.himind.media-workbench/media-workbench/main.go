@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
@@ -32,164 +33,305 @@ const (
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 
 type requestInput struct {
-	WorkspaceRoot         string         `json:"workspace_root"`
-	ProjectID             string         `json:"project_id"`
-	Name                  string         `json:"name"`
-	Description           string         `json:"description"`
-	ExpectedUpdatedAt     string         `json:"expected_updated_at"`
-	CreativeBrief         string         `json:"creative_brief"`
-	SourceProjectID       string         `json:"source_project_id"`
-	SourceWorkspaceRoot   string         `json:"source_workspace_root"`
-	TemplateID            string         `json:"template_id"`
-	StyleID               string         `json:"style_id"`
-	Family                string         `json:"family"`
-	Version               string         `json:"version"`
-	Structure             string         `json:"structure"`
-	CapabilityID          string         `json:"capability_id"`
-	Title                 string         `json:"title"`
-	Subtitle              string         `json:"subtitle"`
-	Unit                  string         `json:"unit"`
-	Period                string         `json:"period"`
-	Source                string         `json:"source"`
-	Total                 any            `json:"total"`
-	Average               any            `json:"average"`
-	Highlight             any            `json:"highlight"`
-	Recipe                map[string]any `json:"recipe"`
-	Plan                  map[string]any `json:"plan"`
-	Preview               *bool          `json:"preview"`
-	Data                  map[string]any `json:"data"`
-	Brief                 map[string]any `json:"brief"`
-	NamePrefix            string         `json:"name_prefix"`
-	Items                 []seriesItem   `json:"items"`
-	WorkflowContext       map[string]any `json:"workflow_context"`
-	PlanStep              string         `json:"plan_step"`
-	ProjectStep           string         `json:"project_step"`
-	DataStep              string         `json:"data_step"`
-	Path                  string         `json:"path"`
-	Content               string         `json:"content,omitempty"`
-	NameColumn            string         `json:"name_column"`
-	ValueColumn           string         `json:"value_column"`
-	JobID                 string         `json:"job_id"`
-	ArtifactID            string         `json:"artifact_id"`
-	Category              string         `json:"category"`
-	Feedback              string         `json:"feedback"`
-	FeedbackID            string         `json:"feedback_id"`
-	Note                  string         `json:"note"`
-	Accepted              *bool          `json:"accepted"`
-	AcceptedOnly          bool           `json:"accepted_only"`
-	PreviewJobID          string         `json:"preview_job_id"`
-	CandidateID           string         `json:"candidate_id"`
-	CandidateType         string         `json:"candidate_type"`
-	BaseTemplateID        string         `json:"base_template_id"`
-	BaseTemplateVersion   string         `json:"base_template_version"`
-	BaseStyleID           string         `json:"base_style_id"`
-	BaseStyleVersion      string         `json:"base_style_version"`
+	ContentSHA256             string `json:"content_sha256,omitempty"`
+	Background                bool   `json:"background,omitempty"`
+	ReuseCompleted            bool   `json:"reuse_completed,omitempty"`
+	renderControl             *timelineRenderControl
+	WorkspaceRoot             string                          `json:"workspace_root"`
+	ProjectID                 string                          `json:"project_id"`
+	ProductionID              string                          `json:"production_id,omitempty"`
+	WorkflowRunID             string                          `json:"workflow_run_id,omitempty"`
+	WorkflowRunSnapshot       map[string]any                  `json:"workflow_run,omitempty"`
+	RunID                     string                          `json:"run_id,omitempty"`
+	RunOutput                 map[string]any                  `json:"run_output,omitempty"`
+	CreativeID                string                          `json:"creative_id,omitempty"`
+	SeriesID                  string                          `json:"series_id,omitempty"`
+	Series                    map[string]any                  `json:"series,omitempty"`
+	Episode                   map[string]any                  `json:"episode,omitempty"`
+	CharacterID               string                          `json:"character_id,omitempty"`
+	Character                 map[string]any                  `json:"character,omitempty"`
+	Sample                    map[string]any                  `json:"sample,omitempty"`
+	CharacterIDs              []string                        `json:"character_ids,omitempty"`
+	GenerationID              string                          `json:"generation_id,omitempty"`
+	GenerationMode            string                          `json:"generation_mode,omitempty"`
+	TargetViews               []string                        `json:"target_views,omitempty"`
+	Instruction               string                          `json:"instruction,omitempty"`
+	TargetRef                 string                          `json:"target_ref,omitempty"`
+	AIService                 string                          `json:"ai_service,omitempty"`
+	SelectedNodeIDs           []string                        `json:"selected_node_ids,omitempty"`
+	InstanceID                string                          `json:"instance_id,omitempty"`
+	WorkflowID                string                          `json:"workflow_id,omitempty"`
+	WorkflowVersion           string                          `json:"workflow_version,omitempty"`
+	PackageDigest             string                          `json:"package_digest,omitempty"`
+	InputSlots                []map[string]any                `json:"input_slots,omitempty"`
+	InputBindings             map[string]any                  `json:"input_bindings,omitempty"`
+	PreviewToken              string                          `json:"preview_token,omitempty"`
+	TargetWorkflowID          string                          `json:"target_workflow_id,omitempty"`
+	TargetWorkflowVersion     string                          `json:"target_workflow_version,omitempty"`
+	TargetPackageDigest       string                          `json:"target_package_digest,omitempty"`
+	RunStatus                 string                          `json:"run_status,omitempty"`
+	RunArtifactRef            map[string]any                  `json:"run_artifact_ref,omitempty"`
+	CreativeRevision          int                             `json:"creative_revision,omitempty"`
+	CreativeHash              string                          `json:"creative_hash,omitempty"`
+	CreativeSnapshot          map[string]any                  `json:"creative_snapshot,omitempty"`
+	CandidateRefs             []map[string]any                `json:"candidate_refs,omitempty"`
+	QARefs                    []map[string]any                `json:"qa_refs,omitempty"`
+	ApprovalRefs              []map[string]any                `json:"approval_refs,omitempty"`
+	ProductionRecord          map[string]any                  `json:"production_record,omitempty"`
+	Name                      string                          `json:"name"`
+	Description               string                          `json:"description"`
+	License                   string                          `json:"license,omitempty"`
+	Attribution               string                          `json:"attribution,omitempty"`
+	ExpectedUpdatedAt         string                          `json:"expected_updated_at"`
+	Adapter                   string                          `json:"adapter,omitempty"`
+	SessionID                 string                          `json:"session_id,omitempty"`
+	ExpectedTimelineSHA256    string                          `json:"expected_timeline_sha256,omitempty"`
+	ThumbnailsBase64          string                          `json:"thumbnails_base64,omitempty"`
+	ThumbnailMime             string                          `json:"thumbnail_mime,omitempty"`
+	FrameBase64               string                          `json:"frame_base64,omitempty"`
+	FrameMime                 string                          `json:"frame_mime,omitempty"`
+	QASummary                 string                          `json:"qa_summary,omitempty"`
+	GradePayload              map[string]any                  `json:"grade_payload,omitempty"`
+	OTIOPath                  string                          `json:"otio_path,omitempty"`
+	CreativeBrief             string                          `json:"creative_brief"`
+	AdoptionID                string                          `json:"adoption_id,omitempty"`
+	IdeaSeed                  map[string]any                  `json:"idea_seed,omitempty"`
+	SourceProjectID           string                          `json:"source_project_id"`
+	SourceWorkspaceRoot       string                          `json:"source_workspace_root"`
+	SourceManifestRef         string                          `json:"source_manifest_ref,omitempty"`
+	ExpectedManifestSHA256    string                          `json:"expected_manifest_sha256,omitempty"`
+	StyleProfileID            string                          `json:"style_profile_id,omitempty"`
+	StyleAuditID              string                          `json:"style_audit_id,omitempty"`
+	ExpectedAuditSHA256       string                          `json:"expected_audit_sha256,omitempty"`
+	ExpectedTargetVideoSHA256 string                          `json:"expected_target_video_sha256,omitempty"`
+	WatchedFullSample         bool                            `json:"watched_full_sample,omitempty"`
+	OriginalityRiskConfirmed  bool                            `json:"originality_risk_confirmed,omitempty"`
+	RightsBoundaryConfirmed   bool                            `json:"rights_boundary_confirmed,omitempty"`
+	StyleTransferDeclaration  *sourceStyleTransferDeclaration `json:"style_transfer_declaration,omitempty"`
+	SourceAction              string                          `json:"source_action,omitempty"`
+	TemplateID                string                          `json:"template_id"`
+	StyleID                   string                          `json:"style_id"`
+	Family                    string                          `json:"family"`
+	Version                   string                          `json:"version"`
+	Structure                 string                          `json:"structure"`
+	CapabilityID              string                          `json:"capability_id"`
+	Title                     string                          `json:"title"`
+	Detail                    string                          `json:"detail,omitempty"`
+	SourceTimeMS              *int64                          `json:"source_time_ms,omitempty"`
+	Subtitle                  string                          `json:"subtitle"`
+	Unit                      string                          `json:"unit"`
+	Period                    string                          `json:"period"`
+	Source                    string                          `json:"source"`
+	Total                     any                             `json:"total"`
+	Average                   any                             `json:"average"`
+	Highlight                 any                             `json:"highlight"`
+	Recipe                    map[string]any                  `json:"recipe"`
+	Plan                      map[string]any                  `json:"plan"`
+	EffectKey                 string                          `json:"effect_key,omitempty"`
+	ExternalCanceled          bool                            `json:"external_canceled,omitempty"`
+	PlanID                    string                          `json:"plan_id,omitempty"`
+	Document                  map[string]any                  `json:"document,omitempty"`
+	ContractKind              string                          `json:"contract_kind,omitempty"`
+	Preview                   *bool                           `json:"preview"`
+	Data                      map[string]any                  `json:"data"`
+	Brief                     map[string]any                  `json:"brief"`
+	NamePrefix                string                          `json:"name_prefix"`
+	Items                     []seriesItem                    `json:"items"`
+	WorkflowContext           map[string]any                  `json:"workflow_context"`
+	PlanStep                  string                          `json:"plan_step"`
+	ProjectStep               string                          `json:"project_step"`
+	DataStep                  string                          `json:"data_step"`
+	Path                      string                          `json:"path"`
+	Cover                     *coverMetadata                  `json:"cover,omitempty"`
+	CoverTemplate             *coverTemplateReference         `json:"cover_template,omitempty"`
+	CoverTypography           *coverTypography                `json:"typography,omitempty"`
+	CoverAdjustments          *coverAdjustments               `json:"adjustments,omitempty"`
+	CoverRatio                string                          `json:"cover_ratio,omitempty"`
+	CoverFocusY               *int                            `json:"cover_focus_y,omitempty"`
+	VideoOnly                 bool                            `json:"video_only,omitempty"`
+	CoverArtifactID           string                          `json:"cover_artifact_id,omitempty"`
+	ArtifactRole              string                          `json:"artifact_role,omitempty"`
+	ExternalAssetRef          *externalAssetRef               `json:"external_asset_ref,omitempty"`
+	SourcePath                string                          `json:"source_path,omitempty"`
+	Crop                      *canvasCropRect                 `json:"crop,omitempty"`
+	Aspect                    string                          `json:"aspect,omitempty"`
+	Content                   string                          `json:"content,omitempty"`
+	Text                      string                          `json:"text,omitempty"`
+	StartFrame                int                             `json:"start_frame,omitempty"`
+	DurationFrames            int                             `json:"duration_frames,omitempty"`
+	NameColumn                string                          `json:"name_column"`
+	ValueColumn               string                          `json:"value_column"`
+	JobID                     string                          `json:"job_id"`
+	ArtifactID                string                          `json:"artifact_id"`
+	Category                  string                          `json:"category"`
+	Feedback                  string                          `json:"feedback"`
+	FeedbackID                string                          `json:"feedback_id"`
+	Note                      string                          `json:"note"`
+	Accepted                  *bool                           `json:"accepted"`
+	AcceptedOnly              bool                            `json:"accepted_only"`
+	PreviewJobID              string                          `json:"preview_job_id"`
+	CandidateID               string                          `json:"candidate_id"`
+	CandidateType             string                          `json:"candidate_type"`
+	AssetID                   string                          `json:"asset_id,omitempty"`
+	ResourceID                string                          `json:"resource_id,omitempty"`
+	ResourceAction            string                          `json:"resource_action,omitempty"`
+	ConfirmedBy               string                          `json:"confirmed_by,omitempty"`
+	SourceContext             map[string]any                  `json:"source_context,omitempty"`
+
+	BaseTemplateID        string         `json:"base_template_id,omitempty"`
+	BaseTemplateVersion   string         `json:"base_template_version,omitempty"`
+	BaseStyleID           string         `json:"base_style_id,omitempty"`
+	BaseStyleVersion      string         `json:"base_style_version,omitempty"`
 	Changes               map[string]any `json:"changes"`
 	Evidence              []any          `json:"evidence"`
 	SourceFeedbackIDs     []string       `json:"source_feedback_ids"`
+	SourceManifestRefs    []string       `json:"source_manifest_refs"`
 	Status                string         `json:"status"`
 	ArtifactPath          string         `json:"artifact_path"`
 	ArtifactKind          string         `json:"artifact_kind"`
 	Renderer              string         `json:"renderer"`
 	Message               string         `json:"message"`
 	OpenMode              string         `json:"mode"`
+	Offset                int64          `json:"offset,omitempty"`
+	MaxBytes              int64          `json:"max_bytes,omitempty"`
 	Request               string         `json:"request,omitempty"`
 	Platform              string         `json:"platform,omitempty"`
 	StyleHint             string         `json:"style_hint,omitempty"`
 	TargetDurationSeconds float64        `json:"target_duration_seconds,omitempty"`
+	ReleaseIntent         string         `json:"release_intent,omitempty"`
 	HasDataSource         *bool          `json:"has_data_source,omitempty"`
 	WantsNarration        *bool          `json:"wants_narration,omitempty"`
 	// code project fields
-	SourceDir            string                  `json:"source_dir,omitempty"`
-	Entry                string                  `json:"entry,omitempty"`
-	StylePack            string                  `json:"style_pack,omitempty"`
-	StyleVersion         string                  `json:"style_version,omitempty"`
-	ReviewKind           string                  `json:"kind,omitempty"`
-	Times                string                  `json:"times,omitempty"`
-	Range                string                  `json:"range,omitempty"`
-	Width                int                     `json:"width,omitempty"`
-	Cols                 int                     `json:"cols,omitempty"`
-	Workers              int                     `json:"workers,omitempty"`
-	AudioPath            string                  `json:"audio_path,omitempty"`
-	Timeline             timelineDoc             `json:"timeline,omitempty"`
-	Commands             []timelineCommand       `json:"commands,omitempty"`
-	History              timelineHistory         `json:"history,omitempty"`
-	MediaPaths           map[string]string       `json:"media_paths,omitempty"`
-	OutputPath           string                  `json:"output_path,omitempty"`
-	ExpectedRevision     int                     `json:"expected_revision,omitempty"`
-	MediaIDs             []string                `json:"media_ids,omitempty"`
-	MusicPath            string                  `json:"music_path,omitempty"`
-	NarrationPath        string                  `json:"narration_path,omitempty"`
-	Transition           string                  `json:"transition,omitempty"`
-	TransitionFrames     int                     `json:"transition_frames,omitempty"`
-	DeliveryPreset       string                  `json:"delivery_preset,omitempty"`
-	BurnSubtitles        bool                    `json:"burn_subtitles,omitempty"`
-	SubtitlePath         string                  `json:"subtitle_path,omitempty"`
-	SubtitleStyle        string                  `json:"subtitle_style,omitempty"`
-	LoudnessTarget       float64                 `json:"loudness_target_lufs,omitempty"`
-	ProxyWidth           int                     `json:"proxy_width,omitempty"`
-	Limit                int                     `json:"limit,omitempty"`
-	SkipQA               bool                    `json:"skip_qa,omitempty"`
-	Query                string                  `json:"query,omitempty"`
-	MatchMode            string                  `json:"match_mode,omitempty"`
-	CueIndexes           []int                   `json:"cue_indexes,omitempty"`
-	PaddingSeconds       float64                 `json:"padding_seconds,omitempty"`
-	NoiseDB              float64                 `json:"noise_db,omitempty"`
-	MinSilenceSeconds    float64                 `json:"min_silence_seconds,omitempty"`
-	FitMode              string                  `json:"fit_mode,omitempty"`
-	ClipID               string                  `json:"clip_id,omitempty"`
-	BaseTimeline         timelineDoc             `json:"base_timeline,omitempty"`
-	TargetTimeline       timelineDoc             `json:"target_timeline,omitempty"`
-	CommandText          string                  `json:"command_text,omitempty"`
-	SpeedKeyframes       []timelineSpeedKeyframe `json:"speed_keyframes,omitempty"`
-	VoiceProvider        string                  `json:"voice_provider,omitempty"`
-	Voice                string                  `json:"voice,omitempty"`
-	VoiceRate            *int                    `json:"voice_rate,omitempty"`
-	VoiceVolume          *int                    `json:"voice_volume,omitempty"`
-	AllowRestrictedVoice bool                    `json:"allow_restricted_voice,omitempty"`
-	VoiceGainDB          *float64                `json:"voice_gain_db,omitempty"`
-	BGMPreset            string                  `json:"bgm_preset,omitempty"`
-	BGMPath              string                  `json:"bgm_path,omitempty"`
-	BGMGainDB            *float64                `json:"bgm_gain_db,omitempty"`
-	Ducking              *bool                   `json:"ducking,omitempty"`
-	DurationSeconds      float64                 `json:"duration_seconds,omitempty"`
-	MaxChars             int                     `json:"max_chars,omitempty"`
-	MinCueSeconds        float64                 `json:"min_cue_seconds,omitempty"`
-	ExpectedSeconds      float64                 `json:"expected_duration_seconds,omitempty"`
-	VoiceClips           []voiceClipInput        `json:"voice_clips,omitempty"`
-	Subtitles            []subtitleCue           `json:"subtitles,omitempty"`
-	ImagePath            string                  `json:"image_path,omitempty"`
-	VideoPath            string                  `json:"video_path,omitempty"`
-	TimeSeconds          float64                 `json:"time,omitempty"`
-	MaxRunRatio          float64                 `json:"max_run_ratio,omitempty"`
-	MinLevels            int                     `json:"min_levels,omitempty"`
-	TargetVersion        string                  `json:"target_version,omitempty"`
-	CreativeID           string                  `json:"creative_id,omitempty"`
-	Section              string                  `json:"section,omitempty"`
-	Value                map[string]any          `json:"value,omitempty"`
-	ShotID               string                  `json:"shot_id,omitempty"`
-	ShotIDs              []string                `json:"shot_ids,omitempty"`
-	Provider             string                  `json:"provider,omitempty"`
-	Technique            string                  `json:"technique,omitempty"`
-	Prompt               string                  `json:"prompt,omitempty"`
-	ReferenceAssets      []string                `json:"reference_assets,omitempty"`
-	FallbackProvider     string                  `json:"fallback_provider,omitempty"`
-	MediaID              string                  `json:"media_id,omitempty"`
-	SHA256               string                  `json:"sha256,omitempty"`
-	Height               int                     `json:"height,omitempty"`
-	Model                string                  `json:"model,omitempty"`
-	Mock                 bool                    `json:"mock,omitempty"`
-	DryRun               bool                    `json:"dry_run,omitempty"`
-	PackID               string                  `json:"pack_id"`
-	RuntimeID            string                  `json:"runtime_id,omitempty"`
-	ResourceID           string                  `json:"resource_id"`
-	TargetDir            string                  `json:"target_dir"`
-	TypeFilter           string                  `json:"type"`
-	Format               string                  `json:"format,omitempty"`
-	Output               string                  `json:"output,omitempty"`
-	PackagePath          string                  `json:"package_path,omitempty"`
-	Force                bool                    `json:"force,omitempty"`
-	AllowFailed          bool                    `json:"allow_failed,omitempty"`
+	SourceDir            string                      `json:"source_dir,omitempty"`
+	Entry                string                      `json:"entry,omitempty"`
+	StylePack            string                      `json:"style_pack,omitempty"`
+	StyleVersion         string                      `json:"style_version,omitempty"`
+	ReviewKind           string                      `json:"kind,omitempty"`
+	Times                string                      `json:"times,omitempty"`
+	Range                string                      `json:"range,omitempty"`
+	Width                int                         `json:"width,omitempty"`
+	Cols                 int                         `json:"cols,omitempty"`
+	Workers              int                         `json:"workers,omitempty"`
+	AudioPath            string                      `json:"audio_path,omitempty"`
+	Timeline             timelineDoc                 `json:"timeline,omitempty"`
+	Transcription        *timelineTranscriptionInput `json:"transcription,omitempty"`
+	Commands             []timelineCommand           `json:"commands,omitempty"`
+	History              timelineHistory             `json:"history,omitempty"`
+	MediaPaths           map[string]string           `json:"media_paths,omitempty"`
+	OutputPath           string                      `json:"output_path,omitempty"`
+	OutputDir            string                      `json:"output_dir,omitempty"`
+	Filename             string                      `json:"filename,omitempty"`
+	LibraryID            string                      `json:"library_id,omitempty"`
+	Tags                 []string                    `json:"tags,omitempty"`
+	ExpectedRevision     int                         `json:"expected_revision,omitempty"`
+	TargetRevision       int                         `json:"target_revision,omitempty"`
+	MediaIDs             []string                    `json:"media_ids,omitempty"`
+	MusicPath            string                      `json:"music_path,omitempty"`
+	NarrationPath        string                      `json:"narration_path,omitempty"`
+	Transition           string                      `json:"transition,omitempty"`
+	TransitionFrames     int                         `json:"transition_frames,omitempty"`
+	DeliveryPreset       string                      `json:"delivery_preset,omitempty"`
+	BurnSubtitles        bool                        `json:"burn_subtitles,omitempty"`
+	SubtitlePath         string                      `json:"subtitle_path,omitempty"`
+	SubtitleStyle        string                      `json:"subtitle_style,omitempty"`
+	LoudnessTarget       float64                     `json:"loudness_target_lufs,omitempty"`
+	ProxyWidth           int                         `json:"proxy_width,omitempty"`
+	Limit                int                         `json:"limit,omitempty"`
+	SkipQA               bool                        `json:"skip_qa,omitempty"`
+	Query                string                      `json:"query,omitempty"`
+	MatchMode            string                      `json:"match_mode,omitempty"`
+	CueIndexes           []int                       `json:"cue_indexes,omitempty"`
+	PaddingSeconds       float64                     `json:"padding_seconds,omitempty"`
+	NoiseDB              float64                     `json:"noise_db,omitempty"`
+	MinSilenceSeconds    float64                     `json:"min_silence_seconds,omitempty"`
+	FitMode              string                      `json:"fit_mode,omitempty"`
+	ClipID               string                      `json:"clip_id,omitempty"`
+	PIPPlacementOnly     bool                        `json:"placement_only,omitempty"`
+	BaseTimeline         timelineDoc                 `json:"base_timeline,omitempty"`
+	TargetTimeline       timelineDoc                 `json:"target_timeline,omitempty"`
+	CommandText          string                      `json:"command_text,omitempty"`
+	SpeedKeyframes       []timelineSpeedKeyframe     `json:"speed_keyframes,omitempty"`
+	VoiceProvider        string                      `json:"voice_provider,omitempty"`
+	Voice                string                      `json:"voice,omitempty"`
+	VoiceModel           string                      `json:"voice_model,omitempty"`
+	VoiceLicense         string                      `json:"voice_license,omitempty"`
+	VoiceCommercialUse   *bool                       `json:"voice_commercial_use,omitempty"`
+	VoiceSpeed           *float64                    `json:"voice_speed,omitempty"`
+	VoiceFormat          string                      `json:"voice_format,omitempty"`
+	ProviderOptions      map[string]any              `json:"provider_options,omitempty"`
+	VoiceRate            *int                        `json:"voice_rate,omitempty"`
+	VoiceVolume          *int                        `json:"voice_volume,omitempty"`
+	AllowRestrictedVoice bool                        `json:"allow_restricted_voice,omitempty"`
+	VoiceGainDB          *float64                    `json:"voice_gain_db,omitempty"`
+	BGMPreset            string                      `json:"bgm_preset,omitempty"`
+	BGMPath              string                      `json:"bgm_path,omitempty"`
+	BGMGainDB            *float64                    `json:"bgm_gain_db,omitempty"`
+	Ducking              *bool                       `json:"ducking,omitempty"`
+	DurationSeconds      float64                     `json:"duration_seconds,omitempty"`
+	MaxChars             int                         `json:"max_chars,omitempty"`
+	MinCueSeconds        float64                     `json:"min_cue_seconds,omitempty"`
+	ExpectedSeconds      float64                     `json:"expected_duration_seconds,omitempty"`
+	VoiceClips           []voiceClipInput            `json:"voice_clips,omitempty"`
+	Subtitles            []subtitleCue               `json:"subtitles,omitempty"`
+	ImagePath            string                      `json:"image_path,omitempty"`
+	VideoPath            string                      `json:"video_path,omitempty"`
+	TimeSeconds          float64                     `json:"time,omitempty"`
+	MaxRunRatio          float64                     `json:"max_run_ratio,omitempty"`
+	MinLevels            int                         `json:"min_levels,omitempty"`
+	TargetVersion        string                      `json:"target_version,omitempty"`
+	HistoryID            string                      `json:"history_id,omitempty"`
+	Section              string                      `json:"section,omitempty"`
+	Value                map[string]any              `json:"value,omitempty"`
+	Grid                 map[string]any              `json:"grid,omitempty"`
+	Canvas               map[string]any              `json:"canvas,omitempty"`
+	Intent               string                      `json:"intent,omitempty"`
+	Operations           []map[string]any            `json:"operations,omitempty"`
+	Preconditions        []string                    `json:"preconditions,omitempty"`
+	ConfirmationToken    string                      `json:"confirmation_token,omitempty"`
+	Confirmed            *bool                       `json:"confirmed,omitempty"`
+	CostEstimate         *float64                    `json:"cost_estimate,omitempty"`
+	CostCurrency         string                      `json:"cost_currency,omitempty"`
+	CostBasis            string                      `json:"cost_basis,omitempty"`
+	AgentSource          map[string]any              `json:"agent_source,omitempty"`
+	RiskNotes            []string                    `json:"risk_notes,omitempty"`
+	ProposalID           string                      `json:"proposal_id,omitempty"`
+	Directions           []map[string]any            `json:"directions,omitempty"`
+	CreativeFeedback     []map[string]any            `json:"creative_feedback,omitempty"`
+	ShotID               string                      `json:"shot_id,omitempty"`
+	ShotIDs              []string                    `json:"shot_ids,omitempty"`
+	TakeID               string                      `json:"take_id,omitempty"`
+	TakeAction           string                      `json:"take_action,omitempty"`
+	PreviousShotID       string                      `json:"previous_shot_id,omitempty"`
+	ReviewAction         string                      `json:"review_action,omitempty"`
+	Reviewer             string                      `json:"reviewer,omitempty"`
+	ReviewPolicy         string                      `json:"review_policy,omitempty"`
+	CommitTimeline       bool                        `json:"commit_timeline,omitempty"`
+	Progress             int                         `json:"progress,omitempty"`
+	Error                string                      `json:"error,omitempty"`
+	Provider             string                      `json:"provider,omitempty"`
+	Technique            string                      `json:"technique,omitempty"`
+	Prompt               string                      `json:"prompt,omitempty"`
+	ReferenceAssets      []string                    `json:"reference_assets,omitempty"`
+	FallbackProvider     string                      `json:"fallback_provider,omitempty"`
+	MediaID              string                      `json:"media_id,omitempty"`
+	SHA256               string                      `json:"sha256,omitempty"`
+	Height               int                         `json:"height,omitempty"`
+	Model                string                      `json:"model,omitempty"`
+	Mock                 bool                        `json:"mock,omitempty"`
+	Manifest             map[string]any              `json:"manifest,omitempty"`
+	DryRun               bool                        `json:"dry_run,omitempty"`
+	PackID               string                      `json:"pack_id"`
+	RuntimeID            string                      `json:"runtime_id,omitempty"`
+	AssetResourceID      string                      `json:"asset_resource_id"`
+	TargetDir            string                      `json:"target_dir"`
+	TypeFilter           string                      `json:"type"`
+	Format               string                      `json:"format,omitempty"`
+	Output               string                      `json:"output,omitempty"`
+	PackagePath          string                      `json:"package_path,omitempty"`
+	PackageSHA256        string                      `json:"package_sha256,omitempty"`
+	ResourceIDs          []string                    `json:"resource_ids,omitempty"`
+	Force                bool                        `json:"force,omitempty"`
+	AllowFailed          bool                        `json:"allow_failed,omitempty"`
 
 	// route.* 技法资产入参：批量轨迹 + 策略覆盖。
 	Routes []routeInput `json:"routes"`
@@ -259,22 +401,28 @@ type project struct {
 	Template string `json:"template_id,omitempty"`
 	Style    string `json:"style_id,omitempty"`
 	// StylePack/SourceDir/Entry are used by code projects.
-	StylePack              string  `json:"style_pack,omitempty"`
-	StyleVersion           string  `json:"style_version,omitempty"`
-	SourceDir              string  `json:"source_dir,omitempty"`
-	Entry                  string  `json:"entry,omitempty"`
-	SourceHash             string  `json:"source_hash,omitempty"`
-	PreviewStatus          string  `json:"preview_status,omitempty"`
-	PreviewHash            string  `json:"preview_hash,omitempty"`
-	VideoOut               string  `json:"video_out,omitempty"`
-	SheetOut               string  `json:"sheet_out,omitempty"`
-	StripOut               string  `json:"strip_out,omitempty"`
-	StillsOut              string  `json:"stills_out,omitempty"`
-	DurationSeconds        float64 `json:"duration_seconds,omitempty"`
-	DeterminismStatus      string  `json:"determinism_status,omitempty"`
-	DeterminismHash        string  `json:"determinism_hash,omitempty"`
-	SourceCreativeID       string  `json:"source_creative_id,omitempty"`
-	SourceCreativeRevision int     `json:"source_creative_revision,omitempty"`
+	StylePack                    string  `json:"style_pack,omitempty"`
+	StyleVersion                 string  `json:"style_version,omitempty"`
+	SourceDir                    string  `json:"source_dir,omitempty"`
+	Entry                        string  `json:"entry,omitempty"`
+	SourceHash                   string  `json:"source_hash,omitempty"`
+	PreviewStatus                string  `json:"preview_status,omitempty"`
+	PreviewHash                  string  `json:"preview_hash,omitempty"`
+	VideoOut                     string  `json:"video_out,omitempty"`
+	SheetOut                     string  `json:"sheet_out,omitempty"`
+	StripOut                     string  `json:"strip_out,omitempty"`
+	StillsOut                    string  `json:"stills_out,omitempty"`
+	DurationSeconds              float64 `json:"duration_seconds,omitempty"`
+	DeterminismStatus            string  `json:"determinism_status,omitempty"`
+	DeterminismHash              string  `json:"determinism_hash,omitempty"`
+	SourceCreativeID             string  `json:"source_creative_id,omitempty"`
+	SourceCreativeRevision       int     `json:"source_creative_revision,omitempty"`
+	SourceCreativeHash           string  `json:"source_creative_hash,omitempty"`
+	RendererInputContractID      string  `json:"renderer_input_contract_id,omitempty"`
+	RendererInputContractVersion string  `json:"renderer_input_contract_version,omitempty"`
+	RendererInputProjection      string  `json:"renderer_input_projection,omitempty"`
+	RendererInputDataSHA256      string  `json:"renderer_input_data_sha256,omitempty"`
+	RendererInputValidation      string  `json:"renderer_input_validation,omitempty"`
 	// WorkspaceRoot is response metadata populated by project.list. It is
 	// intentionally omitted from project.json so projects stay portable.
 	WorkspaceRoot string         `json:"workspace_root,omitempty"`
@@ -285,6 +433,7 @@ type project struct {
 }
 
 type job struct {
+	Adapter       string         `json:"adapter,omitempty"`
 	ID            string         `json:"job_id"`
 	ProjectID     string         `json:"project_id"`
 	Stage         string         `json:"stage"`
@@ -313,22 +462,133 @@ type candidate struct {
 	Changes             map[string]any `json:"changes"`
 	Evidence            []any          `json:"evidence"`
 	SourceFeedbackIDs   []string       `json:"source_feedback_ids,omitempty"`
+	SourceManifestRefs  []string       `json:"source_manifest_refs,omitempty"`
 	Status              string         `json:"status"`
+	PromotionState      string         `json:"promotion_state,omitempty"`
+	PromotedAt          string         `json:"promoted_at,omitempty"`
+	PromotedAssetPath   string         `json:"promoted_asset_path,omitempty"`
 	CreatedAt           string         `json:"created_at"`
 }
 
+type externalAssetRef struct {
+	FixedRef               map[string]any `json:"fixed_ref,omitempty"`
+	MaterializationReceipt map[string]any `json:"materialization_receipt,omitempty"`
+	UsageState             string         `json:"usage_state,omitempty"`
+	UsageError             string         `json:"usage_error,omitempty"`
+	Schema                 string         `json:"schema"`
+	Source                 string         `json:"source"`
+	SourceLibraryID        string         `json:"source_library_id"`
+	SourceAssetID          string         `json:"source_asset_id"`
+	SourceKind             string         `json:"source_kind"`
+	SHA256                 string         `json:"sha256"`
+	ContentKey             string         `json:"content_key,omitempty"`
+	Title                  string         `json:"title"`
+	RelativePath           string         `json:"relative_path,omitempty"`
+	MaterializedPath       string         `json:"materialized_path"`
+	MaterializationMode    string         `json:"materialization_mode"`
+	SourceURL              string         `json:"source_url,omitempty"`
+	Author                 string         `json:"author,omitempty"`
+	LicenseName            string         `json:"license_name,omitempty"`
+	LicenseURL             string         `json:"license_url,omitempty"`
+	RedistributionAllowed  bool           `json:"redistribution_allowed"`
+	RightsSnapshotAt       string         `json:"rights_snapshot_at"`
+	Fingerprint            string         `json:"fingerprint"`
+}
+
+type publishedCoverOutput struct {
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+}
+
+type deliveryPublication struct {
+	Schema          string                 `json:"schema"`
+	State           string                 `json:"state"`
+	ProjectID       string                 `json:"project_id"`
+	ArtifactID      string                 `json:"artifact_id"`
+	CoverArtifactID string                 `json:"cover_artifact_id,omitempty"`
+	CoverState      string                 `json:"cover_state,omitempty"`
+	CoverOutputs    []publishedCoverOutput `json:"cover_outputs,omitempty"`
+	ManifestPath    string                 `json:"manifest_path,omitempty"`
+	ManifestSHA256  string                 `json:"manifest_sha256,omitempty"`
+	SourcePath      string                 `json:"source_path"`
+	PublishedPath   string                 `json:"published_path,omitempty"`
+	PublishedSHA256 string                 `json:"published_sha256,omitempty"`
+	LibraryID       string                 `json:"library_id,omitempty"`
+	MediaLibrary    map[string]any         `json:"media_library,omitempty"`
+	PublishedAt     string                 `json:"published_at"`
+	Error           string                 `json:"error,omitempty"`
+}
+
+type coverOutput struct {
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256,omitempty"`
+	Size   int64  `json:"size,omitempty"`
+}
+
+type coverMetadata struct {
+	PackContentSHA256 string            `json:"pack_content_sha256,omitempty"`
+	PackID            string            `json:"pack_id,omitempty"`
+	PackVersion       string            `json:"pack_version,omitempty"`
+	StyleID           string            `json:"style_id,omitempty"`
+	BrandID           string            `json:"brand_id,omitempty"`
+	TemplateSHA256    string            `json:"template_sha256,omitempty"`
+	EngineVersion     string            `json:"engine_version,omitempty"`
+	Schema            string            `json:"schema"`
+	State             string            `json:"state"`
+	VideoArtifactID   string            `json:"video_artifact_id"`
+	TimelineRevision  int               `json:"timeline_revision"`
+	TimelineSHA256    string            `json:"timeline_sha256"`
+	SourceTimeMS      int64             `json:"source_time_ms"`
+	TemplateID        string            `json:"template_id"`
+	Title             string            `json:"title"`
+	Detail            string            `json:"detail,omitempty"`
+	Typography        *coverTypography  `json:"typography,omitempty"`
+	Adjustments       *coverAdjustments `json:"adjustments,omitempty"`
+	CopySHA256        string            `json:"copy_sha256"`
+	TitleSafeScore    int               `json:"title_safe_score"`
+	FocusX            float64           `json:"focus_x,omitempty"`
+	FocusY            float64           `json:"focus_y,omitempty"`
+	Outputs           []coverOutput     `json:"outputs,omitempty"`
+}
+
 type artifact struct {
-	ID            string         `json:"artifact_id"`
-	Kind          string         `json:"kind"`
-	Path          string         `json:"path"`
-	Size          int64          `json:"size"`
-	SHA256        string         `json:"sha256"`
-	ProjectID     string         `json:"project_id"`
-	CreatedAt     string         `json:"created_at"`
-	Renderer      string         `json:"renderer,omitempty"`
-	Ready         bool           `json:"ready"`
-	QualityStatus string         `json:"quality_status,omitempty"`
-	QualityReport map[string]any `json:"quality_report,omitempty"`
+	ID               string                `json:"artifact_id"`
+	Kind             string                `json:"kind"`
+	Title            string                `json:"title,omitempty"`
+	Role             string                `json:"role,omitempty"`
+	ExternalAssetRef *externalAssetRef     `json:"external_asset_ref,omitempty"`
+	Path             string                `json:"path"`
+	Size             int64                 `json:"size"`
+	SHA256           string                `json:"sha256"`
+	ProjectID        string                `json:"project_id"`
+	CreatedAt        string                `json:"created_at"`
+	Renderer         string                `json:"renderer,omitempty"`
+	Ready            bool                  `json:"ready"`
+	QualityStatus    string                `json:"quality_status,omitempty"`
+	QualityReport    map[string]any        `json:"quality_report,omitempty"`
+	Lineage          *renderLineage        `json:"lineage,omitempty"`
+	Publications     []deliveryPublication `json:"publications,omitempty"`
+	Cover            *coverMetadata        `json:"cover,omitempty"`
+}
+
+type renderLineage struct {
+	ProjectRevision              int    `json:"project_revision,omitempty"`
+	SourceHash                   string `json:"source_hash,omitempty"`
+	SourceCreativeID             string `json:"source_creative_id,omitempty"`
+	SourceCreativeRevision       int    `json:"source_creative_revision,omitempty"`
+	SourceCreativeHash           string `json:"source_creative_hash,omitempty"`
+	RendererInputContractID      string `json:"renderer_input_contract_id,omitempty"`
+	RendererInputContractVersion string `json:"renderer_input_contract_version,omitempty"`
+	RendererInputProjection      string `json:"renderer_input_projection,omitempty"`
+	RendererInputDataSHA256      string `json:"renderer_input_data_sha256,omitempty"`
+	RendererInputValidation      string `json:"renderer_input_validation,omitempty"`
+	TimelineRevision             int    `json:"timeline_revision,omitempty"`
+	TimelineSHA256               string `json:"timeline_sha256,omitempty"`
 }
 
 type previewPage struct {
@@ -353,11 +613,29 @@ func main() {
 }
 
 func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
+	switch request.Method {
+	case "media.workbench.conversation.context", "media.workbench.conversation.proposal.stage":
+		return creativeConversation(request)
+	}
 	var in requestInput
 	if rpcError := himindjsonrpc.DecodeParams(request, &in); rpcError != nil {
 		return nil, rpcError
 	}
+	// Some capabilities operate on a creative and mutate it. Serializing the
+	// entire capability keeps every read-modify-write sequence atomic even for
+	// legacy handlers that predate the explicit mutation unlock helper.
+	if creativeMutationCapability(request.Method) && strings.TrimSpace(in.CreativeID) != "" {
+		if root, rootErr := workspace(in.WorkspaceRoot); rootErr == nil {
+			unlock, lockErr := lockCreativeMutation(root, in.CreativeID)
+			if lockErr != nil {
+				return nil, himindjsonrpc.InternalError(lockErr.Error())
+			}
+			defer unlock()
+		}
+	}
 	switch request.Method {
+	case "media.workbench.archive.configure", "media.workbench.archive.status", "media.workbench.archive.retry", "media.workbench.archive.reconcile":
+		return mediaArchiveCapability(strings.TrimPrefix(request.Method, "media.workbench.archive."), in)
 	case "media.workbench.intent.plan":
 		return intentPlan(in)
 	case "media.workbench.catalog.list":
@@ -368,6 +646,16 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return capabilityDescribe(in)
 	case "media.workbench.capability.audit":
 		return capabilityAudit(in)
+	case "media.workbench.canvas-contribution.list":
+		return canvasContributionRegistryCapability(in)
+	case "media.workbench.contract.validate":
+		return contractValidateCapability(in)
+	case "media.workbench.production.record":
+		return productionRecordCapability(in)
+	case "media.workbench.production.get":
+		return productionGetCapability(in)
+	case "media.workbench.production.run.project":
+		return productionRunProjectCapability(in)
 	case "media.workbench.data.ingest":
 		return dataIngest(in)
 	case "media.workbench.data.bind":
@@ -386,54 +674,168 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return templateSchema(in)
 	case "media.workbench.project.create":
 		return projectCreate(in)
+	case "media.workbench.ui.audit.save":
+		return uiDiagnosticsSave(in)
 	case "media.workbench.project.duplicate":
 		return projectDuplicate(in)
 	case "media.workbench.project.list":
 		return projectList(in)
+	case "media.workbench.project.location":
+		return projectLocationCapability(in)
+	case "media.workbench.project.location.set":
+		return setProjectLocationCapability(in)
 	case "media.workbench.project.get":
 		return projectGet(in)
+	case "media.workbench.project.duration.audit":
+		return projectDurationAuditCapability(in)
 	case "media.workbench.project.update":
 		return projectUpdate(in)
 	case "media.workbench.project.import":
 		return projectImport(in)
 	case "media.workbench.stylepack.validate":
 		return stylePackValidate(in)
+	case "media.workbench.project.rebuild.plan":
+		return projectRebuildPlanCapability(in)
+	case "media.workbench.project.rebuild.execute":
+		return projectRebuildExecuteCapability(in)
 	case "media.workbench.project.sync":
 		return projectSync(in)
 	case "media.workbench.project.data.write":
 		return projectDataWrite(in)
 	case "media.workbench.asset.list":
-		return assetList(in)
+		return hostAssetRequest("list", in)
 	case "media.workbench.asset.describe":
-		return assetDescribe(in)
+		return hostAssetRequest("describe", in)
 	case "media.workbench.asset.read":
-		return assetRead(in)
+		return hostAssetRequest("read", in)
 	case "media.workbench.asset.validate":
-		return assetPackValidate(in)
+		return hostAssetRequest("validate", in)
 	case "media.workbench.asset.materialize":
 		return assetMaterialize(in)
 	case "media.workbench.asset.pack":
-		return assetPackPackage(in)
+		return hostAssetRequest("package", in)
+	case "media.workbench.asset.media-pack.create":
+		return mediaAssetPackCreate(in)
 	case "media.workbench.asset.install":
-		return assetPackInstall(in)
+		return hostAssetRequest("install", in)
 	case "media.workbench.asset.uninstall":
-		return assetPackUninstall(in)
+		return hostAssetRequest("uninstall", in)
 	case "media.workbench.asset.market.list":
-		return assetMarketList(in)
+		return hostAssetRequest("catalog.list", in)
 	case "media.workbench.asset.market.install":
-		return assetMarketInstall(in)
+		return hostAssetRequest("catalog.install", in)
 	case "media.workbench.stylepack.scaffold":
 		return stylePackScaffold(in)
 	case "media.workbench.project.context":
 		return projectContext(in)
+	case "media.workbench.creative.code-plan":
+		return creativeCodePlanCapability(in)
+	case "media.workbench.creative.ai-draft.plan":
+		return creativeAIDraftPlan(in)
+	case "media.workbench.creative.ai-draft.apply":
+		return creativeAIDraftApply(in)
+	case "media.workbench.creative.ai-draft.undo":
+		return creativeAIDraftUndo(in)
 	case "media.workbench.creative.create":
 		return creativeCreate(in)
+	case "media.workbench.creative.import-seed":
+		return creativeImportSeed(in)
+	case "media.workbench.creative.montage.prepare":
+		return creativeMontagePrepare(in)
 	case "media.workbench.creative.list":
 		return creativeList(in)
 	case "media.workbench.creative.get":
 		return creativeGet(in)
 	case "media.workbench.creative.update":
 		return creativeUpdate(in)
+	case "media.workbench.storyboard.grid.get":
+		return storyboardGridGet(in)
+	case "media.workbench.storyboard.grid.update":
+		return storyboardGridUpdate(in)
+	case "media.workbench.canvas.v2.migrate-v1":
+		return canvasV2MigrateV1Capability(in)
+	case "media.workbench.canvas.v2.get":
+		return canvasV2GetCapability(in)
+	case "media.workbench.canvas.v2.save":
+		return canvasV2SaveCapability(in)
+	case "media.workbench.canvas.v2.merge-shot-chain":
+		return canvasV2MergeShotChainCapability(in)
+	case "media.workbench.canvas.action-plan.apply":
+		return canvasV2ActionPlanApplyCapability(in)
+	case "media.workbench.canvas.action-plan.execute":
+		return canvasV2ActionPlanExecuteCapability(in)
+	case "media.workbench.canvas.action-plan.recover":
+		return canvasV2ActionPlanRecoverCapability(in)
+	case "media.workbench.canvas.action-plan.retry":
+		return canvasV2ActionPlanRetryCapability(in)
+	case "media.workbench.canvas.action-plan.cancel":
+		return canvasV2ActionPlanCancelCapability(in)
+	case "media.workbench.canvas.action-plan.undo":
+		return canvasV2ActionPlanUndoCapability(in)
+	case "media.workbench.canvas-instance.create":
+		return canvasWorkflowInstanceCreateCapability(in)
+	case "media.workbench.canvas-instance.preview":
+		return canvasWorkflowInstanceUpdatePreviewCapability(in)
+	case "media.workbench.canvas-instance.apply":
+		return canvasWorkflowInstanceUpdateApplyCapability(in)
+	case "media.workbench.canvas-instance.rollback":
+		return canvasWorkflowInstanceRollbackCapability(in)
+	case "media.workbench.canvas-run.update":
+		return canvasWorkflowInstanceRecordRunCapability(in)
+	case "media.workbench.canvas.recipe.compile":
+		return canvasRecipeCompileCapability(in)
+	case "media.workbench.canvas.recipe.apply":
+		return canvasRecipeApplyCapability(in)
+	case "media.workbench.canvas.v2.restore":
+		return canvasV2RestoreCapability(in)
+	case "media.workbench.canvas.v2.audit":
+		return canvasV2AuditCapability(in)
+	case "media.workbench.canvas.v2.auto-layout":
+		return canvasV2AutoLayoutCapability(in)
+	case "media.workbench.atelier.canvas.get":
+		return atelierCanvasGet(in)
+	case "media.workbench.source.integrity.verify":
+		return sourceManifestIntegrityVerify(in)
+	case "media.workbench.source.manifest.get":
+		return sourceManifestGet(in)
+	case "media.workbench.source.style-transfer.link":
+		return sourceStyleTransferLink(in)
+	case "media.workbench.style.review.get":
+		return styleReviewGet(in)
+	case "media.workbench.style.review.record":
+		return styleReviewRecord(in)
+	case "media.workbench.atelier.canvas.save":
+		return atelierCanvasSave(in)
+	case "media.workbench.atelier.proposal.create":
+		return atelierProposalCreate(in)
+	case "media.workbench.atelier.proposal.list":
+		return atelierProposalList(in)
+	case "media.workbench.atelier.proposal.apply":
+		return atelierProposalApply(in)
+	case "media.workbench.atelier.proposal.undo":
+		return atelierProposalUndoCapability(in)
+	case "media.workbench.atelier.proposal.reject":
+		return atelierProposalReject(in)
+	case "media.workbench.creative.continuity.audit":
+		return creativeContinuityAuditCapability(in)
+	case "media.workbench.visual-continuity.audit":
+		return visualizeContinuityAuditCapability(in)
+	case "media.workbench.continuity.review.update":
+		return continuityReviewUpdateCapability(in)
+	case "media.workbench.continuity.policy.set":
+		return continuityPolicySetCapability(in)
+	case "media.workbench.contact-sheet.create":
+		return contactSheetCreateCapability(in)
+	case "media.workbench.ai-provider.list":
+		return mediaProviderListCapability(in)
+	case "media.workbench.native-audio.import":
+		return creativeNativeAudioExtractAllCapability(in)
+	case "media.workbench.shot.identity.preflight":
+		return shotIdentityPreflightCapability(in)
+	case "media.workbench.shot.identity.confirm":
+		return shotIdentityConfirmCapability(in)
+	case "media.workbench.creative.review.run":
+		return creativeReviewRunCapability(in)
 	case "media.workbench.creative.validate":
 		return creativeValidate(in)
 	case "media.workbench.creative.approve":
@@ -452,18 +854,40 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return shotStatus(in)
 	case "media.workbench.shot.attach-asset":
 		return shotAttachAsset(in)
+	case "media.workbench.shot.source.link":
+		return shotSourceLinkCapability(in)
+	case "media.workbench.shot.resource.link":
+		return shotResourceLinkCapability(in)
+	case "media.workbench.shot.proposal.create":
+		return shotResourceProposalCreate(in)
+	case "media.workbench.shot.proposal.apply":
+		return shotResourceProposalApply(in)
+	case "media.workbench.shot.take":
+		return shotTakeSelectCapability(in)
+	case "media.workbench.shot.take.qa":
+		return shotTakeQACapability(in)
+	case "media.workbench.shot.qa-batch":
+		return shotTakeQABatchCapability(in)
+	case "media.workbench.shot.continuity.prepare":
+		return shotContinuityPrepareCapability(in)
 	case "media.workbench.audio.catalog":
-		return audioCatalogCapability(in)
+		return consumeAudioService("audio.catalog", in)
 	case "media.workbench.audio.runtime.install":
-		return audioRuntimeInstallCapability(in)
+		return consumeAudioService("audio.runtime.install", in)
 	case "media.workbench.audio.speech":
-		return audioSpeechCapability(in)
+		return consumeAudioService("audio.speech", in)
 	case "media.workbench.timeline.templates.list":
 		return editTemplateListCapability(), nil
 	case "media.workbench.timeline.template.apply":
 		return timelineTemplateApplyCapability(in)
 	case "media.workbench.timeline.transcript.search":
 		return timelineTranscriptSearchCapability(in), nil
+	case "media.workbench.timeline.transcript.prepare":
+		return timelineTranscriptionPrepareCapability(in)
+	case "media.workbench.timeline.transcript.preview":
+		return timelineTranscriptionPreviewCapability(in)
+	case "media.workbench.timeline.ai-roughcut.plan":
+		return timelineAIRoughCutPlanCapability(in)
 	case "media.workbench.timeline.roughcut":
 		return timelineRoughCutCapability(in)
 	case "media.workbench.timeline.beats.detect":
@@ -486,24 +910,44 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return timelineSilenceTrimCapability(in)
 	case "media.workbench.timeline.autoedit":
 		return timelineAutoEditCapability(in)
+	case "media.workbench.timeline.from-creative":
+		return timelineFromCreativeCapability(in)
 	case "media.workbench.timeline.subtitle.attach":
 		return timelineSubtitleAttachCapability(in)
+	case "media.workbench.timeline.subtitle.export":
+		return timelineSubtitleExportCapability(in)
+	case "media.workbench.font.list":
+		return timelineFontList(), nil
+	case "media.workbench.timeline.subtitle.update":
+		return timelineSubtitleUpdateCapability(in)
 	case "media.workbench.timeline.media.catalog":
 		return timelineMediaCatalogCapability(in)
 	case "media.workbench.timeline.proxy.build":
 		return timelineProxyBuildCapability(in)
+	case "media.workbench.media.facts":
+		return mediaFactGraphCapability(in)
 	case "media.workbench.timeline.qa":
 		return timelineQACapability(in)
+	case "media.workbench.timeline.rights.check":
+		return timelineRightsCheckCapability(in)
+	case "media.workbench.audio-bus.inspect":
+		return timelineAudioBusInspectCapability(in)
 	case "media.workbench.delivery.presets":
-		return deliveryPresetCatalogCapability(), nil
+		return deliveryPresetCatalogCapability(in.Width, in.Height), nil
 	case "media.workbench.delivery.qa":
 		return deliveryQACapability(in)
 	case "media.workbench.timeline.get":
 		return timelineGetCapability(in)
 	case "media.workbench.timeline.save":
 		return timelineSaveCapability(in)
+	case "media.workbench.delivery.publish":
+		return deliveryPublishCapability(in)
 	case "media.workbench.timeline.export":
 		return timelineExportCapability(in)
+	case "media.workbench.timeline.frame":
+		return timelineFrameCapability(in)
+	case "media.workbench.timeline.preview.range":
+		return timelineRangePreviewCapability(in)
 	case "media.workbench.timeline.history.apply":
 		return timelineHistoryApplyCapability(in)
 	case "media.workbench.timeline.undo":
@@ -516,6 +960,14 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return timelineApply(in)
 	case "media.workbench.timeline.diff":
 		return timelineDiffCapability(in)
+	case "media.workbench.nle.handoff.prepare":
+		return nleHandoffPrepareCapability(in)
+	case "media.workbench.nle.handoff.validate":
+		return nleHandoffValidateCapability(in)
+	case "media.workbench.nle.roundtrip.apply":
+		return nleRoundtripApplyCapability(in)
+	case "media.workbench.nle.qa.record":
+		return nleQARecordCapability(in)
 	case "media.workbench.timeline.interchange.export":
 		return timelineInterchangeExportCapability(in)
 	case "media.workbench.timeline.interchange.import":
@@ -537,15 +989,21 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 	case "media.workbench.subtitle.generate":
 		return subtitleGenerateCapability(in)
 	case "media.workbench.audio.bgm":
-		return audioBGMCapability(in)
+		return consumeAudioService("audio.bgm.generate", in)
 	case "media.workbench.audio.mix":
-		return audioMixCapability(in)
+		return consumeAudioService("audio.mix.render", in)
 	case "media.workbench.audio.qa":
-		return audioQACapability(in)
+		return consumeAudioService("audio.qa.signal", in)
 	case "media.workbench.audio.status":
-		return audioStatusCapability(in)
+		return consumeAudioService("audio.manifest.get", in)
 	case "media.workbench.audio.build":
-		return audioBuildCapability(in)
+		return consumeAudioService("audio.pipeline.render", in)
+	case "media.workbench.source.register":
+		return registerProjectSource(in)
+	case "media.workbench.source.adopt":
+		return adoptProjectSource(in)
+	case "media.workbench.audio.dialogue.build":
+		return audioDialogueBuildCapability(in)
 	case "media.workbench.audio.attach":
 		return audioAttachCapability(in)
 	case "media.workbench.preview.review":
@@ -570,6 +1028,46 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return seriesPlanCapability(in)
 	case "media.workbench.series.generate":
 		return seriesGenerateCapability(in)
+	case "media.workbench.drama.series.save":
+		return dramaSeriesSaveCapability(in)
+	case "media.workbench.drama.series.list":
+		return dramaSeriesListCapability(in)
+	case "media.workbench.drama.series.get":
+		return dramaSeriesGetCapability(in)
+	case "media.workbench.drama.episode.create":
+		return dramaEpisodeCreateCapability(in)
+	case "media.workbench.drama.character.sync":
+		return dramaCharacterSyncCapability(in)
+	case "media.workbench.character.plan":
+		return characterPlanCapability(in)
+	case "media.workbench.character.generate":
+		return characterGenerateCapability(in)
+	case "media.workbench.character.generation.qa":
+		return characterGenerationQACapability(in)
+	case "media.workbench.character.generation.get":
+		return characterGenerationGetCapability(in)
+	case "media.workbench.character.generation.list":
+		return characterGenerationListCapability(in)
+	case "media.workbench.character.generation.accept":
+		return characterGenerationAcceptCapability(in)
+	case "media.workbench.character.view.regenerate":
+		return characterViewRegenerateCapability(in)
+	case "media.workbench.character.voice.generate":
+		return characterVoiceSampleGenerateCapability(in)
+	case "media.workbench.character.voice.bind":
+		return characterVoiceSampleBindCapability(in)
+	case "media.workbench.character.library.list":
+		return characterLibraryListCapability(in)
+	case "media.workbench.character.library.get":
+		return characterLibraryGetCapability(in)
+	case "media.workbench.character.library.save":
+		return characterLibrarySaveCapability(in)
+	case "media.workbench.character.library.import":
+		return characterLibraryImportCapability(in)
+	case "media.workbench.character.library.sync":
+		return characterLibrarySyncCapability(in)
+	case "media.workbench.drama.production.board":
+		return dramaProductionBoardCapability(in)
 	case "media.workbench.preview.start":
 		return previewStart(in)
 	case "media.workbench.preview.player":
@@ -590,6 +1088,20 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return candidateList(in)
 	case "media.workbench.candidate.get":
 		return candidateGet(in)
+	case "media.workbench.candidate.promote":
+		return candidatePromote(in)
+	case "media.workbench.reusable-asset.list":
+		return reusableAssetList(in)
+	case "media.workbench.reusable-asset.resolve":
+		return reusableAssetResolve(in)
+	case "media.workbench.reusable-asset.bind-payload":
+		return reusableAssetPayloadBind(in)
+	case "media.workbench.reusable-asset.materialize":
+		return reusableAssetMaterialize(in)
+	case "media.workbench.reusable-asset.uses":
+		return reusableAssetUses(in)
+	case "media.workbench.quality.artifact.record":
+		return qualityArtifactRecord(in)
 	case "media.workbench.quality.visual":
 		return qualityVisual(in)
 	case "media.workbench.label.place":
@@ -610,10 +1122,20 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return jobCancel(in, "render")
 	case "media.workbench.render.complete":
 		return renderComplete(in)
+	case "media.workbench.image.crop":
+		return canvasImageCropCapability(in)
+	case "media.workbench.cover.context":
+		return coverContextCapability(in)
+	case "media.workbench.cover.draft.save":
+		return coverDraftSaveCapability(in)
+	case "media.workbench.artifact.register":
+		return artifactRegisterCapability(in)
 	case "media.workbench.artifact.export":
 		return artifactExport(in)
 	case "media.workbench.artifact.open":
 		return artifactOpen(in)
+	case "media.workbench.media.preview.read":
+		return timelinePreviewReadCapability(in)
 	case "media.workbench.artifact.read":
 		return artifactRead(in)
 	case "media.workbench.route.repair":
@@ -651,8 +1173,8 @@ func catalogList(in requestInput) (any, *himindjsonrpc.Error) {
 }
 
 func runtimeStatus(in requestInput) (any, *himindjsonrpc.Error) {
-	nodePath, nodeErr := exec.LookPath("node")
-	npmPath, npmErr := lookPathAny("npm.cmd", "npm")
+	nodePath, nodeErr := toolPath("node")
+	npmPath, npmErr := toolPath("npm")
 	available := nodeErr == nil && npmErr == nil
 	state := map[bool]string{true: "available", false: "missing_runtime"}[available]
 	initialized := false
@@ -680,8 +1202,8 @@ func runtimeStatus(in requestInput) (any, *himindjsonrpc.Error) {
 
 func adaptersWithRuntimeStatus() []map[string]any {
 	items := loadAdapters()
-	_, nodeErr := exec.LookPath("node")
-	_, npmErr := lookPathAny("npm.cmd", "npm")
+	_, nodeErr := toolPath("node")
+	_, npmErr := toolPath("npm")
 	remotionAvailable := nodeErr == nil && npmErr == nil
 	for _, item := range items {
 		switch asString(item["id"]) {
@@ -695,15 +1217,6 @@ func adaptersWithRuntimeStatus() []map[string]any {
 		}
 	}
 	return items
-}
-
-func lookPathAny(names ...string) (string, error) {
-	for _, name := range names {
-		if path, err := exec.LookPath(name); err == nil {
-			return path, nil
-		}
-	}
-	return "", fmt.Errorf("runtime not found")
 }
 
 func styleList() (any, *himindjsonrpc.Error) {
@@ -782,17 +1295,18 @@ func templateSchema(in requestInput) (any, *himindjsonrpc.Error) {
 }
 
 func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
-	root, err := workspace(in.WorkspaceRoot)
+	root, err := projectWorkspace(in.WorkspaceRoot, true)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.TemplateID) == "" || strings.TrimSpace(in.StyleID) == "" {
-		return nil, himindjsonrpc.InvalidParams("name, template_id and style_id are required")
+	emptyProject := in.OpenMode == "source_cut" || in.OpenMode == "blank"
+	if strings.TrimSpace(in.Name) == "" {
+		return nil, himindjsonrpc.InvalidParams("请输入项目名称")
 	}
-	if _, ok := findTemplate(in.TemplateID); !ok {
+	if _, ok := findTemplate(in.TemplateID); !emptyProject && !ok {
 		return nil, himindjsonrpc.InvalidParams("unknown template_id")
 	}
-	if _, ok := findStyle(in.StyleID); !ok {
+	if _, ok := findStyle(in.StyleID); !emptyProject && !ok {
 		return nil, himindjsonrpc.InvalidParams("unknown style_id")
 	}
 	id := projectIDForName(in.Name)
@@ -800,10 +1314,19 @@ func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
 	if _, statErr := os.Stat(projectRoot); statErr == nil {
 		return nil, himindjsonrpc.InvalidParams("project already exists; use its project_id")
 	}
-	recipe := defaultRecipe(in.TemplateID, in.StyleID, in.Data)
+	var recipe map[string]any
+	if emptyProject {
+		in.TemplateID, in.StyleID = "", ""
+		recipe = map[string]any{"duration_seconds": 15, "canvas": map[string]any{"width": 1080, "height": 1920, "fps": 30}, "data": map[string]any{}}
+	} else {
+		recipe = defaultRecipe(in.TemplateID, in.StyleID, in.Data)
+	}
 	applyCreativeFields(recipe, in)
-	nowValue := now()
+	nowValue := nextProjectTimestamp()
 	item := project{ID: id, Name: in.Name, Description: in.Description, CreativeBrief: strings.TrimSpace(in.CreativeBrief), Template: in.TemplateID, Style: in.StyleID, CreatedAt: nowValue, UpdatedAt: nowValue, Revision: 1, Recipe: recipe}
+	if emptyProject {
+		item.Mode = in.OpenMode
+	}
 	persisted := item
 	persisted.WorkspaceRoot = ""
 	if err := writeJSON(filepath.Join(projectRoot, "project.json"), persisted); err != nil {
@@ -913,7 +1436,7 @@ func projectDuplicate(in requestInput) (any, *himindjsonrpc.Error) {
 	if strings.TrimSpace(in.CreativeBrief) != "" {
 		brief = strings.TrimSpace(in.CreativeBrief)
 	}
-	nowValue := now()
+	nowValue := nextProjectTimestamp()
 	item := project{ID: id, Name: name, Description: source.Description, CreativeBrief: brief, Template: templateID, Style: styleID, CreatedAt: nowValue, UpdatedAt: nowValue, Revision: 1, Recipe: recipe}
 	if strings.TrimSpace(in.Description) != "" {
 		item.Description = in.Description
@@ -959,7 +1482,7 @@ func applyCreativeFields(recipe map[string]any, in requestInput) {
 }
 
 func projectList(in requestInput) (any, *himindjsonrpc.Error) {
-	root, err := workspace(in.WorkspaceRoot)
+	root, err := projectWorkspace(in.WorkspaceRoot, false)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
@@ -992,10 +1515,18 @@ func projectList(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 	}
 	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].UpdatedAt > items[j].UpdatedAt ||
-			(items[i].UpdatedAt == items[j].UpdatedAt && (items[i].Name < items[j].Name ||
-				(items[i].Name == items[j].Name && (items[i].WorkspaceRoot < items[j].WorkspaceRoot ||
-					(items[i].WorkspaceRoot == items[j].WorkspaceRoot && items[i].ID < items[j].ID)))))
+		leftUpdated, leftErr := time.Parse(time.RFC3339Nano, items[i].UpdatedAt)
+		rightUpdated, rightErr := time.Parse(time.RFC3339Nano, items[j].UpdatedAt)
+		if leftErr == nil && rightErr == nil {
+			if !leftUpdated.Equal(rightUpdated) {
+				return leftUpdated.After(rightUpdated)
+			}
+		} else if items[i].UpdatedAt != items[j].UpdatedAt {
+			return items[i].UpdatedAt > items[j].UpdatedAt
+		}
+		return items[i].Name < items[j].Name ||
+			(items[i].Name == items[j].Name && (items[i].WorkspaceRoot < items[j].WorkspaceRoot ||
+				(items[i].WorkspaceRoot == items[j].WorkspaceRoot && items[i].ID < items[j].ID)))
 	})
 	workspaceRoots := make([]string, 0, len(projectRoots))
 	for _, projectRoot := range projectRoots {
@@ -1075,7 +1606,7 @@ func projectGet(in requestInput) (any, *himindjsonrpc.Error) {
 	// 让 UI 的写入操作不必再猜一次 workspace_root。
 	item.WorkspaceRoot = root
 	jobs := projectJobs(root, item.ID)
-	artifacts := projectArtifacts(root, item.ID)
+	artifacts := enrichCoverArtifacts(root, item.ID, projectArtifacts(root, item.ID))
 	storyboard := ""
 	if projectMode(item) == "code" {
 		if sourceRoot, sourceErr := sourceRootForProject(root, item); sourceErr == nil {
@@ -1083,19 +1614,39 @@ func projectGet(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 	}
 	return map[string]any{
-		"project":        item,
-		"mode":           projectMode(item),
-		"workspace_root": root,
-		"project_path":   filepath.Join(root, metadataDir, projectDir, item.ID),
-		"plan":           projectPlanForResponse(root, item),
-		"storyboard":     storyboard,
-		"jobs":           jobs,
-		"artifacts":      artifacts,
-		"latest_job":     latestJob(jobs),
-		"latest_video":   latestArtifact(artifacts, "video/"),
-		"latest_preview": latestArtifact(artifacts, "preview/"),
-		"feedback":       feedbackEntriesWithStatus(root, item.ID),
+		"project":         item,
+		"mode":            projectMode(item),
+		"workspace_root":  root,
+		"project_path":    filepath.Join(root, metadataDir, projectDir, item.ID),
+		"plan":            projectPlanForResponse(root, item),
+		"brief":           projectBriefForResponse(root, item),
+		"storyboard":      storyboard,
+		"jobs":            jobs,
+		"artifacts":       artifacts,
+		"latest_job":      latestJob(jobs),
+		"latest_video":    latestArtifact(artifacts, "video/"),
+		"latest_preview":  latestArtifact(artifacts, "preview/"),
+		"latest_cover":    latestCoverArtifact(artifacts),
+		"delivery_bundle": projectDeliveryBundle(artifacts),
+		"feedback":        feedbackEntriesWithStatus(root, item.ID),
 	}, nil
+}
+
+// projectBriefForResponse exposes the structured creative brief used by code
+// projects without mutating the project or inventing fields that are absent.
+func projectBriefForResponse(root string, item project) any {
+	if projectMode(item) == "code" {
+		if sourceRoot, err := sourceRootForProject(root, item); err == nil {
+			var brief map[string]any
+			if readJSON(filepath.Join(sourceRoot, "input", "brief.json"), &brief) == nil && len(brief) > 0 {
+				return brief
+			}
+		}
+	}
+	if goal := strings.TrimSpace(item.CreativeBrief); goal != "" {
+		return map[string]any{"goal": goal}
+	}
+	return nil
 }
 
 // projectPlanForResponse 优先返回项目里的 plan.json；
@@ -1365,6 +1916,24 @@ func jobStatus(in requestInput, stage string) (any, *himindjsonrpc.Error) {
 	if item.Stage != stage {
 		return nil, himindjsonrpc.InvalidParams("job stage mismatch")
 	}
+	if item.Adapter == "timeline-ffmpeg" {
+		if item.Status != "completed" && item.Status != "failed" && item.Status != "cancelled" {
+			updated, parseErr := time.Parse(time.RFC3339, item.UpdatedAt)
+			if parseErr != nil || time.Since(updated) > 30*time.Second {
+				item.Status, item.Message = "failed", "导出工作进程已中断，可重新导出。"
+			}
+		}
+		result := map[string]any{"job": item, "state": item.Status}
+		if item.Status == "completed" && idPattern.MatchString(item.ArtifactID) {
+			var artifactItem artifact
+			if err := readJSON(filepath.Join(root, metadataDir, artifactDir, item.ArtifactID+".mp4.json"), &artifactItem); err != nil {
+				return nil, himindjsonrpc.InternalError("导出产物记录不可用，请检查项目产物库。")
+			}
+			result["artifact"] = artifactItem
+			result["warnings"] = item.QualityReport["warnings"]
+		}
+		return result, nil
+	}
 	return map[string]any{"job": item}, nil
 }
 
@@ -1374,8 +1943,16 @@ func jobCancel(in requestInput, stage string) (any, *himindjsonrpc.Error) {
 		return nil, rpcError
 	}
 	item := result.(map[string]any)["job"].(job)
-	if item.Status == "completed" || item.Status == "failed" {
+	if item.Status == "completed" || item.Status == "failed" || item.Status == "cancelled" {
 		return map[string]any{"job": item, "cancelled": false, "message": "任务已结束，无需取消"}, nil
+	}
+	if item.Adapter == "timeline-ffmpeg" {
+		root, _ := workspace(in.WorkspaceRoot)
+		marker := filepath.Join(root, metadataDir, jobDir, item.ID+".json.cancel")
+		if err := os.WriteFile(marker, []byte("cancel\n"), 0600); err != nil {
+			return nil, himindjsonrpc.InternalError(err.Error())
+		}
+		return map[string]any{"job": item, "cancelled": false, "cancel_requested": true, "message": "已请求取消，等待导出工作进程确认"}, nil
 	}
 	item.Status = "cancelled"
 	item.UpdatedAt = now()
@@ -1464,6 +2041,11 @@ func candidateSave(in requestInput) (any, *himindjsonrpc.Error) {
 	if len(in.Evidence) == 0 {
 		return nil, himindjsonrpc.InvalidParams("evidence is required")
 	}
+	for _, ref := range in.SourceManifestRefs {
+		if _, err := loadAtelierSourceManifest(root, ref); err != nil {
+			return nil, himindjsonrpc.InvalidParams("source manifest not found: " + strings.TrimSpace(ref))
+		}
+	}
 	if in.BaseTemplateID != "" {
 		templateItem, ok := findTemplate(in.BaseTemplateID)
 		if !ok || (in.BaseTemplateVersion != "" && in.BaseTemplateVersion != templateItem.Version) {
@@ -1471,9 +2053,23 @@ func candidateSave(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 	}
 	if in.BaseStyleID != "" {
-		styleItem, ok := findStyle(in.BaseStyleID)
-		if !ok || (in.BaseStyleVersion != "" && in.BaseStyleVersion != styleItem.Version) {
-			return nil, himindjsonrpc.InvalidParams("base_style_id or version not found")
+		version := strings.TrimSpace(in.BaseStyleVersion)
+		if version == "" {
+			if _, packExists := findAssetPack(root, in.BaseStyleID, ""); packExists {
+				return nil, himindjsonrpc.InvalidParams("asset pack base_style_version is required")
+			}
+		}
+		styleItem, styleOK := findStyle(in.BaseStyleID)
+		if styleOK && version != "" && version != styleItem.Version {
+			styleOK = false
+		}
+		if !styleOK {
+			if version == "" {
+				return nil, himindjsonrpc.InvalidParams("asset pack base_style_version is required")
+			}
+			if _, packOK := findAssetPack(root, in.BaseStyleID, version); !packOK {
+				return nil, himindjsonrpc.InvalidParams("base_style_id or version not found")
+			}
 		}
 	}
 	item := candidate{
@@ -1487,6 +2083,7 @@ func candidateSave(in requestInput) (any, *himindjsonrpc.Error) {
 		Changes:             in.Changes,
 		Evidence:            in.Evidence,
 		SourceFeedbackIDs:   in.SourceFeedbackIDs,
+		SourceManifestRefs:  append([]string(nil), in.SourceManifestRefs...),
 		Status:              "proposed",
 		CreatedAt:           now(),
 	}
@@ -1591,6 +2188,9 @@ func renderStart(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
 	if strings.TrimSpace(in.Timeline.Schema) != "" || len(in.Timeline.Tracks) > 0 {
+		if in.Background {
+			return startTimelineBackgroundRender(root, in)
+		}
 		return renderTimeline(root, in)
 	}
 	if item, loadErr := loadProject(root, in.ProjectID); loadErr == nil && projectMode(item) == "code" {
@@ -1807,7 +2407,7 @@ func artifactOpen(in requestInput) (any, *himindjsonrpc.Error) {
 	var command *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		command = exec.Command("explorer.exe", target)
+		command = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", target)
 	case "darwin":
 		command = exec.Command("open", target)
 	default:
@@ -1825,9 +2425,14 @@ func artifactOpen(in requestInput) (any, *himindjsonrpc.Error) {
 	return map[string]any{"opened": true, "mode": mode, "artifact": item, "path": artifactPath}, nil
 }
 
+const (
+	maxArtifactChunkBytes  int64 = 8 << 20
+	maxInlineArtifactBytes int64 = 64 << 20
+)
+
 // artifactRead returns artifact content as base64 for inline preview/playback.
-// Videos are streamed as a Blob URL on the web side, so keep a size cap to
-// avoid moving unbounded payloads over the JSON-RPC pipe.
+// Callers that may receive large artifacts request bounded chunks via
+// offset/max_bytes so each JSON-RPC response stays below the host limit.
 func artifactRead(in requestInput) (any, *himindjsonrpc.Error) {
 	root, err := workspace(in.WorkspaceRoot)
 	if err != nil {
@@ -1835,6 +2440,12 @@ func artifactRead(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	if !idPattern.MatchString(in.ArtifactID) {
 		return nil, himindjsonrpc.InvalidParams("artifact_id is required")
+	}
+	if in.Offset < 0 {
+		return nil, himindjsonrpc.InvalidParams("offset must be zero or greater")
+	}
+	if in.MaxBytes < 0 {
+		return nil, himindjsonrpc.InvalidParams("max_bytes must be positive")
 	}
 	var item artifact
 	entries, readErr := os.ReadDir(filepath.Join(root, metadataDir, artifactDir))
@@ -1868,11 +2479,61 @@ func artifactRead(in requestInput) (any, *himindjsonrpc.Error) {
 	if statErr != nil || info.IsDir() {
 		return nil, himindjsonrpc.InvalidParams("artifact file is missing")
 	}
-	const maxInlineBytes = 64 << 20
-	if info.Size() > maxInlineBytes {
+
+	paged := in.Offset != 0 || in.MaxBytes != 0
+	if paged {
+		maxBytes := in.MaxBytes
+		if maxBytes == 0 {
+			maxBytes = maxArtifactChunkBytes
+		}
+		if maxBytes > maxArtifactChunkBytes {
+			return nil, himindjsonrpc.InvalidParams("max_bytes must not exceed 8 MiB")
+		}
+		if in.Offset > info.Size() {
+			return nil, himindjsonrpc.InvalidParams("offset exceeds artifact size")
+		}
+		file, openErr := os.Open(artifactPath)
+		if openErr != nil {
+			return map[string]any{
+				"state":     "blocked",
+				"blockers":  []map[string]any{issue("artifact_read_failed", "artifact", "产物读取失败", "重试或使用 artifact.open 打开")},
+				"retryable": true,
+			}, nil
+		}
+		defer file.Close()
+		if _, seekErr := file.Seek(in.Offset, io.SeekStart); seekErr != nil {
+			return map[string]any{
+				"state":     "blocked",
+				"blockers":  []map[string]any{issue("artifact_read_failed", "artifact", "产物读取失败", "重试或使用 artifact.open 打开")},
+				"retryable": true,
+			}, nil
+		}
+		buffer := make([]byte, int(maxBytes))
+		n, readErr := io.ReadFull(file, buffer)
+		if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
+			return map[string]any{
+				"state":     "blocked",
+				"blockers":  []map[string]any{issue("artifact_read_failed", "artifact", "产物读取失败", "重试或使用 artifact.open 打开")},
+				"retryable": true,
+			}, nil
+		}
+		content := buffer[:n]
+		nextOffset := in.Offset + int64(n)
+		return map[string]any{
+			"artifact":    item,
+			"kind":        item.Kind,
+			"size":        info.Size(),
+			"offset":      in.Offset,
+			"next_offset": nextOffset,
+			"eof":         nextOffset >= info.Size(),
+			"base64":      base64.StdEncoding.EncodeToString(content),
+		}, nil
+	}
+
+	if info.Size() > maxInlineArtifactBytes {
 		return map[string]any{
 			"state":     "blocked",
-			"blockers":  []map[string]any{issue("artifact_too_large", "artifact", "产物超过 64MB，无法内嵌播放", "使用 artifact.open 在系统应用中打开")},
+			"blockers":  []map[string]any{issue("artifact_too_large", "artifact", "产物超过 64MB，无法一次性内嵌", "使用分页参数 offset/max_bytes 读取，或调用 artifact.open 在系统应用中打开")},
 			"retryable": false,
 		}, nil
 	}
@@ -1886,7 +2547,10 @@ func artifactRead(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	return map[string]any{
 		"artifact": item,
+		"kind":     item.Kind,
 		"size":     info.Size(),
+		"offset":   int64(0),
+		"eof":      true,
 		"base64":   base64.StdEncoding.EncodeToString(content),
 	}, nil
 }
@@ -2090,6 +2754,10 @@ func loadProject(root, id string) (project, error) {
 }
 
 func makeArtifact(id, kind, path, projectID, renderer string, ready bool) (artifact, error) {
+	return makeArtifactWithLineage(id, kind, path, projectID, renderer, ready, nil)
+}
+
+func makeArtifactWithLineage(id, kind, path, projectID, renderer string, ready bool, lineage *renderLineage) (artifact, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return artifact{}, err
@@ -2098,7 +2766,20 @@ func makeArtifact(id, kind, path, projectID, renderer string, ready bool) (artif
 	if err != nil {
 		return artifact{}, err
 	}
-	item := artifact{ID: id, Kind: kind, Path: path, Size: info.Size(), SHA256: hash, ProjectID: projectID, CreatedAt: now(), Renderer: renderer, Ready: ready}
+	role := "artifact"
+	switch {
+	case strings.HasPrefix(strings.ToLower(renderer), "source"):
+		role = "source"
+	case strings.HasPrefix(kind, "video/"):
+		role = "delivery"
+	case strings.HasPrefix(kind, "image/"), strings.HasPrefix(kind, "audio/"):
+		role = "media"
+	}
+	item := artifact{ID: id, Kind: kind, Title: filepath.Base(path), Role: role, Path: path, Size: info.Size(), SHA256: hash, ProjectID: projectID, CreatedAt: now(), Renderer: renderer, Ready: ready}
+	if lineage != nil {
+		lineageSnapshot := *lineage
+		item.Lineage = &lineageSnapshot
+	}
 	if err := writeJSON(path+".json", item); err != nil {
 		return artifact{}, err
 	}
@@ -2706,7 +3387,21 @@ func fileSHA256(path string) (string, error) {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil
 }
-func now() string                { return time.Now().UTC().Format(time.RFC3339) }
+
+var projectTimestampMu sync.Mutex
+var lastProjectTimestamp time.Time
+
+func nextProjectTimestamp() string {
+	projectTimestampMu.Lock()
+	defer projectTimestampMu.Unlock()
+	current := time.Now().UTC()
+	if !current.After(lastProjectTimestamp) {
+		current = lastProjectTimestamp.Add(time.Nanosecond)
+	}
+	lastProjectTimestamp = current
+	return current.Format(time.RFC3339Nano)
+}
+func now() string                { return time.Now().UTC().Format(time.RFC3339Nano) }
 func newID(prefix string) string { return fmt.Sprintf("%s-%d", prefix, time.Now().UTC().UnixNano()) }
 func slug(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))

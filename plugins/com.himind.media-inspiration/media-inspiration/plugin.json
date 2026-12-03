@@ -1,0 +1,1265 @@
+{
+  "id": "com.himind.media-inspiration",
+  "name": "内容灵感",
+  "author": "马宝全",
+  "categories": [
+    "content-production"
+  ],
+  "description": "采集公开内容信号，按创作配置生成灵感候选，并交给自媒体创作台。",
+  "release_notes": "热点搜索、预览和采集使用应用内部动作；异常显示可操作提示并保留原始错误原因，保留每日任务。",
+  "version": "0.4.1",
+  "entry": "bin/media-inspiration.exe",
+  "runtime": "process-jsonrpc-stdio",
+  "platforms": [
+    "windows-x64"
+  ],
+  "min_agent_version": "0.3.94",
+  "governance": "optional",
+  "capabilities": [
+    {
+      "id": "media.inspiration.preset.list",
+      "description": "读取随插件提供的创作配置示例。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.config.get",
+      "description": "读取当前工作区的创作配置、来源和订阅。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.preset.apply",
+      "description": "初始化所选预设；已有创作配置保持原值。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "preset": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "preset"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.profile.upsert",
+      "description": "保存账号定位、表达偏好和推荐数量。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "positioning",
+              "creative_path",
+              "duration_seconds",
+              "daily_limit"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.source.upsert",
+      "description": "保存通用来源连接器配置。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "connector",
+              "kind",
+              "upstream_id",
+              "enabled"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "source"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.subscription.upsert",
+      "description": "保存业务订阅与查询窗口。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "subscription": {
+            "type": "object",
+            "required": [
+              "id",
+              "profile_id",
+              "source_ids",
+              "window_days"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "subscription"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.source.probe",
+      "description": "探测来源并返回真实时效和可用性。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 40,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "source_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.collect",
+      "description": "采集已启用来源，保留条目、观测口径与失败状态。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.item.import",
+      "description": "保存手工收集的内容或音乐引用。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "item": {
+            "type": "object",
+            "required": [
+              "source_id",
+              "title"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.item.list",
+      "description": "读取当前工作区的内容引用。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.context.prepare",
+      "description": "按创作配置筛选内容并生成版本化AI输入快照。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "report_date": {
+            "type": "string"
+          },
+          "refresh": {
+            "type": "boolean"
+          },
+          "item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.digest.archive",
+      "description": "校验来源与文案后事务归档；相同输入重试复用原版本。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "context_id": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "ideas": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "summary": {
+            "type": "string"
+          },
+          "generated_by": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "context_step": {
+            "type": "string"
+          },
+          "ideas_step": {
+            "type": "string"
+          },
+          "workflow_context": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.digest.list",
+      "description": "读取创作配置的每日灵感历史。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.digest.get",
+      "description": "读取固定版本日报、文案、来源及独立反馈。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "profile_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.idea.get",
+      "description": "读取指定灵感版本及当前反馈和采用记录。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idea_id": {
+            "type": "string"
+          },
+          "idea_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "profile_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "idea_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.idea.list",
+      "description": "跨日报读取灵感及收藏或忽略记录。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "feedback": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "saved",
+              "ignored"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.feedback.set",
+      "description": "独立保存收藏、忽略或恢复状态。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idea_id": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "feedback": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "saved",
+              "ignored"
+            ]
+          }
+        },
+        "required": [
+          "workspace_root",
+          "idea_id",
+          "feedback"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.adoption.prepare",
+      "description": "固定灵感和文字版本并返回可重试的创作台交接包。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idea_id": {
+            "type": "string"
+          },
+          "idea_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "copy_id": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "idea_id",
+          "idea_revision",
+          "copy_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.adoption.complete",
+      "description": "核对创作台回执后完成采用；失败保留原请求。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "adoption_id": {
+            "type": "string"
+          },
+          "receipt": {
+            "type": "object",
+            "required": [
+              "adoption_id",
+              "creative_id",
+              "creative_revision",
+              "payload_sha256"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "workspace_root",
+          "adoption_id",
+          "receipt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.adoption.list",
+      "description": "读取已完成及待重试的采用记录。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "idea_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.trend.refresh",
+      "description": "读取抖音公开热词并保存带榜单时间的观察快照。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 45,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.trend.list",
+      "description": "读取热点快照、历史、来源状态和音乐收藏或采集回执。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 45,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "topic",
+              "video",
+              "music"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile_id",
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.trend.capture",
+      "description": "归档工作流返回的视频或音乐样本；保留样本口径与失败状态。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 45,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "video",
+              "music"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "sample_step": {
+            "type": "string"
+          },
+          "workflow_context": {
+            "type": "object"
+          },
+          "receipt": {
+            "type": "object",
+            "description": "媒体库原始探索结果或采集任务回执。"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile_id",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "receipt"
+            ]
+          },
+          {
+            "required": [
+              "sample_step",
+              "workflow_context"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "media.inspiration.trend.music.save",
+      "description": "保存或取消音乐线索收藏，不下载音频。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 45,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string"
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile_id",
+          "id",
+          "saved"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.trend.music.receipt",
+      "description": "关联媒体库采集任务回执，不创建第二套下载任务。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 45,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string"
+          },
+          "sample_step": {
+            "type": "string"
+          },
+          "workflow_context": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile_id",
+          "id",
+          "sample_step",
+          "workflow_context"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.trend.video.save",
+      "description": "保存当前视频收藏",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 45,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string"
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile_id",
+          "id",
+          "saved"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.trend.video.receipt",
+      "description": "记录当前视频或原声音轨入库回执",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 45,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string"
+          },
+          "sample_step": {
+            "type": "string"
+          },
+          "workflow_context": {
+            "type": "object"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "audio",
+              "video"
+            ]
+          },
+          "receipt": {
+            "type": "object",
+            "description": "媒体库原始探索结果或采集任务回执。"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile_id",
+          "id",
+          "mode"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "receipt"
+            ]
+          },
+          {
+            "required": [
+              "sample_step",
+              "workflow_context"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "media.inspiration.video.preview",
+      "description": "按需准备平台视频的临时播放预览",
+      "availability": "local",
+      "risk_level": "read_only",
+      "timeout_seconds": 100,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "media_input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "request_id": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              }
+            },
+            "required": [
+              "url",
+              "request_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "media_input"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.video.preview.cancel",
+      "description": "停止当前视频预览加载",
+      "availability": "local",
+      "risk_level": "read_only",
+      "timeout_seconds": 10,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "media_input": {
+            "type": "object",
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              }
+            },
+            "required": [
+              "request_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "media_input"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.video.resolve",
+      "description": "解析媒体链接、格式与字幕",
+      "availability": "local",
+      "risk_level": "read_only",
+      "timeout_seconds": 90,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "media_input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "playlist": {
+                "type": "boolean"
+              },
+              "max_items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "media_input"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.video.search",
+      "description": "在平台官网搜索作品并返回可收藏及采集的稳定线索",
+      "availability": "local",
+      "risk_level": "read_only",
+      "timeout_seconds": 75,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "media_input": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "enum": [
+                  "douyin",
+                  "bilibili",
+                  "youtube"
+                ]
+              },
+              "query": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "cursor": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "request_id": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              }
+            },
+            "required": [
+              "provider",
+              "query"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "media_input"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.video.acquire",
+      "description": "创建可恢复的媒体采集任务",
+      "availability": "local",
+      "risk_level": "local_write",
+      "timeout_seconds": 20,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "media_input": {
+            "type": "object",
+            "properties": {
+              "workspace_root": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "dest_dir": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "format_id": {
+                "type": "string",
+                "description": "单个原始视频格式 ID；与仅音频和清晰度上限互斥，独立视频流需 ffmpeg 合并音轨",
+                "maxLength": 200
+              },
+              "quality": {
+                "enum": [
+                  "best",
+                  "1080p",
+                  "720p",
+                  "480p"
+                ]
+              },
+              "audio_only": {
+                "type": "boolean"
+              },
+              "subtitles": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 50
+                }
+              },
+              "playlist": {
+                "type": "boolean"
+              },
+              "max_items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "max_bytes": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 17179869184
+              },
+              "overwrite": {
+                "type": "boolean"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "thumbnail": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "extractor": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "duration_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "mode": {
+                "enum": [
+                  "save",
+                  "import"
+                ]
+              },
+              "library_id": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "idempotency_key": {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 8
+              },
+              "remote_id": {
+                "maxLength": 80,
+                "type": "string"
+              },
+              "purpose": {
+                "enum": [
+                  "bgm"
+                ]
+              }
+            },
+            "required": [
+              "url",
+              "idempotency_key"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "media_input"
+        ],
+        "additionalProperties": false
+      },
+      "approval_required": true
+    },
+    {
+      "id": "media.inspiration.video.acquisition.status",
+      "description": "读取采集任务状态",
+      "availability": "local",
+      "risk_level": "read_only",
+      "timeout_seconds": 20,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "media_input": {
+            "type": "object",
+            "required": [
+              "job_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "job_id": {
+                "pattern": "^acq-[a-f0-9]{32}$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "media_input"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "permissions": [
+    "filesystem.workspace.read",
+    "filesystem.workspace.write",
+    "network.http"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "media.inspiration.config.get",
+        "title": "查看灵感配置"
+      }
+    ],
+    "views": [
+      {
+        "id": "media.inspiration.main",
+        "title": "内容灵感",
+        "location": "plugin_navigation",
+        "entry": "ui/index.html",
+        "short_title": "灵感",
+        "icon": "lightbulb",
+        "quick_access": true,
+        "order": 9,
+        "external_capabilities": [
+          "media.workbench.creative.import-seed",
+          "media-library.repository.list"
+        ]
+      }
+    ]
+  },
+  "distribution_targets": [
+    "workbench",
+    "github"
+  ],
+  "capability_dependencies": [
+    "media-library.remote.preview",
+    "media-library.remote.preview.cancel",
+    "media-library.remote.resolve",
+    "media-library.discovery.search",
+    "media-library.acquisition.start",
+    "media-library.acquisition.status"
+  ],
+  "package_role": "application"
+}

@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -229,6 +230,110 @@ func qualityVisual(in requestInput) (any, *himindjsonrpc.Error) {
 	return report, nil
 }
 
+// recordVisualQualityArtifact persists a QA verdict only after verifying that
+// the requested artifact still resolves to the exact file/hash that was tested.
+// The caller re-runs QA immediately before this helper, so a stale artifact can
+// never inherit a newer or sibling render's verdict.
+func recordVisualQualityArtifact(root, projectID, artifactID, expectedSHA256 string, report visualReport) (artifact, *himindjsonrpc.Error) {
+	projectID = strings.TrimSpace(projectID)
+	artifactID = strings.TrimSpace(artifactID)
+	expectedSHA256 = strings.ToLower(strings.TrimSpace(expectedSHA256))
+	if !idPattern.MatchString(projectID) || !idPattern.MatchString(artifactID) {
+		return artifact{}, himindjsonrpc.InvalidParams("project_id and artifact_id are required")
+	}
+	if !validAtelierSHA256(expectedSHA256) {
+		return artifact{}, himindjsonrpc.InvalidParams("expected_sha256 must be a 64-character SHA-256")
+	}
+	item, metadataPath := findProjectArtifact(root, projectID, artifactID)
+	if metadataPath == "" {
+		return artifact{}, himindjsonrpc.InvalidParams("artifact not found: " + artifactID)
+	}
+	if !item.Ready || !strings.HasPrefix(item.Kind, "video/") {
+		return artifact{}, himindjsonrpc.InvalidParams("a ready video artifact is required")
+	}
+	artifactPath := filepath.Join(root, metadataDir, artifactDir)
+	unlock, lockErr := acquireFilePathLock(filepath.Join(artifactPath, artifactID+".quality.lock"), 5*time.Second)
+	if lockErr != nil {
+		return artifact{}, himindjsonrpc.InternalError(lockErr.Error())
+	}
+	defer unlock()
+	item, metadataPath = findProjectArtifact(root, projectID, artifactID)
+	if metadataPath == "" || !item.Ready || !strings.HasPrefix(item.Kind, "video/") {
+		return artifact{}, himindjsonrpc.InvalidParams("artifact changed before quality could be recorded")
+	}
+	actualSHA256, err := fileSHA256(item.Path)
+	if err != nil {
+		return artifact{}, himindjsonrpc.InvalidParams("artifact file is unreadable: " + err.Error())
+	}
+	if !strings.EqualFold(actualSHA256, item.SHA256) {
+		return artifact{}, himindjsonrpc.InvalidParams("artifact file sha256 no longer matches its registration")
+	}
+	if !strings.EqualFold(actualSHA256, expectedSHA256) {
+		return artifact{}, himindjsonrpc.InvalidParams("artifact changed after quality inspection; run quality again")
+	}
+	jobItem := job{}
+	applyVisualQuality(&jobItem, report)
+	item.QualityStatus = jobItem.QualityStatus
+	item.QualityReport = jobItem.QualityReport
+	item.QualityReport["artifact_id"] = item.ID
+	item.QualityReport["artifact_path"] = workspaceRelativePath(root, item.Path)
+	item.QualityReport["artifact_sha256"] = actualSHA256
+	item.QualityReport["checked_at"] = now()
+	if err := writeJSON(metadataPath, item); err != nil {
+		return artifact{}, himindjsonrpc.InternalError(err.Error())
+	}
+	return item, nil
+}
+
+func findProjectArtifact(root, projectID, artifactID string) (artifact, string) {
+	entries, err := os.ReadDir(filepath.Join(root, metadataDir, artifactDir))
+	if err != nil {
+		return artifact{}, ""
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		path := filepath.Join(root, metadataDir, artifactDir, entry.Name())
+		var item artifact
+		if readJSON(path, &item) == nil && item.ProjectID == projectID && item.ID == artifactID {
+			return item, path
+		}
+	}
+	return artifact{}, ""
+}
+func qualityArtifactRecord(in requestInput) (any, *himindjsonrpc.Error) {
+	root, err := workspace(in.WorkspaceRoot)
+	if err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	projectID := strings.TrimSpace(in.ProjectID)
+	artifactID := strings.TrimSpace(in.ArtifactID)
+	if !idPattern.MatchString(projectID) || !idPattern.MatchString(artifactID) {
+		return nil, himindjsonrpc.InvalidParams("project_id and artifact_id are required")
+	}
+	expectedSHA256 := strings.ToLower(strings.TrimSpace(in.SHA256))
+	if !validAtelierSHA256(expectedSHA256) {
+		return nil, himindjsonrpc.InvalidParams("sha256 is required")
+	}
+	item, metadataPath := findProjectArtifact(root, projectID, artifactID)
+	if metadataPath == "" {
+		return nil, himindjsonrpc.InvalidParams("artifact not found: " + artifactID)
+	}
+	qualityValue, qualityErr := qualityVisual(requestInput{WorkspaceRoot: root, ProjectID: projectID, VideoPath: item.Path, Times: in.Times})
+	if qualityErr != nil {
+		return nil, qualityErr
+	}
+	report, ok := qualityValue.(visualReport)
+	if !ok {
+		return nil, himindjsonrpc.InternalError("quality returned an unexpected result")
+	}
+	recorded, recordErr := recordVisualQualityArtifact(root, projectID, artifactID, expectedSHA256, report)
+	if recordErr != nil {
+		return nil, recordErr
+	}
+	return map[string]any{"state": "recorded", "artifact": recorded, "quality": report}, nil
+}
 func applyVisualQuality(item *job, report visualReport) {
 	item.QualityStatus = "passed"
 	if !report.OK {

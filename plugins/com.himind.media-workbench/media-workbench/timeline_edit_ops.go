@@ -37,12 +37,17 @@ func timelineRoll(doc timelineDoc, command timelineCommand) (timelineDoc, []stri
 		return doc, []string{"ROLL_DURATION_INVALID"}
 	}
 	if track.Kind != "subtitle" {
+		newLeftSourceOut := left.SourceOutFrame
 		if left.SourceInFrame+newLeftDuration > left.SourceOutFrame {
-			left.SourceOutFrame = left.SourceInFrame + newLeftDuration
+			newLeftSourceOut = left.SourceInFrame + newLeftDuration
+			if !timelineSourceEndWithinMedia(doc, track.Kind, left.MediaID, newLeftSourceOut) {
+				return doc, []string{"CLIP_SOURCE_RANGE_INVALID: " + left.ID}
+			}
 		}
 		if right.SourceInFrame+delta < 0 || right.SourceInFrame+delta+newRightDuration > right.SourceOutFrame {
 			return doc, []string{"ROLL_SOURCE_EXHAUSTED"}
 		}
+		left.SourceOutFrame = newLeftSourceOut
 		right.SourceInFrame += delta
 	}
 	left.DurationFrames = newLeftDuration
@@ -74,6 +79,9 @@ func timelineSlip(doc timelineDoc, command timelineCommand) (timelineDoc, []stri
 	newOut := clip.SourceOutFrame + delta
 	if newIn < 0 || newOut <= newIn {
 		return doc, []string{"SLIP_SOURCE_OUT_OF_BOUNDS"}
+	}
+	if track.Kind != "subtitle" && !timelineSourceEndWithinMedia(doc, track.Kind, clip.MediaID, newOut) {
+		return doc, []string{"CLIP_SOURCE_RANGE_INVALID: " + clip.ID}
 	}
 	clip.SourceInFrame = newIn
 	clip.SourceOutFrame = newOut
@@ -114,10 +122,16 @@ func timelineSlide(doc timelineDoc, command timelineCommand) (timelineDoc, []str
 		if prev.DurationFrames-delta <= 0 {
 			return doc, []string{"SLIDE_PREVIOUS_TOO_SHORT"}
 		}
-		prev.DurationFrames += delta
-		if track.Kind != "subtitle" && prev.SourceInFrame+prev.DurationFrames > prev.SourceOutFrame {
-			prev.SourceOutFrame = prev.SourceInFrame + prev.DurationFrames
+		newPrevDuration := prev.DurationFrames + delta
+		newPrevSourceOut := prev.SourceOutFrame
+		if track.Kind != "subtitle" && prev.SourceInFrame+newPrevDuration > prev.SourceOutFrame {
+			newPrevSourceOut = prev.SourceInFrame + newPrevDuration
+			if !timelineSourceEndWithinMedia(doc, track.Kind, prev.MediaID, newPrevSourceOut) {
+				return doc, []string{"CLIP_SOURCE_RANGE_INVALID: " + prev.ID}
+			}
 		}
+		prev.DurationFrames = newPrevDuration
+		prev.SourceOutFrame = newPrevSourceOut
 	} else if newStart < oldStart {
 		return doc, []string{"SLIDE_PREVIOUS_GAP"}
 	}
@@ -208,6 +222,9 @@ func timelineUpdateClip(doc timelineDoc, command timelineCommand) (timelineDoc, 
 		return doc, []string{"CLIP_NOT_FOUND: " + clipID}
 	}
 	current := track.Clips[clipIndex]
+	if track.Locked {
+		return doc, []string{"TRACK_LOCKED: " + track.ID}
+	}
 	if current.Locked {
 		return doc, []string{"CLIP_LOCKED: " + current.ID}
 	}
@@ -233,6 +250,12 @@ func timelineUpdateClip(doc timelineDoc, command timelineCommand) (timelineDoc, 
 	if track.Kind != "subtitle" && replacement.MediaID == "" {
 		return doc, []string{"CLIP_MEDIA_REQUIRED: " + current.ID}
 	}
+	if track.Kind != "subtitle" && (replacement.SourceInFrame < 0 || replacement.SourceOutFrame <= replacement.SourceInFrame) {
+		return doc, []string{"CLIP_SOURCE_RANGE_INVALID: " + current.ID}
+	}
+	if track.Kind != "subtitle" && (replacement.MediaID != current.MediaID || replacement.SourceOutFrame > current.SourceOutFrame) && !timelineSourceEndWithinMedia(doc, track.Kind, replacement.MediaID, replacement.SourceOutFrame) {
+		return doc, []string{"CLIP_SOURCE_RANGE_INVALID: " + current.ID}
+	}
 	track.Clips[clipIndex] = replacement
 	return doc, nil
 }
@@ -244,6 +267,40 @@ func timelineMediaRefIndex(doc timelineDoc, mediaID string) int {
 		}
 	}
 	return -1
+}
+
+func timelineSourceDurationSeconds(media timelineMediaRef, trackKind string) float64 {
+	if media.Kind == "image" {
+		return 0
+	}
+	switch trackKind {
+	case "video":
+		return media.VideoDurationSeconds
+	case "audio":
+		return media.AudioDurationSeconds
+	default:
+		return 0
+	}
+}
+
+func timelineSourceEndWithinMedia(doc timelineDoc, trackKind, mediaID string, sourceOutFrame int) bool {
+	if doc.Timebase.Num <= 0 || doc.Timebase.Den <= 0 {
+		return true
+	}
+	mediaIndex := timelineMediaRefIndex(doc, mediaID)
+	if mediaIndex < 0 {
+		return true
+	}
+	durationSeconds := timelineSourceDurationSeconds(doc.Media[mediaIndex], trackKind)
+	if durationSeconds <= 0 || math.IsInf(durationSeconds, 0) || math.IsNaN(durationSeconds) {
+		return true
+	}
+	// SourceOutFrame is exclusive, so include frames whose start is before the media end.
+	maxSourceFrameFloat := math.Ceil(durationSeconds*float64(doc.Timebase.Num)/float64(doc.Timebase.Den) - 1e-9)
+	if maxSourceFrameFloat > float64(int(^uint(0)>>1)) {
+		return true
+	}
+	return sourceOutFrame <= int(maxSourceFrameFloat)
 }
 
 func timelineClipIDs(doc timelineDoc, clipID string) []string {
@@ -377,6 +434,10 @@ func timelineTrimEdge(doc timelineDoc, command timelineCommand) (timelineDoc, []
 	if edge == "left" {
 		newStart = clip.StartFrame + delta
 		newDuration = clip.DurationFrames - delta
+		if command.Ripple {
+			// Ripple head trimming changes source content at a fixed timeline anchor.
+			newStart = clip.StartFrame
+		}
 	} else {
 		newDuration = clip.DurationFrames + delta
 	}
@@ -386,19 +447,45 @@ func timelineTrimEdge(doc timelineDoc, command timelineCommand) (timelineDoc, []
 	if newDuration <= 0 {
 		return doc, []string{"TRIM_DURATION_INVALID"}
 	}
+	sourceIn, sourceOut := clip.SourceInFrame, clip.SourceOutFrame
 	if track.Kind != "subtitle" {
-		sourceIn := clip.SourceInFrame
-		if edge == "left" {
-			sourceIn += delta
+		speed := clipSpeed(*clip)
+		sourceDuration := int(math.Round(float64(newDuration) * speed))
+		if sourceDuration < 1 {
+			sourceDuration = 1
 		}
-		if sourceIn < 0 || sourceIn+newDuration > clip.SourceOutFrame && edge == "left" {
+		if edge == "left" {
+			// Keep the untouched right edge fixed. Recompute the left edge from
+			// the rounded source duration so fractional speeds cannot trim both ends.
+			sourceOut = clip.SourceOutFrame
+			sourceIn = sourceOut - sourceDuration
+		} else {
+			sourceOut = sourceIn + sourceDuration
+		}
+		if edge == "right" && delta > 0 && !timelineSourceEndWithinMedia(doc, track.Kind, clip.MediaID, sourceOut) {
+			return doc, []string{"CLIP_SOURCE_RANGE_INVALID: " + clip.ID}
+		}
+		if sourceIn < 0 || sourceOut <= sourceIn {
 			return doc, []string{"CLIP_SOURCE_RANGE_INVALID: " + clip.ID}
 		}
 	}
+	oldStart, oldEnd := clip.StartFrame, clipEnd(*clip)
+	shift := newDuration - clip.DurationFrames
 	for ci := range track.Clips {
 		other := track.Clips[ci]
 		if other.ID == clip.ID {
 			continue
+		}
+		if command.Ripple {
+			if other.StartFrame < oldEnd && clipEnd(other) > oldStart {
+				return doc, []string{"CLIP_RIPPLE_OVERLAP: " + other.ID}
+			}
+			if other.StartFrame >= oldEnd {
+				if other.Locked {
+					return doc, []string{"CLIP_LOCKED: " + other.ID}
+				}
+				other.StartFrame += shift
+			}
 		}
 		if newStart < clipEnd(other) && other.StartFrame < newStart+newDuration {
 			return doc, []string{"CLIP_OVERLAP: " + other.ID + " / " + clip.ID}
@@ -406,11 +493,16 @@ func timelineTrimEdge(doc timelineDoc, command timelineCommand) (timelineDoc, []
 	}
 	clip.StartFrame = newStart
 	clip.DurationFrames = newDuration
-	if edge == "left" && track.Kind != "subtitle" {
-		clip.SourceInFrame += delta
+	if track.Kind != "subtitle" {
+		clip.SourceInFrame = sourceIn
+		clip.SourceOutFrame = sourceOut
 	}
-	if edge == "right" && track.Kind != "subtitle" && clip.SourceInFrame+clip.DurationFrames > clip.SourceOutFrame {
-		clip.SourceOutFrame = clip.SourceInFrame + clip.DurationFrames
+	if command.Ripple {
+		for ci := range track.Clips {
+			if track.Clips[ci].ID != clip.ID && track.Clips[ci].StartFrame >= oldEnd {
+				track.Clips[ci].StartFrame += shift
+			}
+		}
 	}
 	sortTrackClips(track)
 	return doc, nil

@@ -1,28 +1,42 @@
-const W = 1080, H = 1920, FPS = 30, DURATION = 10;
+const W = 1080, H = 1920, FPS = 30;
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 const DEFAULT = {
-  title: '把此刻唱完',
-  artist: 'HIMIND / LIVE SESSION',
-  lyrics: [
-    {text: '灯光落下之前', start: 1.2, end: 2.8},
-    {text: '我们把故事写成旋律', start: 2.8, end: 4.5},
-    {text: '每一句都在靠近', start: 4.5, end: 6.2},
-    {text: '把此刻留在画面里', start: 6.2, end: 7.9},
-    {text: '然后继续向前', start: 7.9, end: 9.4},
-  ],
+  title: '歌词卡拉 OK',
+  artist: 'HIMIND / LYRIC VISUAL',
   source: 'HIMIND KARAOKE',
 };
-let DATA = DEFAULT;
-async function loadData() {
-  try {
-    const response = await fetch('/input/data.json', {cache: 'no-store'});
-    if (response.ok) {
-      const value = await response.json();
-      const lyrics = Array.isArray(value.lyrics) ? value.lyrics.slice(0, 8).filter((x) => x && x.text).map((x) => ({text:String(x.text), start:Number(x.start || 0), end:Number(x.end || 0)})) : [];
-      DATA = {title:String(value.title || DEFAULT.title), artist:String(value.artist || DEFAULT.artist), lyrics:lyrics.length ? lyrics : DEFAULT.lyrics, source:String(value.source || DEFAULT.source)};
+let DATA = {...DEFAULT, subtitles: []};
+let DURATION = 10;
+
+function normalizeData(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('歌词输入必须是 JSON 对象');
+  const duration = value.duration;
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 1 || duration > 300) {
+    throw new Error('歌词输入 duration 必须在 1–300 秒之间');
+  }
+  if (!Array.isArray(value.subtitles) || value.subtitles.length === 0 || value.subtitles.length > 1000) {
+    throw new Error('歌词输入 subtitles 必须包含 1–1000 条歌词');
+  }
+  const subtitles = value.subtitles.map((cue, index) => {
+    if (!cue || typeof cue !== 'object' || Array.isArray(cue)) throw new Error(`第 ${index + 1} 条歌词格式无效`);
+    const {start, end, text} = cue;
+    if (typeof start !== 'number' || !Number.isFinite(start) || typeof end !== 'number' || !Number.isFinite(end)
+      || start < 0 || end <= start || end > duration || typeof text !== 'string' || !text.trim()) {
+      throw new Error(`第 ${index + 1} 条歌词时间或文本无效`);
     }
-  } catch { DATA = DEFAULT; }
+    return {text, start, end};
+  });
+  return {duration, subtitles};
+}
+
+async function loadData() {
+  const response = await fetch('/input/data.json', {cache: 'no-store'});
+  if (!response.ok) throw new Error('缺少 input/data.json；请先从创作稿生成歌词时间轴');
+  const value = await response.json();
+  const normalized = normalizeData(value);
+  DATA = {...DEFAULT, ...normalized};
+  DURATION = normalized.duration;
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (v) => 1 - Math.pow(1 - clamp(v, 0, 1), 3);
@@ -41,8 +55,8 @@ function header(t) {
   ctx.strokeStyle = 'rgba(255,95,162,.55)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(W/2 - 180, 314); ctx.lineTo(W/2 + 180, 314); ctx.stroke(); ctx.restore();
 }
 function currentIndex(t) {
-  for (let i = 0; i < DATA.lyrics.length; i++) if (t >= DATA.lyrics[i].start && t <= DATA.lyrics[i].end) return i;
-  let last = -1; for (let i = 0; i < DATA.lyrics.length; i++) if (t >= DATA.lyrics[i].start) last = i;
+  for (let i = 0; i < DATA.subtitles.length; i++) if (t >= DATA.subtitles[i].start && t <= DATA.subtitles[i].end) return i;
+  let last = -1; for (let i = 0; i < DATA.subtitles.length; i++) if (t >= DATA.subtitles[i].start) last = i;
   return last;
 }
 function lyricLine(line, y, size, alpha, progress, active) {
@@ -54,10 +68,10 @@ function lyricLine(line, y, size, alpha, progress, active) {
 }
 function lyrics(t) {
   const index = currentIndex(t); if (index < 0) return;
-  const current = DATA.lyrics[index];
+  const current = DATA.subtitles[index];
   const progress = current.end > current.start ? (t - current.start) / (current.end - current.start) : 0;
-  for (let i = Math.max(0, index - 2); i < Math.min(DATA.lyrics.length, index + 3); i++) {
-    const line = DATA.lyrics[i]; const distance = Math.abs(i - index);
+  for (let i = Math.max(0, index - 2); i < Math.min(DATA.subtitles.length, index + 3); i++) {
+    const line = DATA.subtitles[i]; const distance = Math.abs(i - index);
     const y = 900 + (i - index) * 120;
     const size = distance === 0 ? 58 : distance === 1 ? 38 : 30;
     const alpha = distance === 0 ? 1 : distance === 1 ? 0.48 : 0.20;
@@ -81,7 +95,8 @@ function progress(t) {
   ctx.fillStyle = 'rgba(248,243,255,.12)'; ctx.fillRect(90, 1600, W - 180, 8);
   const g = ctx.createLinearGradient(90, 0, W - 90, 0); g.addColorStop(0, C.cyan); g.addColorStop(0.5, C.pink); g.addColorStop(1, C.violet);
   ctx.fillStyle = g; ctx.fillRect(90, 1600, (W - 180) * p, 8);
-  ctx.fillStyle = C.muted; ctx.font = '500 17px "Courier New",monospace'; ctx.fillText(`00:${String(Math.floor(t)).padStart(2,'0')} / 00:10`, 90, 1640);
+  const formatTime = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+  ctx.fillStyle = C.muted; ctx.font = '500 17px "Courier New",monospace'; ctx.fillText(`${formatTime(t)} / ${formatTime(DURATION)}`, 90, 1640);
   ctx.textAlign = 'right'; ctx.fillText('HIMIND / KARAOKE', W - 90, 1640);
   ctx.textAlign = 'left'; ctx.fillStyle = C.pink; ctx.fillRect(90, 1780, 220, 5);
   ctx.fillStyle = C.ink; ctx.font = '600 18px "Courier New",monospace'; ctx.fillText(DATA.source, 90, 1820); ctx.restore();
@@ -90,4 +105,5 @@ function renderAt(t) {
   const time = clamp(t, 0, DURATION); ctx.clearRect(0, 0, W, H); bg(time); header(time); lyrics(time); waveform(time); progress(time);
 }
 window.renderAt = renderAt; window.__DURATION__ = DURATION; window.__FPS__ = FPS;
-loadData().then(() => document.fonts.ready.then(() => { renderAt(0); window.__READY__ = true; }));
+loadData().then(() => document.fonts.ready.then(() => { window.__DURATION__ = DURATION; renderAt(0); window.__READY__ = true; }))
+  .catch((error) => { window.__RENDER_ERROR__ = String(error?.message || error); window.__READY__ = true; });

@@ -2,11 +2,41 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
 )
+
+func TestShotProduceExternalAssetRecordsManifest(t *testing.T) {
+	root := t.TempDir()
+	item := seedShotCreative(t, root)
+	sourceDir := t.TempDir()
+	source := filepath.Join(sourceDir, "generated.svg")
+	if err := os.WriteFile(source, []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#334455"/></svg>`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	result, rpcErr := handle(himindjsonrpc.Request{Method: "media.workbench.shot.produce", Params: mustJSON(t, map[string]any{
+		"workspace_root": root, "creative_id": item.ID, "shot_id": "shot1", "path": source,
+		"provider": "ai.image", "model": "doubao-seedream-5.0-pro", "prompt": "external generated keyframe",
+		"reference_assets": []string{"asset-char1-front"},
+		"manifest":         map[string]any{"service_id": "ark-agent-plan", "seed": 9, "license": "original"},
+	})})
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	payload := result.(map[string]any)
+	if payload["state"] != "attached" {
+		t.Fatalf("external produce should attach asset: %#v", payload)
+	}
+	updated := payload["creative"].(creativePackage)
+	shots := asMapSlice(asMap(updated.Storyboard)["shots"])
+	manifest := asMap(shots[0]["generation_manifest"])
+	if asString(manifest["service_id"]) != "ark-agent-plan" || asInt(manifest["seed"]) != 9 || asString(manifest["prompt"]) != "external generated keyframe" {
+		t.Fatalf("generation manifest missing: %#v", manifest)
+	}
+}
 
 func TestShotProduceMockImageAndStatus(t *testing.T) {
 	root := t.TempDir()

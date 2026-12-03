@@ -101,7 +101,7 @@ function JsonField({
     <div className="flex flex-col gap-1">
       <textarea
         className="w-full resize-y rounded-md p-2 font-mono leading-relaxed"
-        style={{background: 'var(--ink-950)', border: `1px solid ${error ? 'var(--err)' : 'var(--line)'}`, color: 'var(--fg)', minHeight: compact ? 62 : 130, fontSize: 10.5}}
+        style={{background: 'var(--ink-950)', border: `1px solid ${error ? 'var(--err)' : 'var(--line)'}`, color: 'var(--fg)', minHeight: compact ? 62 : 130, fontSize: 12}}
         value={text}
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
@@ -211,12 +211,14 @@ export function StoryboardEditor({
   shots,
   onSaved,
   onPreview,
+  onSelectionChange,
 }: {
   detail: ProjectDetail;
   workspace: string;
   shots: CatalogOption[];
   onSaved: () => Promise<void>;
   onPreview: () => void;
+  onSelectionChange?: (index: number | null) => void;
 }) {
   const recipe = detail.project.recipe as Recipe;
   const projectId = detail.project.id;
@@ -241,6 +243,10 @@ export function StoryboardEditor({
 
   const selectedItem = items[selected] ?? null;
   const total = sumDuration(items);
+
+  useEffect(() => {
+    onSelectionChange?.(selected >= 0 ? selected : null);
+  }, [selected, onSelectionChange]);
 
   const shotTypes = useMemo(
     () => Array.from(new Set(items.map((item) => item.shot).filter(Boolean))),
@@ -470,7 +476,7 @@ export function StoryboardEditor({
                   data-shot-index={index}
                   className="mb-1 flex w-full items-start gap-2 rounded-md px-2 py-2 text-left"
                   data-active={selected === index}
-                  style={{background: selected === index ? 'var(--accent-soft)' : 'transparent', border: `1px solid ${selected === index ? 'rgba(90,169,255,.22)' : 'transparent'}`, borderLeft: `3px solid ${shotTone(index)}`}}
+                  style={{background: selected === index ? 'var(--accent-soft)' : 'transparent', border: `1px solid ${selected === index ? 'var(--accent-line)' : 'transparent'}`, borderLeft: `3px solid ${shotTone(index)}`}}
                   onClick={() => setSelected(index)}
                   onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelected(index); }}
                 >
@@ -512,7 +518,7 @@ export function StoryboardEditor({
             <select className="field min-w-0 flex-1" value={addShot} onChange={(event) => setAddShot(event.target.value)}>
               {orderedShots.map((shot) => (
                 <option key={shot.id} value={shot.id} disabled={shot.status !== 'ready'}>
-                  {shot.name ?? shot.id}{shot.status !== 'ready' ? `（${shot.status}）` : ''}
+                  {shot.name ?? shot.id}{shot.status !== 'ready' ? '（暂不可用）' : ''}
                 </option>
               ))}
             </select>
@@ -562,12 +568,12 @@ export function StoryboardEditor({
               </div>
 
               <div>
-                <SectionLabel trailing={<span className="font-mono text-[9.5px]">{schema ? 'schema' : 'JSON'}</span>}>镜头数据</SectionLabel>
+                <SectionLabel trailing={<span className="text-[9.5px]">{schema ? '表单' : '高级'}</span>}>画面内容</SectionLabel>
                 {!schema || !properties ? (
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center gap-1.5 text-[10.5px]" style={{color: 'var(--fg-dim)'}}>
                       <AlertTriangle size={11} />
-                      该镜头没有声明可渲染的字段结构，使用原始 JSON 编辑。
+                      这个镜头暂时没有可视化表单，请在高级设置中编辑。
                     </div>
                     <JsonField key={`${selected}-${selectedItem.shot}-raw`} value={selectedItem.data ?? {}} onChange={(next) => updateItem(selected, {data: (next as Record<string, unknown>) ?? {}})} />
                   </div>

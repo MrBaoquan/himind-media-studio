@@ -134,6 +134,15 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+func stableJSONSHA256(value any) (string, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
 
 func firstNonEmpty(values ...string) string {
@@ -210,4 +219,11 @@ func issue(code, stage, message, remediation string) map[string]any {
 		"code": code, "stage": stage, "message": message,
 		"remediation": remediation, "retryable": true,
 	}
+}
+
+func asBool(value any) bool {
+	if result, ok := value.(bool); ok {
+		return result
+	}
+	return strings.EqualFold(strings.TrimSpace(asString(value)), "true")
 }

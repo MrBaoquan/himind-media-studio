@@ -76,6 +76,59 @@ func TestParseLoudnormJSON(t *testing.T) {
 	}
 }
 
+func TestVoicePreviewCacheIsDeterministicAndRejectsTampering(t *testing.T) {
+	root := t.TempDir()
+	rate, volume, speed := 4, 100, 1.1
+	in := requestInput{
+		VoiceProvider: "agent:fish-audio", Voice: "voice-1", VoiceModel: "s2.1-pro-free",
+		VoiceLicense: "Fish Audio provider terms", VoiceRate: &rate, VoiceVolume: &volume,
+		VoiceSpeed: &speed, VoiceFormat: "wav",
+		Value: map[string]any{"text": "你好，试听。", "preview": true},
+	}
+	path, metadataPath, err := voicePreviewCachePaths(root, in, in.VoiceProvider, "你好，试听。")
+	if err != nil {
+		t.Fatal(err)
+	}
+	samePath, sameMetadataPath, err := voicePreviewCachePaths(root, in, in.VoiceProvider, "你好，试听。")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != samePath || metadataPath != sameMetadataPath {
+		t.Fatal("identical preview requests must share one cache entry")
+	}
+	otherPath, _, err := voicePreviewCachePaths(root, in, in.VoiceProvider, "换一句试听。")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path == otherPath {
+		t.Fatal("different preview text must not reuse the same cache entry")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("cached-audio"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := fileSHA256(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip := voiceClip{Text: "你好，试听。", Path: workspaceRelativePath(root, path), Provider: in.VoiceProvider, Voice: in.Voice, SHA256: hash}
+	if err := saveVoicePreviewCache(path, metadataPath, clip); err != nil {
+		t.Fatal(err)
+	}
+	loaded, ok := loadVoicePreviewCache(path, metadataPath)
+	if !ok || loaded.SHA256 != hash {
+		t.Fatalf("expected cache hit, got %+v ok=%v", loaded, ok)
+	}
+	if err := os.WriteFile(path, []byte("tampered"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadVoicePreviewCache(path, metadataPath); ok {
+		t.Fatal("tampered preview audio must not be served from cache")
+	}
+}
+
 func TestAudioRuntimeCatalogPinsArtifacts(t *testing.T) {
 	runtimeItem, err := findAudioRuntime("piper")
 	if err != nil {

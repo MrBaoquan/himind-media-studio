@@ -118,6 +118,11 @@ async function openPage(browser, port) {
   await page.setViewport({width: WIDTH, height: HEIGHT, deviceScaleFactor: 1});
   await page.goto(`http://127.0.0.1:${port}/reel/index.html`, {waitUntil: 'networkidle0'});
   await page.waitForFunction('window.__READY__ === true', {timeout: 30000});
+  const renderError = await page.evaluate(() => window.__RENDER_ERROR__ || '');
+  if (renderError) {
+    await page.close();
+    throw new Error(renderError);
+  }
   return page;
 }
 
@@ -177,12 +182,21 @@ async function main() {
   try {
     if (args.frames) {
       const frameDir = path.resolve(ROOT, args['frames-dir'] || 'out/frames');
-      await mkdir(frameDir, {recursive: true});
-      const duration = Number(args.duration || 10);
       const workers = Math.max(1, Number(args.workers || 1));
+      const pages = await Promise.all(Array.from({length: workers}, () => openPage(browser, port)));
+      const duration = Number(await pages[0].evaluate(() => window.__DURATION__));
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error('renderer did not provide a valid duration');
+      if (args.duration !== undefined) {
+        const requestedDuration = Number(args.duration);
+        if (!Number.isFinite(requestedDuration) || Math.abs(requestedDuration - duration) > 1e-6) {
+          throw new Error(`render duration ${requestedDuration} does not match input/data.json duration ${duration}`);
+        }
+      }
+      // A shortened duration or changed resolution must not reuse stale frame files.
+      await rm(frameDir, {recursive: true, force: true});
+      await mkdir(frameDir, {recursive: true});
       const total = Math.round(duration * FPS);
       const frameFormat = String(args['frame-format'] || 'png').toLowerCase() === 'jpg' ? 'jpg' : 'png';
-      const pages = await Promise.all(Array.from({length: workers}, () => openPage(browser, port)));
       let next = 0;
       let done = 0;
       const started = Date.now();

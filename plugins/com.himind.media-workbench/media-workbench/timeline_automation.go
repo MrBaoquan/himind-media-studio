@@ -156,14 +156,22 @@ func subtitleTrackFromCues(doc timelineDoc, cues []subtitleCue) timelineTrack {
 		den = 1
 	}
 	clips := make([]timelineClip, 0, len(cues))
-	for index, cue := range cues {
+	for _, cue := range cues {
 		start := int(math.Round(cue.Start * float64(fps) / float64(den)))
 		end := int(math.Round(cue.End * float64(fps) / float64(den)))
+		if doc.DurationFrames > 0 {
+			if start >= doc.DurationFrames {
+				continue
+			}
+			if end > doc.DurationFrames {
+				end = doc.DurationFrames
+			}
+		}
 		if end <= start {
 			end = start + 1
 		}
 		clips = append(clips, timelineClip{
-			ID: fmt.Sprintf("subtitle-%03d", index+1), TrackID: "S1", StartFrame: start,
+			ID: fmt.Sprintf("subtitle-%03d", len(clips)+1), TrackID: "S1", StartFrame: start,
 			DurationFrames: end - start, Text: strings.TrimSpace(cue.Text),
 		})
 	}
@@ -176,7 +184,7 @@ func timelineSubtitleAttachCapability(in requestInput) (any, *himindjsonrpc.Erro
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	doc := in.Timeline
+	doc := timelineEditCopy(in.Timeline)
 	if len(doc.Tracks) == 0 && strings.TrimSpace(in.ProjectID) != "" {
 		item, loadErr := loadProject(root, in.ProjectID)
 		if loadErr != nil {
@@ -208,6 +216,15 @@ func timelineSubtitleAttachCapability(in requestInput) (any, *himindjsonrpc.Erro
 						cues = loaded
 					}
 				}
+				if len(cues) == 0 && strings.TrimSpace(item.SourceCreativeID) != "" {
+					candidate := filepath.Join(creativeRoot(root, item.SourceCreativeID), "audio", "dialogue-subtitles.json")
+					if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+						_, loaded, readErr := readSubtitlePayload(candidate)
+						if readErr == nil {
+							cues = loaded
+						}
+					}
+				}
 			}
 		}
 	}
@@ -217,7 +234,7 @@ func timelineSubtitleAttachCapability(in requestInput) (any, *himindjsonrpc.Erro
 	track := subtitleTrackFromCues(doc, cues)
 	replaced := false
 	for index := range doc.Tracks {
-		if doc.Tracks[index].Kind == "subtitle" {
+		if doc.Tracks[index].Kind == "subtitle" && doc.Tracks[index].Role != "text" {
 			doc.Tracks[index] = track
 			replaced = true
 			break
@@ -229,7 +246,61 @@ func timelineSubtitleAttachCapability(in requestInput) (any, *himindjsonrpc.Erro
 	if blockers := validateTimeline(doc); len(blockers) > 0 {
 		return map[string]any{"state": "blocked", "blockers": blockers, "timeline": doc}, nil
 	}
-	return map[string]any{"state": "ready", "timeline": doc, "cue_count": len(cues), "track_id": "S1"}, nil
+	return map[string]any{"state": "ready", "timeline": doc, "cue_count": len(track.Clips), "source_cue_count": len(cues), "source_cues": cues, "track_id": "S1"}, nil
+}
+
+func timelineSubtitleUpdateCapability(in requestInput) (any, *himindjsonrpc.Error) {
+	doc := in.Timeline
+	clipID := strings.TrimSpace(in.ClipID)
+	if clipID == "" {
+		return nil, himindjsonrpc.InvalidParams("clip_id is required")
+	}
+	if in.DurationFrames <= 0 {
+		return nil, himindjsonrpc.InvalidParams("duration_frames must be positive")
+	}
+	if in.StartFrame < 0 || in.StartFrame+in.DurationFrames > doc.DurationFrames {
+		return nil, himindjsonrpc.InvalidParams("subtitle timing is outside the timeline")
+	}
+	text := strings.TrimSpace(in.Text)
+	if text == "" {
+		return nil, himindjsonrpc.InvalidParams("text is required")
+	}
+	found := false
+	for ti := range doc.Tracks {
+		if doc.Tracks[ti].Kind != "subtitle" {
+			continue
+		}
+		for ci := range doc.Tracks[ti].Clips {
+			clip := &doc.Tracks[ti].Clips[ci]
+			if clip.ID != clipID {
+				continue
+			}
+			if doc.Tracks[ti].Locked {
+				return map[string]any{"state": "blocked", "blockers": []string{"TRACK_LOCKED: " + doc.Tracks[ti].ID}}, nil
+			}
+			if clip.Locked {
+				return map[string]any{"state": "blocked", "blockers": []string{"CLIP_LOCKED: " + clip.ID}}, nil
+			}
+			clip.StartFrame = in.StartFrame
+			clip.DurationFrames = in.DurationFrames
+			clip.Text = text
+			found = true
+			break
+		}
+		if found {
+			sort.SliceStable(doc.Tracks[ti].Clips, func(left, right int) bool {
+				return doc.Tracks[ti].Clips[left].StartFrame < doc.Tracks[ti].Clips[right].StartFrame
+			})
+			break
+		}
+	}
+	if !found {
+		return nil, himindjsonrpc.InvalidParams("subtitle clip not found: " + clipID)
+	}
+	if blockers := validateTimeline(doc); len(blockers) > 0 {
+		return map[string]any{"state": "blocked", "blockers": blockers, "timeline": doc}, nil
+	}
+	return map[string]any{"state": "ready", "timeline": doc, "clip_id": clipID, "start_frame": in.StartFrame, "duration_frames": in.DurationFrames}, nil
 }
 
 func subtitleCuesFromTimeline(doc timelineDoc) []subtitleCue {
@@ -243,7 +314,7 @@ func subtitleCuesFromTimeline(doc timelineDoc) []subtitleCue {
 	}
 	cues := make([]subtitleCue, 0)
 	for _, track := range doc.Tracks {
-		if track.Kind != "subtitle" || track.Muted {
+		if track.Kind != "subtitle" || track.Role == "text" || track.Muted {
 			continue
 		}
 		for _, clip := range track.Clips {
@@ -252,9 +323,10 @@ func subtitleCuesFromTimeline(doc timelineDoc) []subtitleCue {
 				continue
 			}
 			cues = append(cues, subtitleCue{
-				Start: float64(clip.StartFrame) * float64(den) / float64(fps),
-				End:   float64(clip.StartFrame+clip.DurationFrames) * float64(den) / float64(fps),
-				Text:  text,
+				FontFamily: captionFontFamily(clip, track),
+				Start:      float64(clip.StartFrame) * float64(den) / float64(fps),
+				End:        float64(clip.StartFrame+clip.DurationFrames) * float64(den) / float64(fps),
+				Text:       text,
 			})
 		}
 	}
@@ -266,11 +338,16 @@ func writeSRT(path string, cues []subtitleCue) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
+	return os.WriteFile(path, subtitleSRTContent(cues), 0644)
+}
+
+func subtitleSRTContent(cues []subtitleCue) []byte {
 	var b strings.Builder
 	for index, cue := range cues {
-		fmt.Fprintf(&b, "%d\n%s --> %s\n%s\n\n", index+1, srtTimestamp(cue.Start), srtTimestamp(cue.End), cue.Text)
+		text := strings.ReplaceAll(strings.ReplaceAll(cue.Text, "\r\n", "\n"), "\r", "\n")
+		fmt.Fprintf(&b, "%d\n%s --> %s\n%s\n\n", index+1, srtTimestamp(cue.Start), srtTimestamp(cue.End), text)
 	}
-	return os.WriteFile(path, []byte(b.String()), 0644)
+	return []byte(b.String())
 }
 
 func srtTimestamp(seconds float64) string {

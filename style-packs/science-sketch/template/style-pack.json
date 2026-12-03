@@ -1,7 +1,7 @@
 {
   "schema": "himind.video.style-pack.v1",
   "id": "science-sketch",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "科学手绘",
   "description": "手绘线条、淡彩、光谱、散射与对比图解组成的科学解释风格。",
   "renderer": "browser-code",
@@ -35,5 +35,12 @@
   },
   "runtime": {
     "max_workers": 1
-  }
+  },
+  "data_contract": {
+    "id": "science-sketch.scene-story",
+    "version": "1.0.0",
+    "projection": "creative.production.data.science-scene-story.v1",
+    "schema_file": "input/data.schema.json"
+  },
+  "release_notes": "声明科学场景故事渲染输入契约，兼容手绘注释、标签、强调色和来源列表；校验标题、场景顺序与 0–45 秒连续覆盖。"
 }

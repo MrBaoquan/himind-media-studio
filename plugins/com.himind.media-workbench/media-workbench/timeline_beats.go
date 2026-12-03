@@ -11,7 +11,7 @@ import (
 )
 
 func detectBeats(path string) ([]float64, error) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := toolPath("ffmpeg")
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg not found in PATH")
 	}

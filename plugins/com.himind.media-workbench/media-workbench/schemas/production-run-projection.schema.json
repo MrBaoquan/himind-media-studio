@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/production-run-projection.v1.json",
+  "title": "HiMind Production Run Projection",
+  "type": "object",
+  "required": ["schema", "state", "run_id", "workflow", "run", "recovery", "inputs", "tasks", "candidates", "qa_reports", "approvals", "production_record", "blockers"],
+  "properties": {
+    "schema": {"const": "himind.production-run-projection.v1"},
+    "state": {"enum": ["ready", "stale", "blocked"]},
+    "run_id": {"type": "string"},
+    "workflow": {"type": "object"},
+    "run": {"type": "object"},
+    "recovery": {"type": "object"},
+    "inputs": {"type": "object"},
+    "tasks": {"type": "object"},
+    "candidates": {"type": "object"},
+    "qa_reports": {"type": "object"},
+    "approvals": {"type": "object"},
+    "production_record": {"type": "object"},
+    "interaction_request": {"type": "object"},
+    "events": {"type": "object"},
+    "projections": {"type": "object"},
+    "blockers": {"type": "array", "items": {"type": "object"}}
+  },
+  "additionalProperties": false
+}

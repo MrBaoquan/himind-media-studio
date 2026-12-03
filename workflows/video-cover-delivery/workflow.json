@@ -2,14 +2,14 @@
   "schema_version": "workflow_package.v1",
   "id": "com.himind.video-cover-delivery",
   "icon": "assets/icon.png",
-  "version": "0.1.4",
+  "version": "0.3.0",
   "distribution_targets": [
     "workbench"
   ],
   "name": "视频封面交付",
   "description": "把素材整理为标题候选，确认后选帧生成并交付统一封面。",
-  "release_notes": "0.1.4：锁定封面插件 0.1.6，并按实际运行方式声明网络访问能力。",
-  "min_agent_version": "0.3.93",
+  "release_notes": "标题与渲染使用原生 Codex，纯文案确认使用可强制禁用工具的 AI 服务；保留文案、效果确认与冻结门禁。",
+  "min_agent_version": "0.3.94",
   "local_requirements": {
     "platform": "windows",
     "workspace": "directory",
@@ -106,7 +106,7 @@
       {
         "id": "com.himind.cover-title-assistant",
         "required": true,
-        "min_version": "0.1.0"
+        "min_version": "0.2.0"
       }
     ],
     "plugins": [
@@ -118,7 +118,7 @@
       {
         "id": "com.himind.video-cover",
         "required": true,
-        "min_version": "0.1.6"
+        "min_version": "0.2.0"
       },
       {
         "id": "com.himind.media-ai",
@@ -128,7 +128,8 @@
     ],
     "connectors": [],
     "runtimes": [
-      "himind.builtin"
+      "personal.codex",
+      "himind.ai-service"
     ]
   },
   "steps": [
@@ -139,13 +140,14 @@
       "execution_mode": "sync",
       "risk_level": "read_only",
       "runtime": {
-        "provider": "himind.builtin",
+        "provider": "personal.codex",
         "workspace_path": "input.workspace_root",
         "result_schema": "artifacts/title-candidates.schema.json",
         "tool_policy": "default",
         "allow_network": true,
         "timeout_seconds": 300,
-        "prompt": "使用技能「封面标题助手」处理 input.source_text。若同时提供视频且没有文字，可调用 media.ai.transcribe；否则只依据已给文字。提炼可核对事实，生成恰好 6 组主副标题候选：事实/数据 2、反差/悬念 2、利益/提醒 1、人物/情绪 1。每组包含建议断行、传播理由与风险。不要自动选择，不要渲染封面。按 result_schema 输出 title-candidates。"
+        "prompt": "使用技能「封面标题助手」处理 input.source_text。若同时提供视频且没有文字，可调用 media.ai.transcribe；否则只依据已给文字。提炼可核对事实，生成恰好 6 组主副标题候选：事实/数据 2、反差/悬念 2、利益/提醒 1、人物/情绪 1。每组包含建议断行、传播理由与风险。不要自动选择，不要渲染封面。按 result_schema 输出 title-candidates。",
+        "permission_mode": "full_access"
       }
     },
     {
@@ -153,13 +155,13 @@
       "title": "确认封面文案",
       "kind": "runtime",
       "execution_mode": "sync",
-      "risk_level": "local_write",
+      "risk_level": "read_only",
       "approval_required": true,
       "depends_on": [
         "VC-TITLE"
       ],
       "runtime": {
-        "provider": "himind.builtin",
+        "provider": "himind.ai-service",
         "workspace_path": "input.workspace_root",
         "input_artifacts": [
           "title-candidates"
@@ -181,7 +183,7 @@
         "VC-CONFIRM"
       ],
       "runtime": {
-        "provider": "himind.builtin",
+        "provider": "personal.codex",
         "workspace_path": "input.workspace_root",
         "input_artifacts": [
           "cover-copy"
@@ -190,7 +192,8 @@
         "tool_policy": "default",
         "allow_network": true,
         "timeout_seconds": 1800,
-        "prompt": "使用 input.video_path 调用 media.toolkit.probe 获取时长，生成 9-12 个候选时刻并调用 media.toolkit.frames.contact-sheet 或 media.toolkit.frames.extract。优先选择左上标题区干净、主体位于中下部、没有字幕与人物脸部冲突的纯净画面。选定后抽取高分辨率帧，调用 media.cover.template.list 与 media.cover.layout.render，使用 wanmei-d-v1 和 input.cover_copy 的主副标题，输出 1080x1440 与 1728x2304 封面。保存 preview_path、输出哈希和质检结果到 cover-delivery。不得把 AI 重绘图作为底图。"
+        "prompt": "先调用 media.cover.template.list（workspace_root=input.workspace_root），让用户选择品牌素材包、版本与样式。读取已确认 cover-copy，主副标题仅来自实际内容，品牌署名由素材包提供。生成候选帧后由用户选帧；抽取纯净视频帧作为满版底图，不得重复叠加已有字幕。调用 media.cover.layout.render 时传入所选 template_id、pack_id、pack_version、style_id、brand_id、template_sha256、engine_version，输出 3:4 的 1080×1440 与 1728×2304。完整保留主副标题，不截断；失败则按实际错误调整。交付结果必须记录返回的素材包版本、样式与摘要，不得猜测。",
+        "permission_mode": "full_access"
       }
     },
     {
@@ -263,7 +266,8 @@
     "entry": "ui/workflow-view.json"
   },
   "supported_runtimes": [
-    "himind.builtin"
+    "personal.codex",
+    "himind.ai-service"
   ],
   "created_at": "2026-11-10T19:20:00+08:00"
 }

@@ -1,0 +1,17 @@
+{
+  "id": "software-explainer",
+  "name": "软件工具科普",
+  "profile": {
+    "id":"software-explainer","name":"软件工具科普",
+    "positioning":"面向创作者解释软件、开源工具和实际使用方法",
+    "pillars":["工具原理","操作方法","版本变化"],
+    "keywords":["软件","开源","工具","AI","视频"],"exclude_keywords":[],
+    "tone":"准确、易懂、有操作依据","creative_path":"explainer",
+    "duration_seconds":45,"daily_limit":6
+  },
+  "sources": [
+    {"id":"software-references","name":"软件工具资料","connector":"manual","kind":"reference","upstream_id":"user-software-references","enabled":true},
+    {"id":"software-music","name":"工具科普音乐参考","connector":"manual","kind":"music","upstream_id":"user-software-music","enabled":true,"metric_scope":"人工收藏；未声明平台热门排名"}
+  ],
+  "subscription":{"id":"software-daily","profile_id":"software-explainer","source_ids":["software-references","software-music"],"keywords":[],"window_days":30}
+}

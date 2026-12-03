@@ -8,6 +8,11 @@ import (
 	"io"
 )
 
+// Workflow snapshots and production projections can legitimately exceed the
+// 64 KiB default Scanner token limit. Keep the protocol line-delimited, but
+// allow the same order of magnitude as the Agent response boundary.
+const maxRequestBytes = 16 << 20
+
 type Request struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id"`
@@ -34,6 +39,7 @@ func Serve(r io.Reader, w io.Writer, handler Handler) error {
 		return errors.New("jsonrpc handler is required")
 	}
 	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), maxRequestBytes)
 	encoder := json.NewEncoder(w)
 	for scanner.Scan() {
 		var request Request

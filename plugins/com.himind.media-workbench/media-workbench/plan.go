@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
@@ -33,8 +34,10 @@ type CreativeBriefPlan struct {
 }
 
 type KeyPointPlan struct {
-	Claim       string `json:"claim"`
-	EvidenceRef string `json:"evidence_ref,omitempty"`
+	ClaimID      string   `json:"claim_id,omitempty"`
+	Claim        string   `json:"claim"`
+	EvidenceRef  string   `json:"evidence_ref,omitempty"`
+	EvidenceRefs []string `json:"evidence_refs,omitempty"`
 }
 
 type NarrativePlan struct {
@@ -47,9 +50,12 @@ type NarrativePlan struct {
 }
 
 type ShotPlan struct {
+	ID              string         `json:"id,omitempty"`
 	Shot            string         `json:"shot"`
 	Role            string         `json:"role,omitempty"`
 	DurationSeconds float64        `json:"duration_seconds"`
+	BeatID          string         `json:"beat_id,omitempty"`
+	ClaimRefs       []string       `json:"claim_refs,omitempty"`
 	DataBinding     string         `json:"data_binding,omitempty"`
 	StyleOverrides  map[string]any `json:"style_overrides,omitempty"`
 	Transition      string         `json:"transition,omitempty"`
@@ -480,6 +486,18 @@ func compilePlan(plan VideoPlan, data map[string]any) (map[string]any, []map[str
 			"duration_seconds": roundSeconds(shot.DurationSeconds),
 			"data":             shot.Data,
 		}
+		if shot.ID != "" {
+			entry["id"] = shot.ID
+		}
+		if shot.BeatID != "" {
+			entry["beat_id"] = shot.BeatID
+		}
+		if len(shot.ClaimRefs) > 0 {
+			entry["claim_refs"] = shot.ClaimRefs
+		}
+		if shot.DataBinding != "" {
+			entry["data_binding"] = shot.DataBinding
+		}
 		if shot.Title != "" {
 			entry["title"] = shot.Title
 		}
@@ -526,4 +544,26 @@ func numberFloat(value any) float64 {
 		return number
 	}
 	return 0
+}
+
+func numberFloatPointer(value any) *float64 {
+	if value == nil {
+		return nil
+	}
+	if text, ok := value.(string); ok {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return nil
+		}
+		number, err := strconv.ParseFloat(text, 64)
+		if err != nil {
+			return nil
+		}
+		return &number
+	}
+	number, ok := schemaNumber(value)
+	if !ok {
+		return nil
+	}
+	return &number
 }

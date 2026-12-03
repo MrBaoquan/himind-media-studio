@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/canvas-contribution.schema.json",
+  "title": "Media Workbench plugin canvas contribution",
+  "description": "application-layer contract for plugin.json contributes.canvas. Agent Core does not consume this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "nodeDefinitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["id", "label", "kind"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"},
+          "label": {"type": "string", "minLength": 1},
+          "description": {"type": "string"},
+          "kind": {"enum": ["domain_ref", "artifact", "operation", "generator", "workflow", "annotation"]},
+          "capability_id": {"type": "string"},
+          "input_kinds": {"$ref": "#/$defs/dataTypes"},
+          "output_kinds": {"$ref": "#/$defs/dataTypes"},
+          "renderer": {"$ref": "#/$defs/renderer"}
+        }
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/tool"}
+    },
+    "assistantTools": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/tool"}
+    },
+    "renderer": {"$ref": "#/$defs/renderer"}
+  },
+  "$defs": {
+    "dataTypes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"enum": ["text", "image", "video", "audio", "artifact", "table", "any", "control"]}
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "label", "capability_id"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"},
+        "label": {"type": "string", "minLength": 1},
+        "description": {"type": "string"},
+        "capability_id": {"type": "string"},
+        "node_definition_id": {"type": "string"}
+      }
+    },
+    "renderer": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "kind": {"type": "string"},
+        "entry": {"type": "string", "description": "Path relative to the plugin package; absolute paths and parent traversal are rejected."}
+      }
+    }
+  }
+}

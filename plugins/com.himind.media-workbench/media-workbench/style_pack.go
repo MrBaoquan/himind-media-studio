@@ -42,6 +42,12 @@ func stylePackValidate(in requestInput) (any, *himindjsonrpc.Error) {
 	check("schema", pack.Schema == "himind.video.style-pack.v1", pack.Schema, "style_pack_schema", "style-pack schema 必须为 himind.video.style-pack.v1", "修复 style-pack.json")
 	check("renderer", pack.Renderer == "browser-code", pack.Renderer, "style_pack_renderer", "renderer 必须为 browser-code", "设置 renderer=browser-code")
 	check("duration", pack.DurationSeconds > 0 && pack.DurationSeconds <= 300, "", "style_pack_duration", "duration_seconds 必须在 1–300 之间", "修复 duration_seconds")
+	contractDetail := "未声明，按旧包兼容模式处理"
+	if pack.DataContract.ID != "" {
+		contractDetail = pack.DataContract.ID + "@" + pack.DataContract.Version
+	}
+	_, contractErr := loadCodeDataSchema(sourceRoot, pack.DataContract)
+	check("data_contract", contractErr == nil, contractDetail, "style_pack_data_contract", "renderer 输入契约无效", "补全 data_contract 并提供有效的 schema_file")
 	networkMode := pack.Network.Mode
 	if networkMode == "" {
 		networkMode = "none"

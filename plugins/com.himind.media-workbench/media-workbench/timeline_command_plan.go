@@ -11,7 +11,7 @@ import (
 
 var durationInstructionPattern = regexp.MustCompile(`(?:剪到|缩短到|时长)\s*([0-9.]+)\s*秒`)
 var fadeInstructionPattern = regexp.MustCompile(`(?:([0-9.]+)\s*秒\s*淡入|淡入\s*([0-9.]+))`)
-var ordinalInstructionPattern = regexp.MustCompile(`第([一二三四五六七八九十0-9]+)(?:段|个|镜)`)
+var ordinalInstructionPattern = regexp.MustCompile(`第\s*([一二三四五六七八九十0-9]+)\s*(?:段|个|镜)`)
 
 func parseOrdinal(value string) int {
 	if number, err := strconv.Atoi(value); err == nil {

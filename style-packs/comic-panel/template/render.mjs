@@ -177,6 +177,8 @@ async function main() {
   try {
     if (args.frames) {
       const frameDir = path.resolve(ROOT, args['frames-dir'] || 'out/frames');
+      // A shortened duration or changed resolution must not reuse stale frame files.
+      await rm(frameDir, {recursive: true, force: true});
       await mkdir(frameDir, {recursive: true});
       const duration = Number(args.duration || 10);
       const workers = Math.max(1, Number(args.workers || 1));

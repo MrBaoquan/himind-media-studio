@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/atelier-canvas.v2.json",
+  "title": "HiMind Atelier Canvas v2",
+  "description": "Application-owned production canvas. Business facts remain in CreativePackage/Shot/Asset; this document owns graph layout, typed ports, view profiles and run bindings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "revision", "views", "default_view", "nodes", "edges"],
+  "properties": {
+    "schema": {"const": "himind.video.atelier-canvas.v2"},
+    "revision": {"type": "integer", "minimum": 0},
+    "creative_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["creative_id", "revision"],
+      "properties": {
+        "creative_id": {"type": "string", "minLength": 1},
+        "revision": {"type": "integer", "minimum": 1}
+      }
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "label", "viewport"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["free", "story", "production", "storyboard"]},
+          "label": {"type": "string", "minLength": 1},
+          "viewport": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["x", "y", "zoom"],
+            "properties": {
+              "x": {"type": "number"},
+              "y": {"type": "number"},
+              "zoom": {"type": "number", "minimum": 0.06, "maximum": 3}
+            }
+          },
+          "layout": {"type": "object", "additionalProperties": true}
+        }
+      }
+    },
+    "default_view": {"type": "string", "minLength": 1},
+    "metadata": {"type": "object", "additionalProperties": true},
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "title", "x", "y", "width", "height", "ports"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["domain_ref", "artifact", "operation", "generator", "workflow", "annotation"]},
+          "title": {"type": "string"},
+          "x": {"type": "number"},
+          "y": {"type": "number"},
+          "width": {"type": "number", "minimum": 120},
+          "height": {"type": "number", "minimum": 80},
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "direction", "data_type"],
+              "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "direction": {"enum": ["input", "output"]},
+                "data_type": {"type": "string", "minLength": 1},
+                "required": {"type": "boolean"},
+                "multiple": {"type": "boolean"}
+              }
+            }
+          },
+          "domain_ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "id"],
+            "properties": {
+              "type": {"type": "string", "minLength": 1},
+              "id": {"type": "string", "minLength": 1},
+              "revision": {"type": "integer", "minimum": 1}
+            }
+          },
+          "artifact_ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["artifact_id"],
+            "properties": {
+              "artifact_id": {"type": "string", "minLength": 1},
+              "uri": {"type": "string"},
+              "sha256": {"type": "string"},
+              "mime_type": {"type": "string"}
+            }
+          },
+          "run_binding": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["run_id", "step_id", "effect_key"],
+            "properties": {
+              "run_id": {"type": "string", "minLength": 1},
+              "step_id": {"type": "string", "minLength": 1},
+              "effect_key": {"type": "string", "minLength": 1},
+              "artifact_port": {"type": "string"}
+            }
+          },
+          "metadata": {"type": "object", "additionalProperties": true}
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "source_node_id", "source_port_id", "target_node_id", "target_port_id", "data_type", "relation"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "source_node_id": {"type": "string", "minLength": 1},
+          "source_port_id": {"type": "string", "minLength": 1},
+          "target_node_id": {"type": "string", "minLength": 1},
+          "target_port_id": {"type": "string", "minLength": 1},
+          "data_type": {"type": "string", "minLength": 1},
+          "relation": {"type": "string", "minLength": 1},
+          "metadata": {"type": "object", "additionalProperties": true}
+        }
+      }
+    }
+  }
+}
+

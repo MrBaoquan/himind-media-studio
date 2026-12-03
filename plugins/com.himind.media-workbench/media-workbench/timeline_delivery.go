@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -28,9 +29,9 @@ var deliveryPresets = []deliveryPreset{
 	{ID: "master", Name: "母版", Description: "最高质量存档，不缩放画布", CRF: 16, AudioBitrate: "256k", Container: "mp4", LoudnessLUFS: -16},
 	{ID: "web", Name: "Web 预览", Description: "长边 1280，快速分享", MaxLongSide: 1280, CRF: 21, AudioBitrate: "160k", Container: "mp4", LoudnessLUFS: -16},
 	{ID: "douyin", Name: "抖音竖屏", Description: "1080×1920，H.264，高峰值码率", Width: 1080, Height: 1920, CRF: 20, AudioBitrate: "192k", MaxRate: "8M", Container: "mp4", LoudnessLUFS: -14},
-	{ID: "bilibili", Name: "B 站", Description: "按画布比例输出 1080 长边", MaxLongSide: 1920, CRF: 19, AudioBitrate: "192k", Container: "mp4", LoudnessLUFS: -16},
-	{ID: "youtube", Name: "YouTube", Description: "按画布比例输出 1080 长边，响度 -14 LUFS", MaxLongSide: 1920, CRF: 18, AudioBitrate: "192k", Container: "mp4", LoudnessLUFS: -14},
-	{ID: "xigua", Name: "西瓜视频", Description: "1080 长边，稳健码率", MaxLongSide: 1920, CRF: 20, AudioBitrate: "192k", Container: "mp4", LoudnessLUFS: -15},
+	{ID: "bilibili", Name: "B 站", Description: "保留画幅，长边最高 1920", MaxLongSide: 1920, CRF: 19, AudioBitrate: "192k", Container: "mp4", LoudnessLUFS: -16},
+	{ID: "youtube", Name: "YouTube", Description: "长边最高 1920，响度 -14 LUFS", MaxLongSide: 1920, CRF: 18, AudioBitrate: "192k", Container: "mp4", LoudnessLUFS: -14},
+	{ID: "xigua", Name: "西瓜视频", Description: "长边最高 1920，稳健码率", MaxLongSide: 1920, CRF: 20, AudioBitrate: "192k", Container: "mp4", LoudnessLUFS: -15},
 }
 
 func deliveryPresetByID(id string) deliveryPreset {
@@ -43,8 +44,17 @@ func deliveryPresetByID(id string) deliveryPreset {
 	return deliveryPresets[0]
 }
 
-func deliveryPresetCatalogCapability() any {
-	return map[string]any{"schema": "himind.delivery-presets.v1", "presets": deliveryPresets, "total": len(deliveryPresets)}
+func deliveryPresetCatalogCapability(width, height int) any {
+	result := map[string]any{"schema": "himind.delivery-presets.v1", "presets": deliveryPresets, "total": len(deliveryPresets)}
+	if width > 0 && height > 0 {
+		outputs := map[string]timelineCanvas{}
+		for _, preset := range deliveryPresets {
+			w, h := deliveryDimensions(preset, timelineCanvas{Width: width, Height: height})
+			outputs[preset.ID] = timelineCanvas{Width: w, Height: h}
+		}
+		result["outputs"] = outputs
+	}
+	return result
 }
 
 func deliveryDimensions(preset deliveryPreset, canvas timelineCanvas) (int, int) {
@@ -122,6 +132,191 @@ func timelineQAEvaluation(root string, in requestInput) map[string]any {
 		blockers = append(blockers, "MEDIA_PATH_MISSING: "+strings.Join(missingMedia, ","))
 	}
 	checks = append(checks, map[string]any{"id": "media", "status": qaStatusFor(len(missingMedia)), "missing": missingMedia})
+	rightsWarnings := timelineSourceRightsWarnings(doc)
+	warnings = append(warnings, rightsWarnings...)
+	rightsStatus := "passed"
+	if len(rightsWarnings) > 0 {
+		rightsStatus = "warning"
+	}
+	checks = append(checks, map[string]any{"id": "source_rights", "status": rightsStatus, "warnings": rightsWarnings})
+	syncWarnings := timelineSyncWarnings(doc)
+	warnings = append(warnings, syncWarnings...)
+	checks = append(checks, map[string]any{"id": "sync", "status": qaStatusFor(len(syncWarnings)), "warnings": syncWarnings})
+	subtitleTiming, subtitleSafe, subtitleDetails := evaluateSubtitleTracks(doc)
+	blockers = append(blockers, subtitleTiming...)
+	warnings = append(warnings, subtitleSafe...)
+	checks = append(checks, map[string]any{"id": "subtitles", "status": qaStatusFor(len(subtitleTiming)), "cues": subtitleCues})
+	checks = append(checks, map[string]any{"id": "subtitle_timing", "status": qaStatusFor(len(subtitleTiming)), "cues": subtitleCues})
+	checks = append(checks, subtitleDetails...)
+	mediaSpecs, specBlockers, specWarnings := timelineMediaSpecEvaluation(root, in)
+	blockers = append(blockers, specBlockers...)
+	warnings = append(warnings, specWarnings...)
+	checks = append(checks, mediaSpecs)
+	blockers = uniqueStrings(blockers)
+	warnings = uniqueStrings(warnings)
+	passed := len(blockers) == 0
+	qualityState := "passed"
+	if !passed {
+		qualityState = "blocked"
+	} else if len(warnings) > 0 {
+		qualityState = "attention"
+	}
+	return map[string]any{
+		"passed": passed, "blockers": blockers, "warnings": warnings,
+		"quality_state": qualityState,
+		"checks":        checks, "video_tracks": videoTracks, "video_clips": videoClips,
+		"audio_tracks": audioTracks, "subtitle_cues": subtitleCues,
+	}
+}
+
+// timelineMediaSpecEvaluation compares the delivery canvas with actual local
+// media. Scaling remains supported, but not at the cost of a silent quality pass.
+func timelineMediaSpecEvaluation(root string, in requestInput) (map[string]any, []string, []string) {
+	doc := in.Timeline
+	preset := deliveryPresetByID(in.DeliveryPreset)
+	targetWidth, targetHeight := deliveryDimensions(preset, doc.Canvas)
+	targetFPS := float64(doc.Timebase.Num) / math.Max(1, float64(doc.Timebase.Den))
+	if targetFPS <= 0 {
+		targetFPS = 30
+	}
+	blockers := make([]string, 0)
+	warnings := make([]string, 0)
+	items := make([]map[string]any, 0)
+	type mediaProbe struct {
+		ref    timelineMediaRef
+		stream ffprobeStream
+		err    error
+	}
+	probes := map[string]mediaProbe{}
+	primary := primaryVideoTrack(doc)
+	for _, track := range doc.Tracks {
+		if (track.Kind == "video" && track.Muted) || (track.Kind == "audio" && !audioTrackAudible(doc, track)) {
+			continue
+		}
+		for _, clip := range track.Clips {
+			mediaID := strings.TrimSpace(clip.MediaID)
+			if mediaID == "" || track.Kind == "subtitle" {
+				continue
+			}
+			path := strings.TrimSpace(in.MediaPaths[mediaID])
+			if path == "" {
+				continue
+			}
+			source, exists := probes[mediaID]
+			if !exists {
+				_, metadata, err := probeMediaFile(root, path)
+				source = mediaProbe{ref: timelineMediaRefFromProbe(mediaID, path, metadata), stream: metadata.videoStream(), err: err}
+				probes[mediaID] = source
+			}
+			if source.err != nil {
+				warnings = append(warnings, "MEDIA_SPEC_PROBE_FAILED: "+mediaID)
+				items = append(items, map[string]any{
+					"media_id": mediaID, "clip_id": clip.ID, "path": path, "status": "warning",
+					"codes": []string{"MEDIA_SPEC_PROBE_FAILED"}, "messages": []string{"无法读取素材规格"},
+					"error": source.err.Error(),
+				})
+				continue
+			}
+			codes := make([]string, 0)
+			messages := make([]string, 0)
+			failed := false
+			probe := source.ref
+			width, height, rotation := source.stream.displayGeometry()
+			scale := 0.0
+			if track.Kind == "video" && (probe.Kind == "video" || probe.Kind == "image") {
+				isPrimary := primary != nil && track.ID == primary.ID
+				scale = timelinePictureScale(clip, isPrimary, width, height, targetWidth, targetHeight)
+				if scale > 1.001 {
+					codes = append(codes, "MEDIA_BELOW_TARGET_RESOLUTION")
+					messages = append(messages, fmt.Sprintf("原片 %d×%d 在该片段中放大约 %.2f 倍，清晰度受原片限制", width, height, scale))
+					warnings = append(warnings, "MEDIA_BELOW_TARGET_RESOLUTION: "+mediaID)
+				}
+				if probe.Kind == "video" {
+					sourceFPS := parseRate(probe.FPS)
+					if sourceFPS > 0 && math.Abs(sourceFPS-targetFPS) > 0.01 {
+						codes = append(codes, "MEDIA_FPS_MISMATCH")
+						messages = append(messages, fmt.Sprintf("源画面 %.3f fps，导出时间基 %.3f fps，将补帧或重采样", sourceFPS, targetFPS))
+						warnings = append(warnings, fmt.Sprintf("MEDIA_FPS_MISMATCH: %s (%.3f != %.3f)", mediaID, sourceFPS, targetFPS))
+					}
+				}
+				if isPrimary && width > 0 && height > 0 {
+					sourceAspect := float64(width) / float64(height)
+					targetAspect := float64(targetWidth) / float64(targetHeight)
+					if math.Abs(sourceAspect-targetAspect)/targetAspect > 0.01 {
+						codes = append(codes, "MEDIA_ASPECT_RATIO_MISMATCH")
+						if clip.Transform != nil && clip.Transform.Fit == "contain" {
+							messages = append(messages, "原片与导出画幅不同，完整入画会在边缘补黑")
+						} else {
+							messages = append(messages, "原片与导出画幅不同，填充画面会裁切边缘")
+						}
+						warnings = append(warnings, "MEDIA_ASPECT_RATIO_MISMATCH: "+mediaID)
+					}
+				}
+			}
+			actualDuration := probe.VideoDurationSeconds
+			if track.Kind == "audio" || probe.Kind == "audio" {
+				actualDuration = probe.AudioDurationSeconds
+			}
+			sourceFrames := clip.SourceOutFrame - clip.SourceInFrame
+			if sourceFrames <= 0 {
+				sourceFrames = clip.DurationFrames
+			}
+			requestedSeconds := float64(clip.SourceInFrame+sourceFrames) * float64(doc.Timebase.Den) / math.Max(1, float64(doc.Timebase.Num))
+			if actualDuration > 0 && requestedSeconds > actualDuration+0.05 {
+				codes = append(codes, "MEDIA_SOURCE_RANGE_EXCEEDS_DURATION")
+				messages = append(messages, fmt.Sprintf("片段读取到 %.3fs，素材仅 %.3fs", requestedSeconds, actualDuration))
+				blockers = append(blockers, "MEDIA_SOURCE_RANGE_EXCEEDS_DURATION: "+mediaID)
+				failed = true
+			}
+			itemStatus := "passed"
+			if len(codes) > 0 {
+				itemStatus = "warning"
+			}
+			if failed {
+				itemStatus = "failed"
+			}
+			items = append(items, map[string]any{
+				"media_id": mediaID, "clip_id": clip.ID, "kind": probe.Kind, "path": path, "status": itemStatus,
+				"width": width, "height": height, "coded_width": source.stream.Width, "coded_height": source.stream.Height,
+				"rotation": rotation, "fps": probe.FPS, "fps_value": parseRate(probe.FPS), "scale": scale,
+				"duration_seconds": actualDuration, "codes": codes, "messages": messages,
+			})
+		}
+	}
+	status := "passed"
+	if len(blockers) > 0 {
+		status = "failed"
+	} else if len(warnings) > 0 {
+		status = "warning"
+	}
+	return map[string]any{
+		"id": "media_specs", "status": status, "items": items,
+		"target": map[string]any{"width": targetWidth, "height": targetHeight, "fps": targetFPS},
+	}, uniqueStrings(blockers), uniqueStrings(warnings)
+}
+
+func timelinePictureScale(clip timelineClip, primary bool, width, height, targetWidth, targetHeight int) float64 {
+	if width <= 0 || height <= 0 {
+		return 0
+	}
+	scale := 0.35
+	if primary {
+		scale = 1
+	}
+	if clip.Transform != nil && clip.Transform.Scale > 0 {
+		scale = clip.Transform.Scale
+	}
+	if !primary {
+		return scale
+	}
+	x, y := float64(targetWidth)/float64(width), float64(targetHeight)/float64(height)
+	if clip.Transform != nil && clip.Transform.Fit == "contain" {
+		return min(x, y) * scale
+	}
+	return max(x, y) * scale
+}
+func timelineSyncWarnings(doc timelineDoc) []string {
+	warnings := make([]string, 0)
 	for _, track := range doc.Tracks {
 		if track.Kind != "video" || len(track.Clips) < 2 {
 			continue
@@ -134,14 +329,81 @@ func timelineQAEvaluation(root string, in requestInput) map[string]any {
 			}
 		}
 	}
-	checks = append(checks, map[string]any{"id": "sync", "status": qaStatusFor(len(warnings))})
-	checks = append(checks, map[string]any{"id": "subtitles", "status": "passed", "cues": subtitleCues})
-	passed := len(blockers) == 0
-	return map[string]any{
-		"passed": passed, "blockers": uniqueStrings(blockers), "warnings": uniqueStrings(warnings),
-		"checks": checks, "video_tracks": videoTracks, "video_clips": videoClips,
-		"audio_tracks": audioTracks, "subtitle_cues": subtitleCues,
+	return uniqueStrings(warnings)
+}
+
+func timelineSourceRightsWarnings(doc timelineDoc) []string {
+	warnings := make([]string, 0)
+	for _, media := range doc.Media {
+		refs := timelineMediaSourceManifestRefs(media)
+		if len(refs) == 0 {
+			continue
+		}
+		for _, ref := range refs {
+			switch strings.ToLower(strings.TrimSpace(media.RightsStatus)) {
+			case "verified":
+			case "restricted":
+				warnings = append(warnings, "SOURCE_RIGHTS_RESTRICTED: "+ref)
+			case "declared":
+				warnings = append(warnings, "SOURCE_RIGHTS_REVIEW_REQUIRED: "+ref)
+			default:
+				warnings = append(warnings, "SOURCE_RIGHTS_UNKNOWN: "+ref)
+			}
+			if media.CommercialUse != nil && !*media.CommercialUse {
+				warnings = append(warnings, "SOURCE_NONCOMMERCIAL_ONLY: "+ref)
+			}
+		}
 	}
+	return uniqueStrings(warnings)
+}
+
+func evaluateSubtitleTracks(doc timelineDoc) ([]string, []string, []map[string]any) {
+	timingIssues := make([]string, 0)
+	safeWarnings := make([]string, 0)
+	maxChars := 0
+	maxLines := 0
+	violations := make([]string, 0)
+	for _, track := range doc.Tracks {
+		if track.Kind != "subtitle" || track.Role == "text" {
+			continue
+		}
+		clips := append([]timelineClip(nil), track.Clips...)
+		sort.SliceStable(clips, func(left, right int) bool { return clips[left].StartFrame < clips[right].StartFrame })
+		for index, clip := range clips {
+			if clip.StartFrame < 0 || clip.DurationFrames <= 0 || clip.StartFrame+clip.DurationFrames > doc.DurationFrames {
+				timingIssues = append(timingIssues, "SUBTITLE_TIMING_INVALID: "+clip.ID)
+			}
+			if index > 0 && clip.StartFrame < clips[index-1].StartFrame+clips[index-1].DurationFrames {
+				safeWarnings = append(safeWarnings, "SUBTITLE_OVERLAP: "+clip.ID)
+			}
+			lines := strings.Split(strings.TrimSpace(clip.Text), "\n")
+			if len(lines) > maxLines {
+				maxLines = len(lines)
+			}
+			for _, line := range lines {
+				line = strings.TrimSpace(line)
+				count := len([]rune(line))
+				if count > maxChars {
+					maxChars = count
+				}
+				if count > 24 {
+					violations = append(violations, fmt.Sprintf("SUBTITLE_SAFE_AREA_OVERFLOW: %s (%d chars)", clip.ID, count))
+				} else if count > 18 {
+					safeWarnings = append(safeWarnings, fmt.Sprintf("SUBTITLE_WRAP_RECOMMENDED: %s (%d chars)", clip.ID, count))
+				}
+			}
+			if len(lines) > 3 {
+				violations = append(violations, "SUBTITLE_SAFE_AREA_LINES: "+clip.ID)
+			} else if len(lines) > 2 {
+				safeWarnings = append(safeWarnings, "SUBTITLE_LINES_RECOMMENDED: "+clip.ID)
+			}
+		}
+	}
+	timingIssues = append(timingIssues, violations...)
+	return uniqueStrings(timingIssues), uniqueStrings(safeWarnings), []map[string]any{{
+		"id": "subtitle_safe_area", "status": qaStatusFor(len(violations)),
+		"max_chars": maxChars, "max_lines": maxLines, "safe_width_ratio": 0.86, "bottom_margin_ratio": 0.14,
+	}}
 }
 
 func qaStatusFor(count int) string {
@@ -169,9 +431,40 @@ func timelineQACapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	return timelineQAEvaluation(root, in), nil
+	result := timelineQAEvaluation(root, in)
+	if projectID := strings.TrimSpace(in.ProjectID); projectID != "" {
+		projectItem, loadErr := loadProject(root, projectID)
+		if loadErr != nil {
+			return nil, himindjsonrpc.InvalidParams(loadErr.Error())
+		}
+		if creativeID := strings.TrimSpace(projectItem.SourceCreativeID); creativeID != "" {
+			creativeItem, creativeErr := loadCreative(root, creativeID)
+			if creativeErr != nil {
+				return nil, himindjsonrpc.InvalidParams(creativeErr.Error())
+			}
+			continuityBlockers, review := creativeContinuityReviewGate(root, creativeItem)
+			if len(continuityBlockers) > 0 {
+				payloadBlockers := asAnySlice(result["blockers"])
+				for _, blocker := range continuityBlockers {
+					payloadBlockers = append(payloadBlockers, blocker)
+				}
+				result["blockers"] = payloadBlockers
+				result["passed"] = false
+				result["quality_state"] = "blocked"
+				result["continuity_review"] = review
+				checks := result["checks"].([]map[string]any)
+				checks = append(checks, map[string]any{
+					"id": "continuity_review", "status": "failed",
+					"blockers": len(continuityBlockers), "review": review,
+				})
+				result["checks"] = checks
+			} else {
+				result["continuity_review"] = review
+			}
+		}
+	}
+	return result, nil
 }
-
 func deliveryQACapability(in requestInput) (any, *himindjsonrpc.Error) {
 	root, err := workspace(in.WorkspaceRoot)
 	if err != nil {

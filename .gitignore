@@ -37,3 +37,6 @@ __pycache__/
 # Browser-Code example generated media
 examples/**/out/
 examples/**/.cache/
+
+# Local render outputs (frames, samples, previews and exports)
+tea-flower-hometown-mv/out/

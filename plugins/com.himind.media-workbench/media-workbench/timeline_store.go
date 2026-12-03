@@ -8,6 +8,10 @@ import (
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
 )
 
+func lockTimelineMutation(root, projectID string) (func(), error) {
+	path := filepath.Join(root, metadataDir, projectDir, projectID, ".mutation.lock")
+	return acquireFilePathLock(path, creativeLockTimeout)
+}
 func timelineStorePath(root, projectID string) string {
 	return filepath.Join(root, metadataDir, projectDir, projectID, "timeline.json")
 }
@@ -41,6 +45,11 @@ func timelineSaveCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
+	unlock, lockErr := lockTimelineMutation(root, item.ID)
+	if lockErr != nil {
+		return nil, himindjsonrpc.InternalError(lockErr.Error())
+	}
+	defer unlock()
 	if blockers := validateTimeline(in.Timeline); len(blockers) > 0 {
 		return map[string]any{"state": "blocked", "ok": false, "blockers": blockers}, nil
 	}
@@ -54,8 +63,38 @@ func timelineSaveCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if doc.Revision <= existing.Revision {
 		doc.Revision = existing.Revision + 1
 	}
+	originalTimeline, readErr := os.ReadFile(path)
+	hadTimeline := readErr == nil
+	if readErr != nil && !os.IsNotExist(readErr) {
+		return nil, himindjsonrpc.InternalError(readErr.Error())
+	}
+	logPath := timelineCommandLogPath(root, item.ID)
+	originalLog, readLogErr := os.ReadFile(logPath)
+	hadLog := readLogErr == nil
+	if readLogErr != nil && !os.IsNotExist(readLogErr) {
+		return nil, himindjsonrpc.InternalError(readLogErr.Error())
+	}
+	rollback := func() {
+		if hadTimeline {
+			_ = os.WriteFile(path, originalTimeline, 0644)
+		} else {
+			_ = os.Remove(path)
+		}
+		if hadLog {
+			_ = os.WriteFile(logPath, originalLog, 0644)
+		} else {
+			_ = os.Remove(logPath)
+		}
+	}
 	if err := writeJSON(path, doc); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
-	return map[string]any{"state": "ready", "ok": true, "revision": doc.Revision, "timeline": doc, "path": filepath.ToSlash(path)}, nil
+	commands := in.Commands
+	if len(commands) > 0 {
+		if err := appendTimelineCommandLog(root, item.ID, commands, doc.Revision); err != nil {
+			rollback()
+			return nil, himindjsonrpc.InternalError("append timeline command log: " + err.Error())
+		}
+	}
+	return map[string]any{"state": "ready", "ok": true, "revision": doc.Revision, "timeline": doc, "path": filepath.ToSlash(path), "command_count": len(commands)}, nil
 }

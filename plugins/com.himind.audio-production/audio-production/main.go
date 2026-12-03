@@ -10,9 +10,16 @@ import (
 type requestInput struct {
 	WorkspaceRoot        string           `json:"workspace_root"`
 	CreativeID           string           `json:"creative_id"`
+	BeatID               string           `json:"beat_id,omitempty"`
 	ProjectID            string           `json:"project_id,omitempty"`
 	VoiceProvider        string           `json:"voice_provider,omitempty"`
 	Voice                string           `json:"voice,omitempty"`
+	VoiceModel           string           `json:"voice_model,omitempty"`
+	VoiceLicense         string           `json:"voice_license,omitempty"`
+	VoiceCommercialUse   *bool            `json:"voice_commercial_use,omitempty"`
+	VoiceSpeed           *float64         `json:"voice_speed,omitempty"`
+	VoiceFormat          string           `json:"voice_format,omitempty"`
+	ProviderOptions      map[string]any   `json:"provider_options,omitempty"`
 	VoiceRate            *int             `json:"voice_rate,omitempty"`
 	VoiceVolume          *int             `json:"voice_volume,omitempty"`
 	VoiceGainDB          *float64         `json:"voice_gain_db,omitempty"`
@@ -41,6 +48,25 @@ func main() {
 }
 
 func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
+	switch request.Method {
+	case "audio.align", "audio.alignment.get", "audio.subtitle.from-alignment", "audio.qa.sync", "audio.qa.intelligibility":
+		var in alignmentInput
+		if rpcError := himindjsonrpc.DecodeParams(request, &in); rpcError != nil {
+			return nil, rpcError
+		}
+		switch request.Method {
+		case "audio.align":
+			return audioAlignCapability(in)
+		case "audio.alignment.get":
+			return audioAlignmentGetCapability(in)
+		case "audio.subtitle.from-alignment":
+			return audioSubtitleFromAlignmentCapability(in)
+		case "audio.qa.sync":
+			return audioQASyncCapability(in)
+		default:
+			return audioQAIntelligibilityCapability(in)
+		}
+	}
 	var in requestInput
 	if rpcError := himindjsonrpc.DecodeParams(request, &in); rpcError != nil {
 		return nil, rpcError
@@ -48,10 +74,14 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 	switch request.Method {
 	case "audio.catalog":
 		return audioCatalogCapability(in)
+	case "audio.voice.list":
+		return audioVoiceListCapability(in)
 	case "audio.runtime.install":
 		return audioRuntimeInstallCapability(in)
 	case "audio.speech":
 		return audioSpeechCapability(in)
+	case "audio.clip.regenerate":
+		return audioClipRegenerateCapability(in)
 	case "audio.bgm.generate":
 		return audioBGMCapability(in)
 	case "audio.mix.render":

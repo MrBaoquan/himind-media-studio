@@ -324,10 +324,10 @@ func TestDefaultFrameTimes(t *testing.T) {
 }
 
 func TestVideoQADetectsBanding(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	if _, err := toolPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
 	}
-	if _, err := exec.LookPath("ffprobe"); err != nil {
+	if _, err := toolPath("ffprobe"); err != nil {
 		t.Skip("ffprobe not installed")
 	}
 	root := t.TempDir()
@@ -390,10 +390,10 @@ func TestParseSceneTimes(t *testing.T) {
 }
 
 func TestVideoScenesDetectsCut(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	if _, err := toolPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
 	}
-	if _, err := exec.LookPath("ffprobe"); err != nil {
+	if _, err := toolPath("ffprobe"); err != nil {
 		t.Skip("ffprobe not installed")
 	}
 	root := t.TempDir()
@@ -435,10 +435,10 @@ func makeCutVideo(t *testing.T, root string) string {
 }
 
 func TestVideoContactSheet(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	if _, err := toolPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
 	}
-	if _, err := exec.LookPath("ffprobe"); err != nil {
+	if _, err := toolPath("ffprobe"); err != nil {
 		t.Skip("ffprobe not installed")
 	}
 	root := t.TempDir()
@@ -476,7 +476,7 @@ func TestVideoContactSheet(t *testing.T) {
 }
 
 func TestVisualUpscaleImage(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	if _, err := toolPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
 	}
 	root := t.TempDir()
@@ -497,10 +497,10 @@ func TestVisualUpscaleImage(t *testing.T) {
 }
 
 func TestVisualUpscaleVideo(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	if _, err := toolPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
 	}
-	if _, err := exec.LookPath("ffprobe"); err != nil {
+	if _, err := toolPath("ffprobe"); err != nil {
 		t.Skip("ffprobe not installed")
 	}
 	root := t.TempDir()

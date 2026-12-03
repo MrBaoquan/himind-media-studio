@@ -24,5 +24,11 @@
     "web_crf": 23,
     "max_master_mb": 50
   },
+  "data_contract": {
+    "id": "lyric-karaoke.renderer-input",
+    "version": "1.0.0",
+    "projection": "creative.production.data.lyric-cues.v1",
+    "schema_file": "input/data.schema.json"
+  },
   "attribution": "HiMind original lyric-karaoke style pack"
 }

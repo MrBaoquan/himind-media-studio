@@ -1,5 +1,4 @@
 {
-  "schema_version": 1,
   "repository": "https://github.com/MrBaoquan/himind-media-studio",
   "distribution_id": "mrbaoquan/himind-media-studio",
   "channel": "stable",
@@ -12,88 +11,161 @@
   "extensions": [
     {
       "type": "plugin",
-      "id": "com.himind.audio-intelligence",
-      "path": "plugins/com.himind.audio-intelligence/audio-intelligence"
+      "id": "com.himind.media-inspiration",
+      "path": "plugins/com.himind.media-inspiration/media-inspiration",
+      "owner": "马宝全",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.feature.media-workbench"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
     },
     {
       "type": "plugin",
       "id": "com.himind.audio-production",
-      "path": "plugins/com.himind.audio-production/audio-production"
+      "path": "plugins/com.himind.audio-production/audio-production",
+      "owner": "马宝全",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.media-workbench",
+        "com.himind.media.creator"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
     },
     {
       "type": "plugin",
       "id": "com.himind.media-workbench",
-      "path": "plugins/com.himind.media-workbench/media-workbench"
-    },
-    {
-      "type": "skill",
-      "id": "com.himind.media.director",
-      "path": "skills/video-director"
+      "path": "plugins/com.himind.media-workbench/media-workbench",
+      "owner": "马宝全",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.feature.media-workbench"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": false
     },
     {
       "type": "skill",
       "id": "com.himind.media.creator",
-      "path": "skills/video-creator"
-    },
-    {
-      "type": "skill",
-      "id": "com.himind.media.style-curator",
-      "path": "skills/video-style-curator"
-    },
-    {
-      "type": "workflow",
-      "id": "com.himind.media.workflow.generate-video",
-      "path": "workflows/generate-video"
+      "path": "skills/video-creator",
+      "owner": "马宝全",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.feature.media-workbench"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
     },
     {
       "type": "skill",
       "id": "com.himind.media.capability-author",
-      "path": "skills/video-capability-author"
-    },
-    {
-      "type": "workflow",
-      "id": "com.himind.media.workflow.author-remotion-capability",
-      "path": "workflows/author-remotion-capability"
-    },
-    {
-      "type": "skill",
-      "id": "com.himind.media.code-project",
-      "path": "skills/video-code-project"
+      "path": "skills/video-capability-author",
+      "owner": "马宝全",
+      "ownership": "agent",
+      "consumer_ids": [
+        "com.himind.feature.media-workbench"
+      ],
+      "reuse_scope": "agent",
+      "lifecycle": "independently_versioned",
+      "disable_safe": true
     },
     {
       "type": "plugin",
       "id": "com.himind.media-visual",
-      "path": "plugins/com.himind.media-visual/media-visual"
-    },
-    {
-      "type": "workflow",
-      "id": "com.himind.media.workflow.media-qa",
-      "path": "workflows/media-qa"
-    },
-    {
-      "type": "skill",
-      "id": "com.himind.media.promo",
-      "path": "skills/video-promo"
-    },
-    {
-      "type": "workflow",
-      "id": "com.himind.media.workflow.generate-promo-video",
-      "path": "workflows/generate-promo-video"
+      "path": "plugins/com.himind.media-visual/media-visual",
+      "owner": "马宝全",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.media-workbench"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
     },
     {
       "type": "plugin",
       "id": "com.himind.video-cover",
-      "path": "plugins/com.himind.video-cover/video-cover"
+      "path": "plugins/com.himind.video-cover/video-cover",
+      "owner": "本地开发者",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.media-workbench",
+        "com.himind.video-cover-delivery"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
     },
     {
       "type": "skill",
       "id": "com.himind.cover-title-assistant",
-      "path": "skills/cover-title-assistant"
+      "path": "skills/cover-title-assistant",
+      "owner": "本地开发者",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.video-cover-delivery"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
     },
     {
       "type": "workflow",
       "id": "com.himind.video-cover-delivery",
-      "path": "workflows/video-cover-delivery"
+      "path": "workflows/video-cover-delivery",
+      "owner": "本地开发者",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.feature.media-workbench"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
+    },
+    {
+      "type": "workflow",
+      "id": "com.himind.media.workflow.daily-inspiration",
+      "path": "workflows/daily-inspiration",
+      "owner": "马宝全",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.feature.media-workbench"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
+    },
+    {
+      "type": "skill",
+      "id": "com.himind.media.inspiration-planner",
+      "path": "skills/content-inspiration",
+      "owner": "马宝全",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.feature.media-workbench"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
+    },
+    {
+      "type": "workflow",
+      "id": "com.himind.media.workflow.hot-watch",
+      "path": "workflows/hot-watch",
+      "owner": "马宝全",
+      "ownership": "application",
+      "consumer_ids": [
+        "com.himind.feature.media-workbench"
+      ],
+      "reuse_scope": "application",
+      "lifecycle": "app_locked",
+      "disable_safe": true
     }
   ],
   "feature_packs": [
@@ -101,22 +173,20 @@
       "id": "com.himind.feature.media-workbench",
       "name": "自媒体创作台",
       "plugin_ids": [
-        "com.himind.audio-intelligence",
         "com.himind.audio-production",
         "com.himind.media-workbench",
-        "com.himind.media-visual"
+        "com.himind.media-visual",
+        "com.himind.media-inspiration"
       ],
       "skill_ids": [
-        "com.himind.media.director",
         "com.himind.media.creator",
-        "com.himind.media.style-curator",
         "com.himind.media.capability-author",
-        "com.himind.media.code-project",
-        "com.himind.media.promo"
+        "com.himind.media.inspiration-planner"
       ],
       "agent_preset_ids": [
         "himind-media-workbench"
       ]
     }
-  ]
+  ],
+  "schema_version": 2
 }

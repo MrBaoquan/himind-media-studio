@@ -6,7 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,6 +39,7 @@ import (
 const (
 	assetPackageSchema       = "himind.asset-package.v1"
 	assetPackageManifestName = "package.json"
+	assetPackageRightsName   = "rights-provenance.json"
 	assetPackManifestName    = "asset-pack.json"
 )
 
@@ -49,12 +55,52 @@ type assetPackageFile struct {
 }
 
 type assetPackageManifest struct {
-	Schema  string             `json:"schema"`
-	ID      string             `json:"id"`
-	Version string             `json:"version"`
-	Files   []assetPackageFile `json:"files"`
+	Schema       string                    `json:"schema"`
+	ID           string                    `json:"id"`
+	Version      string                    `json:"version"`
+	Files        []assetPackageFile        `json:"files"`
+	SourceRights []assetPackageSourceRight `json:"source_rights,omitempty"`
 }
 
+type assetPackageSourceRight struct {
+	SourceManifestRef    string            `json:"source_manifest_ref"`
+	RightsStatus         string            `json:"rights_status"`
+	CheckedScope         string            `json:"checked_scope"`
+	Permissions          map[string]string `json:"permissions"`
+	License              string            `json:"license,omitempty"`
+	LicenseURL           string            `json:"license_url,omitempty"`
+	CommercialUse        bool              `json:"commercial_use"`
+	AttributionRequired  bool              `json:"attribution_required"`
+	Attribution          string            `json:"attribution,omitempty"`
+	SourceRecordedAt     string            `json:"source_recorded_at,omitempty"`
+	SourceManifestSHA256 string            `json:"source_manifest_sha256"`
+}
+
+func assetPackPreviewImage(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	buffer := make([]byte, 512)
+	n, err := file.Read(buffer)
+	if err != nil && n == 0 {
+		return false
+	}
+	contentType := http.DetectContentType(buffer[:n])
+	switch contentType {
+	case "image/jpeg", "image/png", "image/gif":
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return false
+		}
+		config, _, err := image.DecodeConfig(file)
+		return err == nil && config.Width > 0 && config.Height > 0
+	case "image/webp":
+		return n >= 12 && string(buffer[:4]) == "RIFF" && string(buffer[8:12]) == "WEBP"
+	default:
+		return strings.HasPrefix(contentType, "image/")
+	}
+}
 func validateAssetPack(pack assetPack) map[string]any {
 	checks := make([]map[string]any, 0, 12)
 	issues := make([]map[string]any, 0)
@@ -70,24 +116,24 @@ func validateAssetPack(pack assetPack) map[string]any {
 		check("provenance_source", asString(pack.Provenance["source"]) != "", asString(pack.Provenance["source"]), "asset_pack_provenance", "provenance 缺少 source", "补充 provenance.source")
 		check("provenance_license", asString(pack.Provenance["license"]) != "", asString(pack.Provenance["license"]), "asset_pack_provenance_license", "provenance 缺少 license", "补充 provenance.license")
 	}
-	templateFound := false
+	resourceCount := 0
 	previewFound := false
 	for _, resource := range pack.Resources {
+		resourceCount++
 		path, pathErr := packRelativeFile(pack, resource.Path)
 		exists := pathErr == nil
 		if exists {
-			_, statErr := os.Stat(path)
-			exists = statErr == nil
+			info, statErr := os.Lstat(path)
+			exists = statErr == nil && info.Mode()&os.ModeSymlink == 0 && (info.IsDir() || info.Mode().IsRegular())
 		}
-		check("resource:"+resource.ID, exists, resource.Path, "asset_pack_resource_missing", "资源不存在: "+resource.Path, "修复 resources[].path")
-		if strings.EqualFold(resource.Type, "template") {
-			templateFound = true
+		isPreview := strings.EqualFold(resource.Type, "image") && (resource.Role == "preview" || resource.ID == "preview")
+		if isPreview {
+			exists = exists && assetPackPreviewImage(path)
+			previewFound = previewFound || exists
 		}
-		if strings.EqualFold(resource.Type, "image") && (resource.Role == "preview" || resource.ID == "preview") {
-			previewFound = true
-		}
+		check("resource:"+resource.ID, exists, resource.Path, "asset_pack_resource_missing", "资源不存在或不是可读预览: "+resource.Path, "修复 resources[].path")
 	}
-	check("template", templateFound, "template", "asset_pack_template", "资产包必须包含 template 资源", "添加 template 资源")
+	check("resources", resourceCount > 0, "resources", "asset_pack_resources", "资产包必须包含至少一个资源", "添加 media、template、image 或其他资源")
 	check("preview", previewFound, "preview", "asset_pack_preview", "资产包必须包含 preview 图片", "添加 preview/sheet.jpg")
 	for _, entry := range pack.Entrypoints {
 		found := false
@@ -112,8 +158,18 @@ func assetPackPackage(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams("asset pack not found")
 	}
 	validation := validateAssetPack(pack)
+	if blockers := sourceRightsBlockers(root, sourceManifestRefsFromAssetPack(pack), sourcePermissionRedistribution, false); len(blockers) > 0 {
+		issues, _ := validation["issues"].([]map[string]any)
+		issues = append(issues, blockers...)
+		validation["issues"] = issues
+		validation["valid"] = false
+	}
 	if valid, _ := validation["valid"].(bool); !valid {
 		return validation, nil
+	}
+	sourceRights, err := assetPackageSourceRights(root, pack)
+	if err != nil {
+		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	output := strings.TrimSpace(in.Output)
 	if output == "" {
@@ -126,7 +182,7 @@ func assetPackPackage(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams("output: " + err.Error())
 	}
-	size, packageHash, manifest, err := writeAssetPackage(pack, target)
+	size, packageHash, manifest, err := writeAssetPackage(pack, target, sourceRights)
 	if err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
@@ -140,19 +196,59 @@ func assetPackPackage(in requestInput) (any, *himindjsonrpc.Error) {
 		"size":           size,
 		"files":          len(manifest.Files),
 		"manifest":       manifest,
+		"source_rights":  manifest.SourceRights,
 	}, nil
 }
 
-func writeAssetPackage(pack assetPack, target string) (int64, string, assetPackageManifest, error) {
+func assetPackageSourceRights(root string, pack assetPack) ([]assetPackageSourceRight, error) {
+	refs := sourceManifestRefsFromAssetPack(pack)
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	items := make([]assetPackageSourceRight, 0, len(refs))
+	for _, ref := range refs {
+		manifest, err := loadAtelierSourceManifest(root, ref)
+		if err != nil {
+			return nil, fmt.Errorf("load source rights %s: %w", ref, err)
+		}
+		manifestPath, err := atelierSourceManifestPath(root, ref)
+		if err != nil {
+			return nil, err
+		}
+		manifestDigest, err := fileSHA256(manifestPath)
+		if err != nil {
+			return nil, fmt.Errorf("hash source manifest %s: %w", ref, err)
+		}
+		rights := asMap(manifest["rights"])
+		source := asMap(manifest["source"])
+		items = append(items, assetPackageSourceRight{
+			SourceManifestRef:    ref,
+			RightsStatus:         asString(rights["status"]),
+			CheckedScope:         sourcePermissionRedistribution,
+			Permissions:          sourcePermissionStates(manifest),
+			License:              asString(rights["license"]),
+			LicenseURL:           asString(rights["license_url"]),
+			CommercialUse:        rights["commercial_use"] == true,
+			AttributionRequired:  rights["attribution_required"] == true,
+			Attribution:          asString(rights["attribution"]),
+			SourceRecordedAt:     asString(source["retrieved_at"]),
+			SourceManifestSHA256: manifestDigest,
+		})
+	}
+	return items, nil
+}
+
+func writeAssetPackage(pack assetPack, target string, sourceRights []assetPackageSourceRight) (int64, string, assetPackageManifest, error) {
 	files, err := collectAssetPackFiles(pack.Path)
 	if err != nil {
 		return 0, "", assetPackageManifest{}, err
 	}
 	manifest := assetPackageManifest{
-		Schema:  assetPackageSchema,
-		ID:      pack.ID,
-		Version: pack.Version,
-		Files:   files,
+		Schema:       assetPackageSchema,
+		ID:           pack.ID,
+		Version:      pack.Version,
+		Files:        files,
+		SourceRights: sourceRights,
 	}
 	rawManifest, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -385,6 +481,19 @@ func installAssetPackage(packagePath string, force bool) (map[string]any, error)
 		raw, _ := json.Marshal(validation["issues"])
 		return nil, fmt.Errorf("asset pack validation failed: %s", string(raw))
 	}
+	sourceRefs := sourceManifestRefsFromAssetPack(pack)
+	if len(sourceRefs) > 0 {
+		if err := validateAssetPackageSourceRights(manifest, sourceRefs); err != nil {
+			return nil, err
+		}
+		provenance := map[string]any{
+			"schema": "himind.asset-rights-provenance.v1", "pack_id": manifest.ID,
+			"version": manifest.Version, "source_rights": manifest.SourceRights,
+		}
+		if err := writeJSON(filepath.Join(tempDir, assetPackageRightsName), provenance); err != nil {
+			return nil, err
+		}
+	}
 	target := filepath.Join(installRoot, manifest.ID, manifest.Version)
 	if info, statErr := os.Stat(target); statErr == nil {
 		if !force {
@@ -429,6 +538,29 @@ func installAssetPackage(packagePath string, force bool) (map[string]any, error)
 		"files":          len(manifest.Files),
 		"source":         packagePath,
 	}, nil
+}
+
+func validateAssetPackageSourceRights(manifest assetPackageManifest, refs []string) error {
+	if len(manifest.SourceRights) != len(refs) {
+		return fmt.Errorf("package source rights do not cover every external source")
+	}
+	byRef := make(map[string]assetPackageSourceRight, len(manifest.SourceRights))
+	for _, right := range manifest.SourceRights {
+		ref := strings.TrimSpace(right.SourceManifestRef)
+		if ref == "" || byRef[ref].SourceManifestRef != "" || right.RightsStatus != "verified" || right.CheckedScope != sourcePermissionRedistribution || !productionSHA256Pattern.MatchString(right.SourceManifestSHA256) {
+			return fmt.Errorf("package source rights evidence is invalid: %s", ref)
+		}
+		if right.Permissions[sourcePermissionRedistribution] != "allowed" {
+			return fmt.Errorf("package source rights do not allow redistribution: %s", ref)
+		}
+		byRef[ref] = right
+	}
+	for _, ref := range refs {
+		if _, ok := byRef[ref]; !ok {
+			return fmt.Errorf("package source rights are missing %s", ref)
+		}
+	}
+	return nil
 }
 
 func readAssetPackageManifest(archive *zip.ReadCloser) (assetPackageManifest, error) {

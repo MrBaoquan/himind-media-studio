@@ -22,6 +22,9 @@ func shotAttachAsset(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
+	if expected := strings.TrimSpace(in.ExpectedUpdatedAt); expected != "" && expected != item.UpdatedAt {
+		return nil, himindjsonrpc.InvalidParams("creative was changed; refresh creative.get before attaching")
+	}
 	shotID := strings.TrimSpace(in.ShotID)
 	source := strings.TrimSpace(in.Path)
 	if shotID == "" || source == "" {
@@ -58,6 +61,40 @@ func shotAttachAsset(in requestInput) (any, *himindjsonrpc.Error) {
 	if !allowed[ext] {
 		return nil, himindjsonrpc.InvalidParams("unsupported asset extension: " + ext)
 	}
+	computedSum, err := hashShotAsset(sourcePath)
+	if err != nil {
+		return nil, himindjsonrpc.InternalError(err.Error())
+	}
+	if suppliedSum := strings.TrimSpace(in.SHA256); suppliedSum != "" && !strings.EqualFold(suppliedSum, computedSum) {
+		return nil, himindjsonrpc.InvalidParams("asset sha256 does not match file content")
+	}
+
+	unlock, lockErr := lockCreativeMutationIfNeeded(root, item.ID)
+	if lockErr != nil {
+		return nil, himindjsonrpc.InternalError(lockErr.Error())
+	}
+	defer unlock()
+	// Re-read after acquiring the mutation lock: the earlier snapshot check is
+	// only a fast rejection. Copying a large asset can take long enough for
+	// another window to commit a new revision.
+	item, err = loadCreative(root, in.CreativeID)
+	if err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	if err := ensureCreativeSnapshot(root, item.ID, in.ExpectedUpdatedAt); err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	shots = asMapSlice(asMap(item.Storyboard)["shots"])
+	selected = -1
+	for index, shot := range shots {
+		if strings.TrimSpace(asString(shot["id"])) == shotID {
+			selected = index
+			break
+		}
+	}
+	if selected < 0 {
+		return nil, himindjsonrpc.InvalidParams("shot not found: " + shotID)
+	}
 
 	relative, err := filepath.Rel(root, sourcePath)
 	if err != nil || strings.HasPrefix(relative, "..") || filepath.IsAbs(relative) {
@@ -79,11 +116,12 @@ func shotAttachAsset(in requestInput) (any, *himindjsonrpc.Error) {
 		relative = targetRel
 	}
 	relative = filepath.ToSlash(relative)
-	sum := strings.TrimSpace(in.SHA256)
-	if sum == "" {
-		if computed, hashErr := hashShotAsset(sourcePath); hashErr == nil {
-			sum = computed
-		}
+	sum, err := hashShotAsset(sourcePath)
+	if err != nil {
+		return nil, himindjsonrpc.InternalError(err.Error())
+	}
+	if sum != computedSum {
+		return nil, himindjsonrpc.InternalError("copied asset sha256 does not match source file")
 	}
 	shot := shots[selected]
 	shot["provider"] = firstNonEmpty(strings.TrimSpace(in.Provider), "ai.image")
@@ -93,10 +131,27 @@ func shotAttachAsset(in requestInput) (any, *himindjsonrpc.Error) {
 	refs := asStringSlice(shot["asset_refs"])
 	refs = appendUnique(refs, relative)
 	shot["asset_refs"] = refs
-	shot["asset_meta"] = map[string]any{
-		"path": relative, "media_id": strings.TrimSpace(in.MediaID), "sha256": sum,
-		"width": in.Width, "height": in.Height, "model": strings.TrimSpace(in.Model), "source": "external",
+	manifest := map[string]any{}
+	for key, value := range in.Manifest {
+		manifest[key] = value
 	}
+	manifest["path"] = relative
+	manifest["media_id"] = strings.TrimSpace(in.MediaID)
+	manifest["sha256"] = sum
+	manifest["width"] = in.Width
+	manifest["height"] = in.Height
+	manifest["model"] = strings.TrimSpace(in.Model)
+	manifest["provider"] = firstNonEmpty(strings.TrimSpace(in.Provider), "ai.image")
+	manifest["source"] = "external"
+	if strings.TrimSpace(in.Prompt) != "" {
+		manifest["prompt"] = strings.TrimSpace(in.Prompt)
+	}
+	if len(in.ReferenceAssets) > 0 {
+		manifest["reference_assets"] = in.ReferenceAssets
+	}
+	shot["generation_manifest"] = manifest
+	shot["asset_meta"] = manifest
+	upsertShotTake(shot, in, relative, sum, manifest, ext)
 	shots[selected] = shot
 	rawShots := make([]any, len(shots))
 	for index, value := range shots {

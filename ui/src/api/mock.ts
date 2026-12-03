@@ -38,7 +38,7 @@ const projects: ProjectDetail[] = [
       },
     },
     jobs: [{job_id: 'render-1', status: 'completed', progress: 100, message: 'Remotion 视频已生成', stage: 'render'}],
-    artifacts: [{artifact_id: 'video-artifact-1', kind: 'video/mp4', path: 'artifacts/v1.mp4', size: 3148758, sha256: '884944fc', ready: true, created_at: now}],
+    artifacts: [{artifact_id: 'video-artifact-1', project_id: 'anhui-hsr', kind: 'video/mp4', path: 'artifacts/v1.mp4', size: 3148758, sha256: '884944fc', ready: true, quality_status: 'warning', quality_report: {ok: true, warnings: ['检测到 1 个 ≥1.5s 静帧区间，请确认是否为有意停顿'], checks: [{id: 'frames', status: 'passed', level: 'error', detail: '540 帧'}]}, created_at: now}],
   },
   {
     project: {
@@ -100,10 +100,226 @@ function toBase64Utf8(text: string): string {
   return btoa(binary);
 }
 
-const MOCK_PREVIEW_HTML = '<!doctype html><html><body style="margin:0;background:#0a0f1f;color:#e7eaf0;font-family:Microsoft YaHei,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><div style="font-size:20px;font-weight:700">动效预览（mock）</div><div style="margin-top:8px;font-size:12px;opacity:.6">浏览器模式下不运行 Remotion Player</div></div></body></html>';
+const MOCK_PREVIEW_HTML = '<!doctype html><html><body style="margin:0;background:#111412;color:#e7eaf0;font-family:Microsoft YaHei,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh"><div style="text-align:center"><div style="font-size:20px;font-weight:700">动效预览（mock）</div><div style="margin-top:8px;font-size:12px;opacity:.6">浏览器模式下不运行 Remotion Player</div></div></body></html>';
+
+const reusableAssetPreviewCandidate = {
+  candidate_id: 'candidate-e2e-reusable-file',
+  project_id: 'anhui-hsr',
+  candidate_type: 'style_pack',
+  base_style_id: 'culture-ink',
+  base_style_version: '1.0.0',
+  changes: {summary: '用于验证可复用文件面板'},
+  evidence: [{kind: 'qa', summary: '浏览器预览样本'}],
+  source_manifest_refs: [],
+  status: 'promoted',
+  promotion_state: 'promoted',
+  promoted_asset_path: 'memory://e2e/reusable-asset.json',
+};
+
+const reusableAssetPreviewPack = {
+  schema: 'himind.asset-pack.v1',
+  id: 'e2e-reusable-pack',
+  version: '1.0.0',
+  name: '可复用文件预览包',
+  resources: [{id: 'template', type: 'json', path: 'template.json', description: '镜头模板'}],
+};
+
+const reusableAssetPreviewPackage = {
+  pack_id: reusableAssetPreviewPack.id,
+  pack_version: reusableAssetPreviewPack.version,
+  package_path: 'dist/asset-packages/e2e-reusable-file.hmpack',
+  package_sha256: 'e'.repeat(64),
+  resource_ids: ['template'],
+};
+
+let reusableAssetPreviewPackageBound = false;
+let mockBatchQAAttempts = 0;
+let mockBatchQACreativeRevision = 3;
+
+const mockSystemProjectFolder = 'C:\\Users\\Demo\\Documents\\HiMind\\创作项目';
+let mockProjectFolder = '';
 
 export async function mockCapability<T>(id: string, input: Record<string, unknown>): Promise<T> {
   await new Promise((r) => setTimeout(r, 100));
+  const previewMode = typeof window === 'undefined'
+    ? ''
+    : new URLSearchParams(window.location.search).get('e2e-reusable-asset') ?? '';
+  const assetLibraryMode = typeof window === 'undefined'
+    ? ''
+    : new URLSearchParams(window.location.search).get('e2e-asset-library') ?? '';
+  if (assetLibraryMode === '1' || assetLibraryMode === 'empty') {
+    const previewBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nWQAAAAASUVORK5CYII=';
+    const stylePack = {
+      schema: 'himind.asset-pack.v1', id: 'style-editorial-mock', version: '1.0.0', name: '编辑感叙事风格', source: 'workspace',
+      resources: [
+        {id: 'template', type: 'template', path: 'template', role: 'render-template', runtime: 'browser-code', entry: 'render.mjs'},
+        {id: 'preview', type: 'image', path: 'preview/sheet.png', role: 'preview', mime: 'image/png'},
+      ],
+      tags: ['editorial', 'brand'],
+    };
+    const mediaPack = {
+      schema: 'himind.asset-pack.v1', id: 'hometown-final-mock', version: '1.0.1', name: '故乡成片 · 可复用版本', source: 'workspace',
+      description: '从已通过成片检查的视频沉淀，可被其他项目按版本复用。', license: 'original',
+      resources: [
+        {id: 'media', type: 'video', path: 'media/final.mp4', role: 'final-cut', mime: 'video/mp4', format: 'mp4'},
+        {id: 'music', type: 'audio', path: 'media/music.m4a', role: 'music', mime: 'audio/mp4', format: 'm4a'},
+        {id: 'preview', type: 'image', path: 'preview/sheet.png', role: 'preview', mime: 'image/png'},
+      ],
+      tags: ['video', 'media', 'project-artifact'],
+    };
+    switch (id) {
+      case 'media.workbench.asset.list':
+        return {items: assetLibraryMode === 'empty' ? [stylePack] : [stylePack, mediaPack], total: assetLibraryMode === 'empty' ? 1 : 2} as T;
+      case 'media.workbench.asset.market.list':
+        return {assets: []} as T;
+      case 'media.workbench.asset.read':
+        return {base64: previewBase64} as T;
+    }
+  }
+  const archiveMode = typeof window === 'undefined'
+    ? ''
+    : new URLSearchParams(window.location.search).get('e2e-video-archive') ?? '';
+  if (archiveMode === '1') {
+    const archiveNow = new Date().toISOString();
+    const archiveCreative = {
+      version: 'himind.creative.v1', id: 'creative-video-archive', revision: 7, status: 'draft', title: '视频归档确认验收',
+      brief: {goal: '确认已完成任务不会自动写入镜头', audience: '剧情短片用户', platform: 'douyin', duration_seconds: 5, tone: '克制'},
+      research: {claims: [], sources: []}, story: {logline: '一段等待确认的镜头'}, characters: {items: []}, scenes: {items: []}, assets: {items: []},
+      script: {beats: [{id: 'b1', narration: '画面生成完成，但仍等待确认。', duration_seconds: 5}]},
+      storyboard: {shots: [{
+        id: 'shot01', shot: '中景', duration_seconds: 5, beat_id: 'b1', provider: 'ai.video', generation_reason: '角色有轻微动作',
+        video_job_id: 'job-awaiting-archive', video_job_state: 'succeeded', video_job: {job_id: 'job-awaiting-archive', state: 'succeeded', progress: 100, model: 'video-model', prompt: '麦地黄昏', requested_resolution: '480p', estimated_cost_cny: 1.16},
+        generation_manifest: {video_job_id: 'job-awaiting-archive', video_job_state: 'succeeded', model: 'video-model', estimated_cost_cny: 1.16, requested_resolution: '480p'},
+        takes: [], asset_refs: [],
+      }]},
+      production: {aspect: '9:16', duration_seconds: 5, mode: 'code', platform: 'douyin', renderer: 'browser-code'},
+      approval: {approved_revision: 0}, links: {}, created_at: archiveNow, updated_at: archiveNow,
+    };
+    const archiveJob = {job_id: 'job-awaiting-archive', status: 'succeeded', progress: 100, model: 'video-model', outputs: [{path: 'C:/mock/awaiting-archive.mp4', mime_type: 'video/mp4', duration_seconds: 5}]};
+    switch (id) {
+      case 'media.workbench.creative.list':
+        return {items: [{id: archiveCreative.id, title: archiveCreative.title, status: 'draft', revision: 7, updated_at: archiveNow}], total: 1, workspace_root: String(input.workspace_root || '')} as T;
+      case 'media.workbench.creative.get':
+        return {creative: archiveCreative, validation: {valid: true, issues: []}} as T;
+      case 'media.job.get':
+        return archiveJob as T;
+      case 'media.workbench.shot.status':
+        return {creative_id: archiveCreative.id, revision: 7, total: 1, items: [{shot_id: 'shot01', provider: 'ai.video', status: 'generated', asset_refs: [], assets: [], mock: false}]} as T;
+      case 'media.workbench.shot.providers':
+        return {items: [{id: 'ai.video', label: 'AI 视频'}]} as T;
+      case 'media.workbench.ai-provider.list':
+        return {items: []} as T;
+      case 'media.workbench.creative.continuity.audit':
+        return {state: 'ready', issues: [], warnings: []} as T;
+      case 'media.workbench.shot.identity.preflight':
+        return {state: 'ready', blockers: [], warnings: [], identity_context: {character_states: []}} as T;
+      case 'media.workbench.project.get':
+        return {project: {id: 'archive-project', name: '视频归档确认验收', revision: 1, workspace_root: String(input.workspace_root || '')}, artifacts: [], jobs: [], feedback: [], plan: null, storyboard: null, latest_preview: null, latest_video: null, latest_job: null, project_path: '', workspace_root: String(input.workspace_root || '')} as T;
+    }
+  }  const batchQAMode = typeof window === 'undefined'
+    ? ''
+    : new URLSearchParams(window.location.search).get('e2e-batch-qa') ?? '';
+  if (batchQAMode === '1') {
+    const now = new Date().toISOString();
+    const creative = {
+      version: 'himind.creative.v1', id: String(input.creative_id || 'creative-batch-qa'), revision: mockBatchQACreativeRevision, status: 'draft', title: '批量镜头检查验收',
+      brief: {goal: '恢复旧版已采用镜头的 QA 绑定', audience: '剧情短片用户', platform: 'douyin', duration_seconds: 10, tone: '克制'},
+      research: {claims: [], sources: []}, story: {logline: '一枚重复出现的硬币', theme: '记忆'},
+      characters: {items: [{id: 'char-lin', name: '林澈'}]}, scenes: {items: [{id: 'scene-control', location: '控制室'}]},
+      assets: {items: [{id: 'asset-lin-front', type: 'character_ref', path: 'assets/lin.jpg', status: 'approved'}]},
+      script: {beats: [{id: 'b1', narration: '这枚硬币又出现了', duration_seconds: 5}, {id: 'b2', narration: '他决定再走一次', duration_seconds: 5}]},
+      storyboard: {shots: [
+        {id: 'shot01', shot: '近景', duration_seconds: 5, beat_id: 'b1', scene_id: 'scene-control', character_ids: ['char-lin'], reference_assets: ['asset-lin-front'], selected_take_id: 'take-01', qa_status: mockBatchQAAttempts ? 'passed' : 'failed', takes: [{id: 'take-01', kind: 'video', status: 'selected', path: 'media/shot01.mp4', sha256: 'a'.repeat(64), qa_status: mockBatchQAAttempts ? 'passed' : 'failed', qa: mockBatchQAAttempts ? {passed: true, media_sha256: 'a'.repeat(64)} : {passed: true}}]},
+        {id: 'shot02', shot: '中景', duration_seconds: 5, beat_id: 'b2', scene_id: 'scene-control', character_ids: ['char-lin'], reference_assets: ['asset-lin-front'], selected_take_id: 'take-02', qa_status: mockBatchQAAttempts ? 'passed' : 'failed', takes: [{id: 'take-02', kind: 'video', status: 'selected', path: 'media/shot02.mp4', sha256: 'b'.repeat(64), qa_status: mockBatchQAAttempts ? 'passed' : 'failed', qa: mockBatchQAAttempts ? {passed: true, media_sha256: 'b'.repeat(64)} : {passed: true}}]},
+      ]},
+      production: {aspect: '9:16', duration_seconds: 10, mode: 'code', platform: 'douyin', renderer: 'browser-code', style_pack: 'painted-animation', style_version: '1.0.0'},
+      approval: {approved_revision: 0}, links: {project_id: 'batch-qa-project'}, created_at: now, updated_at: now,
+    };
+    switch (id) {
+      case 'media.workbench.project.list':
+        return {items: [{id: 'batch-qa-project', name: '批量镜头检查验收', description: '旧版 Take 检查恢复样本', mode: 'code', renderer: 'browser-code', revision: 1, updated_at: now, status: 'draft'}], total: 1, workspace_root: String(input.workspace_root || '')} as T;
+      case 'media.workbench.project.get':
+        return {project: {id: 'batch-qa-project', name: '批量镜头检查验收', description: '旧版 Take 检查恢复样本', mode: 'code', renderer: 'browser-code', revision: 1, created_at: now, updated_at: now, workspace_root: String(input.workspace_root || '')}, artifacts: [], jobs: [], feedback: [], plan: null, storyboard: null, latest_preview: null, latest_video: null, latest_job: null, project_path: '', workspace_root: String(input.workspace_root || '')} as T;
+      case 'media.workbench.creative.list':
+        return {items: [{id: 'creative-batch-qa', title: '批量镜头检查验收', status: 'draft', revision: mockBatchQACreativeRevision, updated_at: now, project_id: 'batch-qa-project'}], total: 1, workspace_root: String(input.workspace_root || '')} as T;
+      case 'media.workbench.creative.get':
+        return {creative, validation: {valid: true, issues: []}} as T;
+      case 'media.workbench.creative.save':
+        return {state: 'saved', creative, validation: {valid: true, issues: []}} as T;
+      case 'media.workbench.creative.materialize':
+        return {state: 'materialized', creative, project: {id: 'batch-qa-project'}} as T;
+      case 'media.workbench.shot.qa-batch':
+        mockBatchQAAttempts += 1;
+        if (mockBatchQAAttempts === 1) return {state: 'blocked', checked_count: 0, results: [], blockers: [{code: 'TAKE_QA_FAILED', message: '模拟：第 2 个镜头检查失败，请重试。'}]} as T;
+        mockBatchQACreativeRevision += 1;
+        return {state: 'ready', checked_count: 2, results: [{shot_id: 'shot01', status: 'passed'}, {shot_id: 'shot02', status: 'passed'}], blockers: [], creative: {...creative, revision: mockBatchQACreativeRevision, updated_at: new Date().toISOString()}} as T;
+      case 'media.workbench.timeline.get':
+        return {state: 'missing', project_id: 'batch-qa-project', timeline: null, blockers: []} as T;
+      case 'media.workbench.atelier.canvas.get':
+        return {canvas: {schema: 'himind.atelier-canvas.v1', version: 1, viewport: {x: 0, y: 0, zoom: 1}, nodes: [], edges: [], notes: []}, objects: {script_beats: [], scenes: [], shots: creative.storyboard.shots, asset_anchors: [], candidates: [], sources: []}, proposals: []} as T;
+      case 'media.workbench.creative.continuity.audit':
+        return {state: 'ready', issues: [], warnings: [], checked_at: new Date().toISOString()} as T;
+    }
+  }
+  if (previewMode === 'metadata' || previewMode === 'available' || previewMode === 'missing') {
+    const previewAsset = {
+      id: 'asset-e2e-reusable-file',
+      version: '1.0.0',
+      candidate_id: reusableAssetPreviewCandidate.candidate_id,
+      source_project_id: 'anhui-hsr',
+    };
+    switch (id) {
+      case 'media.workbench.asset.list':
+        return {items: [reusableAssetPreviewPack], total: 1} as T;
+      case 'media.workbench.asset.market.list':
+        return {assets: []} as T;
+      case 'media.workbench.candidate.list':
+        return {items: [reusableAssetPreviewCandidate], total: 1, workspace_root: String(input.workspace_root || '')} as T;
+      case 'media.workbench.candidate.get':
+        return {candidate: reusableAssetPreviewCandidate} as T;
+      case 'media.workbench.reusable-asset.list':
+        return {items: previewMode === 'missing' ? [] : [previewAsset], total: previewMode === 'missing' ? 0 : 1} as T;
+      case 'media.workbench.reusable-asset.resolve':
+        return previewMode === 'available' || reusableAssetPreviewPackageBound
+          ? {state: 'resolved', payload_state: 'package_available', payload: reusableAssetPreviewPackage, blockers: []} as T
+          : {state: 'resolved', payload_state: 'metadata_only', blockers: []} as T;
+      case 'media.workbench.asset.pack':
+        return {valid: true, package_sha256: reusableAssetPreviewPackage.package_sha256, issues: []} as T;
+      case 'media.workbench.reusable-asset.bind-payload':
+        reusableAssetPreviewPackageBound = true;
+        return {state: 'bound', blockers: []} as T;
+      case 'media.workbench.reusable-asset.materialize':
+        return {state: 'materialized', materialized_path: `assets/reusable/${String(input.asset_id)}@${String(input.version)}`} as T;
+      case 'media.workbench.reusable-asset.uses':
+        return {
+          items: [{
+            state: 'verified',
+            record: {
+              asset_id: 'asset-e2e-reusable-file',
+              asset_version: '1.0.0',
+              project_id: String(input.project_id || ''),
+            },
+          }],
+        } as T;
+      case 'media.workbench.project.list':
+        return {
+          items: projects.map((project) => ({
+            id: project.project.id,
+            name: project.project.name,
+            template_id: project.project.template_id,
+            style_id: project.project.style_id,
+            revision: project.project.revision,
+            updated_at: project.project.updated_at,
+            status: project.project.status,
+            workspace_root: String(input.workspace_root || ''),
+          })),
+          total: projects.length,
+          workspace_root: String(input.workspace_root || ''),
+        } as T;
+      default:
+        break;
+    }
+  }
   switch (id) {
     case 'media.workbench.project.list':
       return {
@@ -118,6 +334,44 @@ export async function mockCapability<T>(id: string, input: Record<string, unknow
       const found = projects.find((p) => p.project.id === input.project_id);
       if (!found) throw new Error('project not found');
       return found as T;
+    }
+    case 'media.workbench.creative.list':
+      return {
+        items: [
+          {id: 'creative-mock-1', title: '安徽高铁网络创作脉络', status: 'materialized', revision: 3, updated_at: now, project_id: 'anhui-hsr'},
+          {id: 'creative-mock-2', title: '多镜头叙事练习', status: 'approved', revision: 1, updated_at: now, project_id: 'storyboard-demo'},
+        ],
+        total: 2,
+        workspace_root: String(input.workspace_root || ''),
+      } as T;
+    case 'media.workbench.creative.get': {
+      const creativeId = String(input.creative_id || 'creative-mock-1');
+      const summary = creativeId === 'creative-mock-2'
+        ? {id: creativeId, title: '多镜头叙事练习', project_id: 'storyboard-demo', revision: 1}
+        : {id: creativeId, title: '安徽高铁网络创作脉络', project_id: 'anhui-hsr', revision: 3};
+      return {
+        creative: {
+          version: 'himind.creative.v1',
+          id: summary.id,
+          revision: summary.revision,
+          status: summary.project_id ? 'materialized' : 'draft',
+          title: summary.title,
+          brief: {goal: '用 18 秒解释安徽高铁网络如何形成。', audience: '泛知识用户', platform: 'douyin', duration_seconds: 18, tone: '克制、清晰'},
+          research: {claims: [{claim: '安徽实现市市通高铁'}], sources: [{url: 'https://example.com'}]},
+          story: {logline: '一条铁路线串起一座城市群', synopsis: '从合宁客专到市市通高铁', theme: '连接', tone: '克制', world_rules: ['现实世界'], episode_arc: ['引出', '展开', '收束']},
+          characters: {items: [{id: 'char1', name: '林澈', role: '讲解者', appearance: '短发青年', wardrobe: '深蓝夹克', personality: '冷静', voice_profile: {provider: 'piper', voice: 'zh_CN-huayan-medium'}, reference_assets: ['asset-char1-front'], status: 'approved'}]},
+          scenes: {items: [{id: 'scene1', location: '高铁站台', time_of_day: '清晨', character_ids: ['char1'], action: '看向驶来的列车', dialogue: [{character_id: 'char1', text: '一座城市，如何被一条线连接？', emotion: '好奇', duration_seconds: 4}], mood: '开阔', duration_seconds: 18}]},
+          assets: {items: [{id: 'asset-char1-front', type: 'character_ref', path: 'assets/char1/front.png', source: 'generated', license: 'original', character_id: 'char1', status: 'approved'}]},
+          script: {beats: [{id: 'b1', narration: '从一条线到一张网', duration_seconds: 4}]},
+          storyboard: {shots: [{id: 's1', shot: 'route-growth', duration_seconds: 18}]},
+          production: {style_pack: 'tech-blue', style_version: '1.1.0', mode: 'remotion', data: {scenes: []}},
+          approval: {approved_revision: summary.revision},
+          links: {project_id: summary.project_id},
+          created_at: now,
+          updated_at: now,
+        },
+        validation: {valid: true, issues: []},
+      } as T;
     }
     case 'media.workbench.constraint.list':
       return constraints as T;
@@ -136,6 +390,11 @@ export async function mockCapability<T>(id: string, input: Record<string, unknow
         styles: [{id: 'tech-blue', name: '科技蓝'}, {id: 'culture-ink', name: '徽墨'}],
         adapters: [{id: 'remotion'}, {id: 'hyperframes'}],
       } as T;
+    case 'media.workbench.project.location.set':
+      mockProjectFolder = String(input.workspace_root || '');
+      return {path: mockProjectFolder || mockSystemProjectFolder, system_path: mockSystemProjectFolder, configured: !!mockProjectFolder} as T;
+    case 'media.workbench.project.location':
+      return {path: input.workspace_root || mockProjectFolder || mockSystemProjectFolder, system_path: mockSystemProjectFolder, configured: !!mockProjectFolder} as T;
     case 'media.workbench.template.schema': {
       const templateId = String(input.template_id ?? '');
       const template = mockShotTemplates.find((item) => item.id === templateId);
@@ -196,6 +455,21 @@ export async function mockCapability<T>(id: string, input: Record<string, unknow
       return {state: 'ready', subtitles: []} as T;
     case 'audio.qa.signal':
       return {qa: {ok: true, status: 'passed', duration_seconds: 72, integrated_lufs: -16.2, true_peak_dbtp: -2.4, max_volume_db: -2.5}} as T;
+    case 'media.workbench.timeline.get':
+      return {state: 'missing', project_id: String(input.project_id || ''), timeline: null, blockers: []} as T;
+    case 'media.workbench.quality.artifact.record':
+      return {state: 'recorded', artifact: {artifact_id: String(input.artifact_id || ''), quality_status: 'warning', quality_report: {ok: true, warnings: ['mock warning']}}, quality: {ok: true, checks: [{id: 'freeze', status: 'warning', detail: '检测到 1 个静帧区间'}], warnings: ['检测到 1 个静帧区间']}} as T;
+    case 'media.workbench.asset.media-pack.create': {
+      const packID = String(input.pack_id || 'media-asset-pack');
+      if (packID.includes('blocked')) {
+      }
+      return {
+        state: 'created',
+        pack: {id: packID, version: String(input.version || '1.0.0'), name: String(input.name || '媒体资产包')},
+        pack_path: `asset-packs/${packID}/${String(input.version || '1.0.0')}`,
+        source_sha256: 'mock-sha256',
+      } as T;
+    }
     default:
       throw new Error(`mock 未实现能力: ${id}`);
   }

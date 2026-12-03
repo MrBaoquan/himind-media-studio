@@ -1,5 +1,11 @@
 # himind-media-studio
 
+> 架构绑定决策：[ADR-0001 多模式视频生产与资产复利架构](docs/adr/0001-multi-mode-production-and-asset-compounding.md)。
+> 创意/脚本阶段审查：[2026-10-25 审查与机制提案](docs/creative-script-stage-review-2026-10-25.md)。
+> 参考视频风格迁移：[能力与原创性边界](docs/reference-video-style-transfer-architecture.md)。
+> 界面用词：[创作链路界面用词规范](docs/ui-copy-terminology.md)。
+> 长剧本：[长剧本与短剧剧本工作台](docs/long-form-script-ui.md)。
+
 HiMind Agent 的自媒体创作拓展源。通过 GitHub 分发，不依赖 Dashboard；安装后由 Agent 将本地插件 Capability 和 Skill 暴露给 HiMind AI 及兼容 Agent Skills 的 AI 工具。
 
 **定位**：对外是一个以可沉淀视觉能力为质量杠杆的**自媒体视频生成器**；对内由**创作台 + 可替换的能力拓展**构成。用户通过 AI 对话提出需求，系统生成可校验的叙事计划与 Recipe，再由渲染器确定性出片。
@@ -21,14 +27,10 @@ HiMind Agent 的自媒体创作拓展源。通过 GitHub 分发，不依赖 Dash
 ## 组成
 
 - `extensions.json`：独立扩展源目录清单，供 Agent 绑定和发现。
-- `plugins/com.himind.media-workbench/media-workbench`：本地 JSON-RPC stdio 插件；包含项目/创意/镜头/音频底座（Piper TTS、字幕 cues、BGM 预设、ffmpeg 混音与音频 QA）。
-- `skills/video-director`：先把需求转成叙事计划与分镜计划，再编译和校验 Recipe。
-- `workflows/generate-video`：对话→Plan→项目→预览→渲染提交的独立 Workflow（不由 Feature Pack 组合）。
-- `workflows/author-remotion-capability`：能力缺口→提案→六件套实现→`capability.audit` 的作者 Workflow。
-- `skills/video-creator`：从需求到预览、反馈和构建的创作编排。
-- `skills/video-style-curator`：把反馈沉淀为模板变体、Style Pack 和质量规则。
-- `skills/video-capability-author`：当现有 Shot 不足时，设计并实现新的 Remotion 能力。
-- `skills/video-code-project`：把 AI 写代码的风格型视频接入创作台的审查、反馈、同步与渲染闭环。
+- 5 个插件：内容灵感、音频制作、自媒体创作台、视觉制作和封面制作。音频制作统一语音、混音、对齐与 QA；创作台管理项目与来源许可，消费专业服务。
+- 4 个技能：`skills/video-creator` 视频创作助手（创作、导演、宣传片、代码项目和素材搜集方法按需加载）、`skills/video-capability-author` 视频资产开发助手（能力开发与风格沉淀）、`skills/cover-title-assistant` 封面标题助手、`skills/content-inspiration` 内容灵感策划助手。
+- 3 个业务工作流：`workflows/daily-inspiration` 每日灵感、`workflows/hot-watch` 每日热点、`workflows/video-cover-delivery` 封面交付。预览、单次采集和状态同步使用应用内部动作及媒体库原生任务，不创建用户工作流。
+- 退役源码可在本机 `.himind/long-tasks/20261129-extension-consolidation/retired-source/` 回溯；保留用户项目、收藏、计划、素材和运行历史。发现与分发以 `extensions.json` 的 12 项登记为准。
 - `examples/code-project-demo/`：Browser-Code 项目模式的最小黄金样例（1080×1920 / 10s / Canvas 2D）。
 - `style-packs/kinetic-reel/`：来自 opus-video-skills 的 MIT 动态字体 Reel Style Pack（17s / 1920×1080）。
 - `style-packs/painted-animation/`：来自同一来源的 MIT 手绘动画 Style Pack（11s / 1920×1080）。

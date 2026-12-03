@@ -31,7 +31,7 @@
           "main": {"type": "string", "minLength": 4, "maxLength": 30},
           "sub": {"type": "string", "maxLength": 40},
           "main_lines": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 2},
-          "sub_lines": {"type": "array", "items": {"type": "string"}, "minItems": 0, "maxItems": 1},
+          "sub_lines": {"type": "array", "items": {"type": "string"}, "minItems": 0, "maxItems": 2},
           "layout_hint": {"enum": ["short", "normal", "long"]},
           "why": {"type": "string", "maxLength": 120},
           "risk_flags": {"type": "array", "items": {"type": "string"}, "maxItems": 5}

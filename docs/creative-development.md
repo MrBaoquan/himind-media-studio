@@ -2,6 +2,9 @@
 
 > 状态：P0 已落地（创作包、校验、审批、materialize、创意台）
 > 首个场景：`science-sketch` ·《天空为什么是蓝色的？》
+>
+> 架构约束：[ADR-0001](adr/0001-multi-mode-production-and-asset-compounding.md)。
+> 创意/脚本成熟度与机制审查：[2026-10-25 审查](creative-script-stage-review-2026-10-25.md)。
 
 ## 一、为什么要多一层创意开发
 

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/reusable-asset.v1.json",
+  "title": "HiMind Reusable Asset",
+  "type": "object",
+  "required": ["schema", "id", "version", "candidate_id", "candidate_type", "source_project_id", "status", "license", "promotion", "changes", "evidence", "qa", "rights", "approved_by", "promoted_at", "sha256"],
+  "properties": {
+    "schema": {"type": "string", "const": "himind.reusable-asset.v1"},
+    "id": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "candidate_id": {"type": "string"},
+    "candidate_type": {"type": "string"},
+    "source_project_id": {"type": "string"},
+    "status": {"type": "string", "enum": ["approved", "deprecated"]},
+    "license": {"type": "string", "minLength": 1},
+    "promotion": {"type": "object"},
+    "contract": {"type": "object"},
+    "golden": {"type": "array", "items": {"type": "string"}},
+    "changes": {"type": "object"},
+    "evidence": {"type": "array", "items": {}},
+    "qa": {"type": "object"},
+    "source_manifest_refs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "rights": {
+      "type": "object",
+      "required": ["status", "basis", "permissions"],
+      "properties": {
+        "status": {"type": "string", "enum": ["verified", "declared"]},
+        "basis": {"type": "string", "enum": ["creator_owned", "source_manifests"]},
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "project_draft_use": {"type": "string", "enum": ["allowed", "denied", "unknown"]},
+            "cross_project_reuse": {"type": "string", "enum": ["allowed", "denied", "unknown"]},
+            "public_output": {"type": "string", "enum": ["allowed", "denied", "unknown"]},
+            "asset_redistribution": {"type": "string", "enum": ["allowed", "denied", "unknown"]}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "approved_by": {"type": "string"},
+    "promoted_at": {"type": "string"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"}
+  },
+  "additionalProperties": false
+}

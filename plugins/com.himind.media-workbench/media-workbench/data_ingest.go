@@ -211,3 +211,10 @@ func firstNonEmpty(values ...string) string {
 	}
 	return ""
 }
+
+func asBool(value any) bool {
+	if result, ok := value.(bool); ok {
+		return result
+	}
+	return strings.EqualFold(strings.TrimSpace(asString(value)), "true")
+}

@@ -33,8 +33,10 @@
             "type": "object",
             "required": ["claim"],
             "properties": {
+              "claim_id": {"type": "string"},
               "claim": {"type": "string"},
-              "evidence_ref": {"type": "string"}
+              "evidence_ref": {"type": "string"},
+              "evidence_refs": {"type": "array", "items": {"type": "string"}}
             },
             "additionalProperties": false
           }
@@ -57,9 +59,12 @@
             "type": "object",
             "required": ["shot", "duration_seconds"],
             "properties": {
+              "id": {"type": "string"},
               "shot": {"type": "string"},
               "role": {"type": "string"},
               "duration_seconds": {"type": "number", "minimum": 1, "maximum": 60},
+              "beat_id": {"type": "string"},
+              "claim_refs": {"type": "array", "items": {"type": "string"}},
               "data_binding": {"type": "string"},
               "style_overrides": {"type": "object"},
               "transition": {"type": "string"},

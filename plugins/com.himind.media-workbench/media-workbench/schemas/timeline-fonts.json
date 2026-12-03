@@ -1,0 +1,11 @@
+{
+  "default_family": "Microsoft YaHei",
+  "fonts": [
+    {"family": "Microsoft YaHei", "label": "微软雅黑", "files": ["msyh.ttc"]},
+    {"family": "SimHei", "label": "黑体", "files": ["simhei.ttf"]},
+    {"family": "SimSun", "label": "宋体", "files": ["simsun.ttc"]},
+    {"family": "KaiTi", "label": "楷体", "files": ["simkai.ttf"]},
+    {"family": "FangSong", "label": "仿宋", "files": ["simfang.ttf"]},
+    {"family": "Arial", "label": "Arial", "files": ["arial.ttf"]}
+  ]
+}

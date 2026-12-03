@@ -175,10 +175,11 @@ type voiceClipInput struct {
 }
 
 type subtitleCue struct {
-	Start  float64 `json:"start"`
-	End    float64 `json:"end"`
-	Text   string  `json:"text"`
-	BeatID string  `json:"beat_id,omitempty"`
+	FontFamily string  `json:"font_family,omitempty"`
+	Start      float64 `json:"start"`
+	End        float64 `json:"end"`
+	Text       string  `json:"text"`
+	BeatID     string  `json:"beat_id,omitempty"`
 }
 
 type bgmAsset struct {
@@ -228,6 +229,7 @@ type audioManifest struct {
 	DurationSeconds float64        `json:"duration_seconds"`
 	Clips           []voiceClip    `json:"clips"`
 	Subtitles       []subtitleCue  `json:"subtitles"`
+	VoiceProfiles   map[string]any `json:"voice_profiles,omitempty"`
 	BGM             *bgmAsset      `json:"bgm,omitempty"`
 	MixPath         string         `json:"mix_path"`
 	SubtitlesPath   string         `json:"subtitles_path"`
@@ -265,13 +267,17 @@ func audioCatalogCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if !piper.Installed {
 		warnings = append(warnings, "Piper 运行时尚未安装；调用 media.workbench.audio.runtime.install 安装后即可离线合成中文旁白")
 	}
+	providers := []map[string]any{
+		{"id": "piper", "name": "Piper 离线神经 TTS", "available": piper.Installed, "network": false, "offline": true, "license": piper.License, "runtime": piper},
+		{"id": "windows-sapi", "name": "Windows SAPI", "available": len(sapiVoices) > 0, "network": false, "offline": true, "license": "system"},
+	}
+	if cloudProviders, cloudErr := agentTTSProviders(); cloudErr == nil {
+		providers = append(providers, cloudProviders...)
+	} else {
+		warnings = append(warnings, "Agent TTS Provider 目录暂不可用: "+cloudErr.Error())
+	}
 	return map[string]any{
-		"providers": []map[string]any{
-			{"id": "piper", "name": "Piper 离线神经 TTS", "available": piper.Installed, "network": false, "offline": true, "license": piper.License, "runtime": piper},
-			{"id": "windows-sapi", "name": "Windows SAPI", "available": len(sapiVoices) > 0, "network": false, "offline": true, "license": "system"},
-			{"id": "ark-speech", "name": "火山方舟语音", "available": false, "network": true, "note": "需要先在 Agent Plan 开启语音模型抵扣"},
-			{"id": "openai-speech", "name": "OpenAI Speech", "available": false, "network": true},
-		},
+		"providers":   providers,
 		"voices":      sapiVoices,
 		"bgm_presets": presets,
 		"defaults": map[string]any{
@@ -286,6 +292,23 @@ func audioCatalogCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		},
 		"warnings": warnings,
 	}, nil
+}
+
+func voiceOptionsFromRequest(in requestInput, provider, voice string) voiceSynthesisOptions {
+	commercial := false
+	if in.VoiceCommercialUse != nil {
+		commercial = *in.VoiceCommercialUse
+	}
+	return voiceSynthesisOptions{
+		Provider:        provider,
+		Voice:           voice,
+		Model:           in.VoiceModel,
+		License:         in.VoiceLicense,
+		CommercialUse:   commercial,
+		Speed:           in.VoiceSpeed,
+		Format:          in.VoiceFormat,
+		ProviderOptions: in.ProviderOptions,
+	}
 }
 
 func audioSpeechCapability(in requestInput) (any, *himindjsonrpc.Error) {
@@ -316,7 +339,7 @@ func audioSpeechCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		if err != nil {
 			return nil, himindjsonrpc.InvalidParams("output: " + err.Error())
 		}
-		clip, err := synthesizeVoice(root, text, path, provider, in.Voice, rate, volume, in.AllowRestrictedVoice)
+		clip, err := synthesizeVoiceWithOptions(root, text, path, rate, volume, in.AllowRestrictedVoice, voiceOptionsFromRequest(in, provider, in.Voice))
 		if err != nil {
 			return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("AUDIO_SPEECH_FAILED", "audio", err.Error(), "检查 TTS 运行时/voice/license 后重试")}, "retryable": true}, nil
 		}
@@ -338,7 +361,7 @@ func audioSpeechCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			continue
 		}
 		output := filepath.Join(audioDir, "voice-"+beat.ID+".wav")
-		clip, err := synthesizeVoice(root, beat.Narration, output, provider, in.Voice, rate, volume, in.AllowRestrictedVoice)
+		clip, err := synthesizeVoiceWithOptions(root, beat.Narration, output, rate, volume, in.AllowRestrictedVoice, voiceOptionsFromRequest(in, provider, in.Voice))
 		if err != nil {
 			return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("AUDIO_SPEECH_FAILED", "audio", fmt.Sprintf("beat %s 合成失败: %v", beat.ID, err), "检查 TTS 运行时/voice/license 后重试")}, "retryable": true}, nil
 		}
@@ -580,7 +603,7 @@ func audioBuildCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			continue
 		}
 		output := filepath.Join(audioDir, "voice-"+beat.ID+".wav")
-		clip, err := synthesizeVoice(root, text, output, provider, in.Voice, rate, volume, in.AllowRestrictedVoice)
+		clip, err := synthesizeVoiceWithOptions(root, text, output, rate, volume, in.AllowRestrictedVoice, voiceOptionsFromRequest(in, provider, in.Voice))
 		if err != nil {
 			return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("AUDIO_SPEECH_FAILED", "audio", fmt.Sprintf("beat %s 合成失败: %v", beat.ID, err), "检查 TTS 运行时/voice/license 后重试")}, "retryable": true}, nil
 		}
@@ -1048,7 +1071,7 @@ func generateBGM(output, presetID string, duration float64) (bgmAsset, error) {
 	if err := os.MkdirAll(filepath.Dir(output), 0755); err != nil {
 		return bgmAsset{}, err
 	}
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := toolPath("ffmpeg")
 	if err != nil {
 		return bgmAsset{}, fmt.Errorf("缺少 ffmpeg")
 	}
@@ -1146,7 +1169,7 @@ func mixAudio(root string, clips []voiceClipInput, bgmPath string, duration, voi
 	if duration <= 0 {
 		return fmt.Errorf("duration_seconds must be > 0")
 	}
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := toolPath("ffmpeg")
 	if err != nil {
 		return fmt.Errorf("缺少 ffmpeg")
 	}
@@ -1253,7 +1276,7 @@ func maxAudioEnd(clips []voiceClipInput) float64 {
 }
 
 func probeAudioDuration(path string) (float64, error) {
-	ffprobe, err := exec.LookPath("ffprobe")
+	ffprobe, err := toolPath("ffprobe")
 	if err != nil {
 		return 0, fmt.Errorf("缺少 ffprobe")
 	}
@@ -1272,15 +1295,19 @@ func probeAudioDuration(path string) (float64, error) {
 }
 
 func analyzeAudio(path string, expected float64) (*audioQAResult, error) {
+	return analyzeAudioContext(context.Background(), path, expected)
+}
+
+func analyzeAudioContext(parent context.Context, path string, expected float64) (*audioQAResult, error) {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
 		return nil, fmt.Errorf("音频文件不存在: %s", path)
 	}
-	ffprobe, err := exec.LookPath("ffprobe")
+	ffprobe, err := toolPath("ffprobe")
 	if err != nil {
 		return nil, fmt.Errorf("缺少 ffprobe")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 	probeArgs := []string{"-v", "error", "-show_entries", "format=duration:stream=codec_name,channels,sample_rate", "-of", "json", path}
 	probe := exec.CommandContext(ctx, ffprobe, probeArgs...)
@@ -1322,14 +1349,17 @@ func analyzeAudio(path string, expected float64) (*audioQAResult, error) {
 		}
 	}
 
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := toolPath("ffmpeg")
 	if err != nil {
 		return nil, fmt.Errorf("缺少 ffmpeg")
 	}
-	loudCtx, loudCancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	loudCtx, loudCancel := context.WithTimeout(parent, 3*time.Minute)
 	defer loudCancel()
 	loud := exec.CommandContext(loudCtx, ffmpeg, "-hide_banner", "-nostats", "-i", path, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-")
 	loudRaw, _ := loud.CombinedOutput()
+	if err := loudCtx.Err(); err != nil {
+		return nil, err
+	}
 	values := parseLoudnormJSON(string(loudRaw))
 	result.IntegratedLUFS = values["input_i"]
 	result.TruePeakDBTP = values["input_tp"]
@@ -1341,10 +1371,13 @@ func analyzeAudio(path string, expected float64) (*audioQAResult, error) {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("真峰值 %.1f dBTP 接近削波", result.TruePeakDBTP))
 	}
 
-	volCtx, volCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	volCtx, volCancel := context.WithTimeout(parent, 2*time.Minute)
 	defer volCancel()
 	vol := exec.CommandContext(volCtx, ffmpeg, "-hide_banner", "-nostats", "-i", path, "-af", "volumedetect", "-f", "null", "-")
 	volRaw, _ := vol.CombinedOutput()
+	if err := volCtx.Err(); err != nil {
+		return nil, err
+	}
 	result.MaxVolumeDB = parseMaxVolume(string(volRaw))
 	if result.MaxVolumeDB > -0.1 {
 		result.Warnings = append(result.Warnings, fmt.Sprintf("采样峰值 %.1f dB，存在削波风险", result.MaxVolumeDB))

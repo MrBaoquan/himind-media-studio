@@ -14,12 +14,13 @@ import (
 )
 
 func TestTemplateList(t *testing.T) {
+	setupCoverAssetHost(t)
 	result, rpcErr := handle(himindjsonrpc.Request{Method: capTemplateList, Params: []byte(`{}`)})
 	if rpcErr != nil {
 		t.Fatal(rpcErr)
 	}
-	templates := result.(map[string]any)["templates"].([]cover.TemplateInfo)
-	if len(templates) != 2 || templates[0].ID != cover.TemplateID || templates[1].ID != cover.NeutralTemplateID || templates[1].SignatureCN != "" {
+	templates := result.(cover.Catalog).Templates
+	if len(templates) < 6 || templates[0].ID != cover.NeutralTemplateID || templates[0].SignatureCN != "" {
 		t.Fatalf("unexpected templates: %#v", templates)
 	}
 }
@@ -85,5 +86,67 @@ func TestRenderProducesThreeByFourCover(t *testing.T) {
 	}
 	if rendered.Quality.TitleLines < 1 || rendered.Quality.DetailLines < 1 {
 		t.Fatalf("bad quality: %#v", rendered.Quality)
+	}
+}
+
+func TestCoverPreviewLayersUseExportGeometryWithoutWritingFiles(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "frame.png")
+	file, err := os.Create(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := image.NewRGBA(image.Rect(0, 0, 540, 960))
+	for y := range 960 {
+		for x := range 540 {
+			frame.SetRGBA(x, y, color.RGBA{80, 110, 135, 255})
+		}
+	}
+	if err := png.Encode(file, frame); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+	x, y := 50, 20
+	input := cover.RenderInput{
+		WorkspaceRoot: root, SourceImage: source, OutputDir: "out", TemplateID: cover.NeutralTemplateID,
+		Title: "封面预览", Outputs: []cover.OutputSpec{{Width: 540, Height: 960}},
+		Typography:  &cover.Typography{Title: &cover.TextOverride{X: &x, Y: &y}, PlainBackground: true},
+		Adjustments: cover.Adjustments{Brightness: 25, Warmth: 20}, PreviewOnly: true,
+	}
+	render := func(request cover.RenderInput) cover.RenderResult {
+		t.Helper()
+		body, err := json.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, rpcErr := handle(himindjsonrpc.Request{Method: capLayoutRender, Params: body})
+		if rpcErr != nil {
+			t.Fatal(rpcErr)
+		}
+		return result.(cover.RenderResult)
+	}
+	preview := render(input)
+	if len(preview.Files) != 0 || len(preview.PreviewLayers) != 2 || preview.Canvas.Width != 540 || len(preview.Quality.TextBoxes) != 1 {
+		t.Fatal("expected in-memory preview with editable text geometry")
+	}
+	if _, err = os.Stat(filepath.Join(root, "out")); !os.IsNotExist(err) {
+		t.Fatalf("preview touched output directory: %v", err)
+	}
+	input.PreviewOnly = false
+	export := render(input)
+	if len(export.Files) != 1 || export.Quality.TextBoxes[0] != preview.Quality.TextBoxes[0] {
+		t.Fatal("export layout differs from preview")
+	}
+	graded, err := os.Open(export.Files[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer graded.Close()
+	image, err := png.Decode(graded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if color.RGBAModel.Convert(image.At(0, 0)) == frame.At(0, 0) {
+		t.Fatal("export did not apply the cover grade")
 	}
 }

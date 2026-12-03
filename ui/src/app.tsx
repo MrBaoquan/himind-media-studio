@@ -1,43 +1,89 @@
-import {useCallback, useEffect, useState} from 'react';
-import {BookOpen, ChevronLeft, ChevronRight, ClipboardList, Film, FolderOpen, LayoutGrid, ListVideo, Plus, RefreshCw, Scissors, Sparkles, GitBranch} from 'lucide-react';
+import {readWorkspaceContext, workspaceContextKey} from './utils/workspace-context';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  BookOpen,
+  ChevronRight,
+  Command,
+  Eye,
+  Film,
+  FolderOpen,
+  GitBranch,
+  PanelLeft,
+  PanelRightOpen,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import {callCapability, hostInvoke, hosted} from './api/capability';
-import type {CatalogOption, ConstraintPayload, ProjectDetail, ProjectList, ProjectSummary} from './types';
-import {ProjectTree} from './features/project-tree';
+import type {Artifact, CatalogOption, ConstraintPayload, CreativeList, CreativeSummary, ProjectDetail, ProjectDurationAudit, ProjectList, ProjectSummary} from './types';
+import type {StudioMode} from './features/timeline/types';
+import {WorkspaceRail} from './features/project-tree';
 import {PreviewPane} from './features/storyboard';
 import {CodeStoryboardPane, ReviewPane} from './features/review';
 import {StyleLibrary} from './features/style-library';
-import {CreativeWorkspace} from './features/creative';
+import type {AssetReuseContext} from './features/asset-reuse';
+import {CreativeWorkspace, type CreativeSelectionSnapshot} from './features/creative';
+import {isCreativeObjectRef, TIMELINE_FOCUS_EVENT, type CreativeObjectRef, type TimelineFocusDetail} from './features/cross-view-selection';
+import type {ShotJobQueueItem} from './utils/video-job-reconciliation';
 import {StoryboardEditor} from './features/storyboard-editor';
 import {PlanPane} from './features/plan';
-import {DurationRuler} from './features/timeline';
-import {Inspector} from './features/inspector';
+import {BriefPane} from './features/brief-pane';
+import {BoardPane} from './features/board-pane';
+import {ContextInspector} from './features/context-inspector';
+import type {WorkspaceSelection} from './features/context-inspector';
 import {TimelineEditor} from './features/timeline-editor';
 import {StatusBar} from './features/status-bar';
 import {CreateDialog} from './features/create-dialog';
-import {Empty} from './components/ui';
+import {CommandPalette} from './features/command-palette';
+import type {CommandItem} from './features/command-palette';
+import {TaskCenter} from './features/task-center';
+import {MediaFactsPanel} from './features/media-facts-panel';
+import {mediaFactStateLabel, parseMediaFactLens, type MediaFactGraph, type MediaFactLensID} from './features/media-facts';
+import {Empty, UserError} from './components/ui';
+import {friendlyError, humanizeStyle} from './utils/userFacing';
+import {activeProductionJob, isActiveProductionJob, isDeliveryArtifact, scopedCreativeProject, scopedDurationAudit, videoArtifacts} from './utils/project-status';
+import {retryCapacity} from './utils/capability-retry';
 import {ThemeToggle} from './theme';
+import {useNavigationGuard} from './components/navigation-guard';
 
 const WORKSPACE_KEY = 'himind.workbench.workspace';
+const PROJECT_LOCATION_KEY = 'himind.workbench.default-project-location';
+type ProjectLocation = {path: string; system_path: string; configured: boolean};
 
-/**
- * 解析本次操作的工作区。
- *
- * 顺序：宿主绑定的工作区 → 上次记住的目录。
- * 视频项目允许放在任意目录，所以必须由调用方显式传入 workspace_root；
- * 内核会拒绝缺少该参数的 project.list（真机联调时踩到过）。
- */
-async function resolveWorkspace(): Promise<string> {
-  if (hosted) {
-    try {
-      const ctx = await hostInvoke<{workspace_root?: string | null}>('get_plugin_view_context');
-      const root = (ctx?.workspace_root ?? '').trim();
-      if (root) return root;
-    } catch {
-      // 宿主未绑定工作区时继续走本地记忆
-    }
+async function readProjectLocation(): Promise<ProjectLocation> {
+  const location = await callCapability<ProjectLocation>('media.workbench.project.location', {});
+  const previous = readFolderPreference(PROJECT_LOCATION_KEY);
+  if (!previous) return location;
+  const migrated = location.configured ? location : await callCapability<ProjectLocation>(
+    'media.workbench.project.location.set', {workspace_root: previous},
+  ).catch(() => location);
+  if (migrated.configured) {
+    try { localStorage.removeItem(PROJECT_LOCATION_KEY); } catch { /* The shared setting has already been saved. */ }
   }
+  return migrated;
+}
+
+type WorkspaceStage = 'brief' | 'plan' | 'board' | 'cut' | 'review' | 'deliver';
+
+const STAGE_LABELS: Record<WorkspaceStage, string> = {
+  brief: '需求',
+  plan: '创意',
+  board: '分镜',
+  cut: '剪辑',
+  review: '审片',
+  deliver: '导出',
+};
+
+const STAGE_ORDER: WorkspaceStage[] = ['brief', 'plan', 'board', 'cut', 'review', 'deliver'];
+
+function readFolderPreference(key: string): string {
   try {
-    return (localStorage.getItem(WORKSPACE_KEY) ?? '').trim();
+    return (localStorage.getItem(key) ?? '').trim();
   } catch {
     return '';
   }
@@ -48,42 +94,166 @@ function rememberWorkspace(root: string) {
     if (root) localStorage.setItem(WORKSPACE_KEY, root);
     else localStorage.removeItem(WORKSPACE_KEY);
   } catch {
-    // 忽略存储不可用
+    // 忽略存储不可用。
   }
 }
 
+function workspaceName(path: string): string {
+  if (!path) return '打开项目文件夹';
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts.at(-1) || path;
+}
+
 export function App() {
+  const {navigate} = useNavigationGuard();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [creatives, setCreatives] = useState<CreativeSummary[]>([]);
   const [workspace, setWorkspace] = useState('');
+  const [systemProjectFolder, setSystemProjectFolder] = useState('');
+  const [defaultProjectFolder, setDefaultProjectFolder] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
+  const [timelineSummary, setTimelineSummary] = useState<{projectId: string; hasClips: boolean} | null>(null);
   const [constraints, setConstraints] = useState<ConstraintPayload | null>(null);
+  const [durationAudit, setDurationAudit] = useState<ProjectDurationAudit | null>(null);
   const [loading, setLoading] = useState(true);
+  const [startupDataLoaded, setStartupDataLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => { setNotice(null); setError(null); }, [workspace, selectedId]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 7000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const [query, setQuery] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [catalog, setCatalog] = useState<{templates: CatalogOption[]; styles: CatalogOption[]}>({templates: [], styles: []});
   const [leftOpen, setLeftOpen] = useState(true);
+  const [compactLayout, setCompactLayout] = useState(() => typeof window === 'undefined' ? false : window.matchMedia('(max-width: 1100px)').matches);
   const [rightOpen, setRightOpen] = useState(true);
+  const [compactInspectorOpen, setCompactInspectorOpen] = useState(false);
   const [previewSignal, setPreviewSignal] = useState(0);
-  const [mainView, setMainView] = useState<'preview' | 'plan' | 'storyboard' | 'edit'>('preview');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [stage, setStage] = useState<WorkspaceStage>('brief');
+  const saveUiDiagnostics = useCallback(() => {
+    // Capture after the command palette has closed so it does not obscure the target.
+    window.setTimeout(() => {
+      void import('./utils/ui-diagnostics').then(({collectUiDiagnostics}) => callCapability<{path: string}>('media.workbench.ui.audit.save', {workspace_root: workspace, content: JSON.stringify(collectUiDiagnostics())})).then((result) => setNotice(`界面诊断已保存：${result.path}`)).catch((reason) => setNotice(`未能保存界面诊断：${friendlyError(String(reason), '请稍后重试。')}`));
+    }, 180);
+  }, [workspace]);
+  useEffect(() => {
+    const capture = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || !event.altKey || !event.shiftKey || event.key.toLowerCase() !== 'd' || !workspace || event.isComposing) return;
+      event.preventDefault(); event.stopPropagation();
+      saveUiDiagnostics();
+    };
+    window.addEventListener('keydown', capture, true);
+    return () => window.removeEventListener('keydown', capture, true);
+  }, [workspace, saveUiDiagnostics]);
+  const [selection, setSelection] = useState<WorkspaceSelection>({kind: 'project'});
   const [styleLibraryOpen, setStyleLibraryOpen] = useState(false);
   const [creativeOpen, setCreativeOpen] = useState(false);
+  const [styleLibraryInitialView, setStyleLibraryInitialView] = useState<'styles' | 'media' | 'candidates'>('styles');
+  const [styleLibraryContext, setStyleLibraryContext] = useState<AssetReuseContext | null>(null);
+  const [creativeTargetId, setCreativeTargetId] = useState<string | null>(null);
+  const [creativeSelection, setCreativeSelection] = useState<CreativeSelectionSnapshot | null>(null);
+  const onCreativeSelection = useCallback((value: CreativeSelectionSnapshot | null) => {
+    setCreativeSelection((previous) => previous?.id === value?.id && previous?.projectId === value?.projectId ? previous : value);
+    if (value) setCreativeTargetId(value.id);
+    if (value?.projectId) setSelectedId(value.projectId);
+  }, []);
+  useEffect(() => {
+    if (!workspace || !selectedId || detail?.project.id !== selectedId || loading) return;
+    try { localStorage.setItem(workspaceContextKey(workspace), JSON.stringify({projectId: selectedId, stage, creativeId: creativeTargetId, creativeOpen})); } catch { /* Context memory is optional; drafts report storage failures separately. */ }
+  }, [workspace, selectedId, detail?.project.id, loading, stage, creativeTargetId, creativeOpen]);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [taskCenterOpen, setTaskCenterOpen] = useState(false);
+  const [mediaFactsOpen, setMediaFactsOpen] = useState(false);
+  const [mediaFacts, setMediaFacts] = useState<MediaFactGraph | null>(null);
+  const [mediaFactsLoading, setMediaFactsLoading] = useState(false);
+  const [mediaFactsError, setMediaFactsError] = useState('');
+  const [mediaFactsLens, setMediaFactsLens] = useState<MediaFactLensID>(() => {
+    try { return parseMediaFactLens(localStorage.getItem('himind.workbench.media-facts-lens')); } catch { return 'short_drama'; }
+  });
+  const [shotJobs, setShotJobs] = useState<ShotJobQueueItem[]>([]);
+  const [focusedShotId, setFocusedShotId] = useState('');
+  const [focusedShotRequestId, setFocusedShotRequestId] = useState(0);
+  const [focusedShotAction, setFocusedShotAction] = useState<ShotJobQueueItem['action'] | ''>('');
+  const [timelineFocusObject, setTimelineFocusObject] = useState<CreativeObjectRef | null>(null);
+  const suppressTaskFocusRestoreRef = useRef(false);
+  useEffect(() => {
+    const focusTimelineObject = (event: Event) => {
+      const detail = (event as CustomEvent<TimelineFocusDetail>).detail;
+      const projectId = String(detail?.projectId || '').trim();
+      if (!projectId || !isCreativeObjectRef(detail?.object)) return;
+      void navigate(() => {
+      setTimelineFocusObject(detail.object);
+      if (projectId === selectedId) setStage('cut');
+      else {
+        pendingStageRef.current = 'cut';
+        setSelectedId(projectId);
+      }
+      setSelection({kind: 'project'});
+      setCreativeOpen(false);
+      setFocusedShotId('');
+      setShotJobs([]);
+      });
+    };
+    window.addEventListener(TIMELINE_FOCUS_EVENT, focusTimelineObject);
+    return () => window.removeEventListener(TIMELINE_FOCUS_EVENT, focusTimelineObject);
+  }, [selectedId, navigate]);
+  const leftToggleRef = useRef<HTMLButtonElement | null>(null);
+  const mediaFactsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const leftDrawerRef = useRef<HTMLElement | null>(null);
 
+  const wasNarrow = useRef(false);
+  const pendingStageRef = useRef<WorkspaceStage | null>(null);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1100px)');
     const apply = () => {
+      setCompactLayout(query.matches);
       if (query.matches) {
         setLeftOpen(false);
         setRightOpen(false);
+      } else if (wasNarrow.current) {
+        setLeftOpen(true);
+        setRightOpen(true);
       }
+      wasNarrow.current = query.matches;
     };
     apply();
     query.addEventListener('change', apply);
     return () => query.removeEventListener('change', apply);
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandOpen((current) => !current);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      if (compactInspectorOpen) {
+        setCompactInspectorOpen(false);
+        return;
+      }
+      if (compactLayout && leftOpen) {
+        setLeftOpen(false);
+        requestAnimationFrame(() => leftToggleRef.current?.focus());
+      }
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [compactInspectorOpen, compactLayout, leftOpen]);
 
   const loadProjects = useCallback(async (root: string) => {
     if (!root) {
@@ -96,13 +266,29 @@ export function App() {
     setLoading(true);
     setError(null);
     try {
-      const list = await callCapability<ProjectList>('media.workbench.project.list', {workspace_root: root});
+      const list = await retryCapacity(() => callCapability<ProjectList>('media.workbench.project.list', {workspace_root: root}));
       setProjects(list.items ?? []);
-      setSelectedId((current) => (current && list.items?.some((p) => p.id === current) ? current : list.items?.[0]?.id ?? null));
+      setSelectedId((current) => {
+        const preferred = current || readWorkspaceContext(root).projectId;
+        return preferred && list.items?.some((project) => project.id === preferred) ? preferred : list.items?.[0]?.id ?? null;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  const loadCreatives = useCallback(async (root: string) => {
+    if (!root) {
+      setCreatives([]);
+      return;
+    }
+    try {
+      const list = await retryCapacity(() => callCapability<CreativeList>('media.workbench.creative.list', {workspace_root: root}));
+      setCreatives(list.items ?? []);
+    } catch {
+      setCreatives([]);
     }
   }, []);
 
@@ -125,26 +311,80 @@ export function App() {
 
   const refreshDetail = useCallback(async () => {
     if (!selectedId || !workspace) return;
-    const data = await callCapability<ProjectDetail>('media.workbench.project.get', {
+    const data = await retryCapacity(() => callCapability<ProjectDetail>('media.workbench.project.get', {
       workspace_root: workspace,
       project_id: selectedId,
-    });
+    }));
     setDetail(data);
   }, [selectedId, workspace]);
-
   useEffect(() => {
-    setMainView('preview');
-  }, [selectedId]);
-
+    let cancelled = false;
+    setTimelineSummary(null);
+    if (!selectedId || !workspace) return;
+    void callCapability<{timeline?: {tracks?: Array<{clips?: unknown[]}>}}>('media.workbench.timeline.get', {workspace_root: workspace, project_id: selectedId})
+      .then((result) => { if (!cancelled) setTimelineSummary({projectId: selectedId, hasClips: Boolean(result.timeline?.tracks?.some((track) => track.clips?.length))}); })
+      .catch(() => { /* An unreadable timeline must not count as ready. */ });
+    return () => { cancelled = true; };
+  }, [selectedId, workspace, detail]);
   useEffect(() => {
+    let cancelled = false;
+    if (!detail?.project.id || !workspace) {
+      setDurationAudit(null);
+      return;
+    }
+    setDurationAudit(null);
     void (async () => {
-      const root = await resolveWorkspace();
-      setWorkspace(root);
-      await loadProjects(root);
+      try {
+        const audit = await callCapability<ProjectDurationAudit>('media.workbench.project.duration.audit', {
+          workspace_root: workspace,
+          project_id: detail.project.id,
+        });
+        if (!cancelled) setDurationAudit(audit);
+      } catch {
+        if (!cancelled) setDurationAudit(null);
+      }
     })();
+    return () => { cancelled = true; };
+  }, [detail?.project.id, detail?.project.revision, workspace]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const {path, system_path} = await readProjectLocation().catch(() => ({path: '', system_path: ''}));
+      if (cancelled) return;
+      setSystemProjectFolder(system_path);
+      setDefaultProjectFolder(path);
+      const rememberedFolder = readFolderPreference(WORKSPACE_KEY);
+      const root = rememberedFolder
+        ? await callCapability<{path: string}>('media.workbench.project.location', {workspace_root: rememberedFolder})
+            .then(result => result.path)
+            .catch(() => path)
+        : path;
+      if (cancelled) return;
+      const previous = readWorkspaceContext(root);
+      pendingStageRef.current = (previous.stage || 'brief') as WorkspaceStage;
+      if (previous.creativeOpen && previous.creativeId) { setCreativeTargetId(previous.creativeId); setCreativeOpen(true); }
+      setWorkspace(root);
+      rememberWorkspace(root);
+      await Promise.all([loadProjects(root), loadCreatives(root)]);
+    })().catch((err) => {
+      if (!cancelled) {
+        setError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      }
+    }).finally(() => { if (!cancelled) setStartupDataLoaded(true); });
     void loadConstraints();
     void loadCatalog();
-  }, [loadProjects, loadConstraints, loadCatalog]);
+    return () => { cancelled = true; };
+  }, [loadProjects, loadCreatives, loadConstraints, loadCatalog]);
+
+  // Reveal the committed project, the usable empty workspace, or its own
+  // recoverable error state. Background catalogs and jobs do not gate startup.
+  useEffect(() => {
+    if (startupDataLoaded && !loading && (!selectedId || detail?.project.id === selectedId || error)) {
+      window.HiMindView?.ready();
+    }
+  }, [startupDataLoaded, loading, selectedId, detail?.project.id, error]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -154,13 +394,23 @@ export function App() {
     let cancelled = false;
     (async () => {
       try {
-        const data = await callCapability<ProjectDetail>('media.workbench.project.get', {
+        const data = await retryCapacity(() => callCapability<ProjectDetail>('media.workbench.project.get', {
           workspace_root: workspace,
           project_id: selectedId,
-        });
-        if (!cancelled) setDetail(data);
+        }), () => !cancelled);
+        if (!cancelled) {
+          setDetail(data);
+          const pendingStage = pendingStageRef.current;
+          pendingStageRef.current = null;
+          setStage(pendingStage ?? 'brief');
+          setSelection({kind: 'project'});
+          setPreviewOpen(false);
+        }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) {
+          pendingStageRef.current = null;
+          setError(err instanceof Error ? err.message : String(err));
+        }
       }
     })();
     return () => {
@@ -168,332 +418,622 @@ export function App() {
     };
   }, [selectedId, workspace]);
 
+  const loadMediaFacts = useCallback(async (projectId: string, root: string) => {
+    if (!projectId || !root) { setMediaFacts(null); setMediaFactsError(''); return; }
+    setMediaFactsLoading(true);
+    setMediaFactsError('');
+    try {
+      setMediaFacts(await callCapability<MediaFactGraph>('media.workbench.media.facts', {workspace_root: root, project_id: projectId}));
+    } catch (err) {
+      setMediaFacts(null);
+      setMediaFactsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMediaFactsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId || !workspace) { setMediaFacts(null); setMediaFactsError(''); return; }
+    void loadMediaFacts(selectedId, workspace);
+  }, [detail?.project.id, detail?.project.revision, loadMediaFacts, selectedId, workspace]);
+
+  function chooseMediaFactLens(lens: MediaFactLensID) {
+    setMediaFactsLens(lens);
+    try { localStorage.setItem('himind.workbench.media-facts-lens', lens); } catch { /* 忽略存储不可用。 */ }
+  }
+
+  const hasActiveJobs = Boolean(activeProductionJob(detail?.jobs));
+  useEffect(() => {
+    if (!hasActiveJobs || !selectedId || !workspace) return;
+    const timer = window.setInterval(() => void refreshDetail().catch(() => undefined), 2500);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs, selectedId, workspace, refreshDetail]);
+
   async function chooseWorkspace() {
     setNotice(null);
     try {
-      const picked = await hostInvoke<string | null>('pick_workspace_directory');
-      const root = typeof picked === 'string' ? picked.trim() : '';
+      const picked = await hostInvoke<{path?: string | null}>('pick_workspace_directory');
+      const root = typeof picked?.path === 'string' ? picked.path.trim() : '';
       if (!root) return;
+      await navigate(async () => {
       setWorkspace(root);
       rememberWorkspace(root);
       setSelectedId(null);
-      await loadProjects(root);
+      await Promise.all([loadProjects(root), loadCreatives(root)]);
+      });
     } catch (err) {
-      setNotice(`选择工作区失败：${err instanceof Error ? err.message : String(err)}`);
+      setNotice(friendlyError(err instanceof Error ? err.message : String(err), '打开项目文件夹失败，请重试。'));
     }
   }
 
+  async function changeDefaultProjectFolder(path: string) {
+    const location = await callCapability<ProjectLocation>('media.workbench.project.location.set', {workspace_root: path});
+    setSystemProjectFolder(location.system_path);
+    setDefaultProjectFolder(location.path);
+  }
 
   const recipe = detail?.project.recipe;
   const isCode = detail?.project.mode === 'code';
   const isStoryboard = recipe?.template_id === 'storyboard';
+  const planShots = detail?.plan?.storyboard?.shots ?? [];
+  const recipeStoryboard = Array.isArray((recipe?.data as any)?.storyboard) ? (recipe?.data as any).storyboard : [];
   const hasPlan = Boolean(detail?.plan);
-  const storyboardShots = catalog.templates.filter((template) => template.storyboard_shot);
-  const isEditing = mainView === 'edit';
+  const hasBoard = Boolean(detail && (isCode || isStoryboard || planShots.length || recipeStoryboard.length || detail.storyboard));
+  const hasPreview = detail?.project.preview_status === 'ready' || (detail?.artifacts ?? []).some((item) => item.kind.startsWith('preview/'));
+  const hasVideo = videoArtifacts(detail?.artifacts ?? []).length > 0;
+  const currentDurationAudit = scopedDurationAudit(durationAudit, detail?.project.id);
+  const durationConflict = currentDurationAudit?.state === 'conflict';
+
+  const stageAvailability = useMemo(() => ({
+    brief: {available: Boolean(detail), reason: '请先选择项目'},
+    plan: {available: hasPlan, reason: hasBoard ? '项目尚未生成创意' : '请先在创作稿中完成创意'},
+    board: {available: hasBoard, reason: '项目尚无分镜或故事板'},
+    cut: {available: Boolean(detail), reason: '请先选择项目'},
+    review: {available: Boolean(detail) && !durationConflict, reason: durationConflict ? currentDurationAudit?.reason : '请先选择项目'},
+    deliver: {available: Boolean(detail) && !durationConflict, reason: durationConflict ? currentDurationAudit?.reason : '请先选择项目'},
+  }), [detail, hasPlan, hasBoard, durationConflict, currentDurationAudit?.reason]);
+
+  const stageDone: Record<WorkspaceStage, boolean> = {
+    brief: Boolean(detail?.plan?.brief || detail?.project.source_creative_id || recipe),
+    plan: hasPlan,
+    board: hasBoard,
+    cut: timelineSummary?.projectId === detail?.project.id && timelineSummary?.hasClips === true,
+    review: hasPreview,
+    deliver: hasVideo,
+  };
+
+  useEffect(() => {
+    if (!durationConflict || stage !== 'review') return;
+    setStage('cut');
+    setSelection({kind: 'project'});
+    setNotice(currentDurationAudit?.reason || '时长事实存在冲突，请先修正创作稿。');
+  }, [currentDurationAudit?.reason, durationConflict, stage]);
+  const activeTasks = detail?.jobs?.filter(isActiveProductionJob).length ?? 0;
+  const creativeProjectDetail = scopedCreativeProject(detail, creativeTargetId, creativeSelection);
+  const compactInspector = compactLayout && compactInspectorOpen && (selection.kind === 'asset' || selection.kind === 'project');
+  const compactProjectInspector = compactLayout && selection.kind === 'project' && compactInspector;
+  const showContextInspector = (compactLayout ? compactInspector : rightOpen) && (stage !== 'cut' && stage !== 'deliver' && stage !== 'review' || selection.kind === 'asset');
+
+  function closeLeftDrawer() {
+    setLeftOpen(false);
+    requestAnimationFrame(() => leftToggleRef.current?.focus());
+  }
+
+  function toggleLeftDrawer() {
+    const next = !leftOpen;
+    setLeftOpen(next);
+    if (!compactLayout) return;
+    window.setTimeout(() => {
+      if (next) leftDrawerRef.current?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), [href]')?.focus();
+      else leftToggleRef.current?.focus();
+    }, 0);
+  }
+  const goStage = useCallback((next: WorkspaceStage) => {
+    if (next === stage) return;
+    void navigate(() => {
+    setStage(next);
+    setPreviewOpen(false);
+    setSelection({kind: 'project'});
+    });
+  }, [navigate, stage]);
+
+  const openDeliveryCandidate = (artifactId: string) => {
+    const artifact = detail?.artifacts?.find((item) => item.artifact_id === artifactId);
+    if (!artifact) return;
+    void navigate(() => {
+      setTaskCenterOpen(false); setCreativeOpen(false); setStage('deliver');
+      setSelection({kind: 'asset', artifact}); setCompactInspectorOpen(false);
+      if (compactLayout) setLeftOpen(false);
+    });
+  };
+
+  const selectShot = useCallback((index: number | null) => {
+    if (index === null) setSelection({kind: 'project'});
+    else setSelection({kind: 'shot', index});
+  }, []);
+
+  const openCreative = useCallback((creative?: CreativeSummary) => {
+    void navigate(() => {
+    if (creative?.project_id && creative.project_id !== selectedId) {
+      setSelectedId(creative.project_id);
+    }
+    setCreativeTargetId(creative?.id ?? detail?.project.source_creative_id ?? null);
+    setSelection(creative ? {kind: 'creative', creative} : {kind: 'project'});
+    setCreativeOpen(true);
+    setCommandOpen(false);
+    });
+  }, [detail?.project.source_creative_id, selectedId, navigate]);
+
+  const newProject = useCallback(() => {
+    void navigate(async () => {
+      try {
+        const location = await readProjectLocation();
+        setSystemProjectFolder(location.system_path);
+        setDefaultProjectFolder(location.path);
+      } catch (err) {
+        setDefaultProjectFolder('');
+        setNotice(err instanceof Error ? err.message : String(err));
+      }
+      setDialogOpen(true);
+    });
+  }, [navigate]);
+  const openShotFromTask = (shotId: string, action?: ShotJobQueueItem['action']) => {
+    void navigate(() => {
+      suppressTaskFocusRestoreRef.current = true;
+      setTaskCenterOpen(false);
+      setFocusedShotId(shotId);
+      setFocusedShotAction(action || 'open');
+      // Reopening the same shot is a new navigation request.
+      setFocusedShotRequestId((request) => request + 1);
+      setCreativeTargetId(detail?.project.source_creative_id ?? creativeTargetId);
+      setCreativeOpen(true);
+    });
+  };
+
+  const openAi = useCallback(async () => {
+    try {
+      await hostInvoke('show_main_window');
+    } catch {
+      setNotice('请打开 AI 助手继续创作。');
+    }
+  }, []);
+
+  const openPreview = useCallback(() => {
+    setPreviewOpen(true);
+  }, []);
+
+  const closeCommand = useCallback(() => setCommandOpen(false), []);
+  const closeTaskCenter = useCallback(() => setTaskCenterOpen(false), []);
+
+  const commands = useMemo<CommandItem[]>(() => {
+    const stageCommands = STAGE_ORDER.map((value): CommandItem => ({
+      id: `stage-${value}`,
+      label: `前往${STAGE_LABELS[value]}阶段`,
+      keywords: `${value} ${STAGE_LABELS[value]}`,
+      disabled: !stageAvailability[value].available || creativeOpen,
+      reason: creativeOpen ? '请先返回项目' : !stageAvailability[value].available ? stageAvailability[value].reason : undefined,
+      run: () => goStage(value),
+    }));
+    return [
+      ...stageCommands,
+      {id: 'preview', label: '预览当前项目', keywords: '播放 预览 preview', disabled: !detail, reason: !detail ? '请先选择项目' : undefined, run: openPreview},
+      {id: 'creative', label: '打开创作稿', keywords: '创作稿 需求 脚本 分镜', disabled: !workspace, reason: !workspace ? '请先绑定工作区' : undefined, run: () => openCreative()},
+      {id: 'style', label: '打开资产库', keywords: '资产 样式 style asset', disabled: !workspace, reason: !workspace ? '请先绑定工作区' : undefined, run: () => setStyleLibraryOpen(true)},
+      {id: 'new', label: '新建项目', keywords: 'create project', shortcut: 'N', run: newProject},
+      {id: 'tasks', label: '打开任务中心', keywords: 'job render qa task', disabled: !detail, reason: !detail ? '请先选择项目' : undefined, run: () => setTaskCenterOpen(true)},
+      {id: 'panels', label: leftOpen ? '收起项目与素材' : '打开项目与素材', keywords: '项目 切换 创作稿 素材 成片 panel left rail', run: () => setLeftOpen((value) => !value)},
+      {id: 'ui-diagnostics', label: '保存界面诊断', keywords: '支持 布局 几何 diagnostics', shortcut: 'Ctrl+Alt+Shift+D', disabled: !workspace, run: saveUiDiagnostics},
+    ];
+  }, [creativeOpen, detail, goStage, leftOpen, openCreative, openPreview, stageAvailability, workspace, newProject, saveUiDiagnostics]);
 
   if (creativeOpen) {
     return (
-      <CreativeWorkspace
-        workspace={workspace}        initialCreativeId={detail?.project.source_creative_id}
+      <div className="grid h-full min-h-0 min-w-0" style={{gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: '1fr 30px'}}>
+        <main className="creative-host-main min-h-0 min-w-0 overflow-hidden">
+          <CreativeWorkspace
+            focusShotId={focusedShotId}
+            focusShotAction={focusedShotAction || undefined}
+            focusShotRequestId={focusedShotRequestId}
+            workspace={workspace}
+            onShotJobsChange={setShotJobs}
+            embedded
+            initialCreativeId={creativeTargetId ?? undefined}
+            onSelectedCreativeChange={onCreativeSelection}
+            onOpenCommand={() => setCommandOpen(true)}
+            onOpenTasks={() => setTaskCenterOpen(true)}
+            activeTaskCount={(creativeProjectDetail?.jobs?.filter(isActiveProductionJob).length ?? 0) + shotJobs.filter((item) => item.category === 'running').length}
+            onOpenAssetLibrary={(context) => { setStyleLibraryContext(context); setStyleLibraryInitialView('media'); setStyleLibraryOpen(true); }}
+            onClose={() => { setCreativeOpen(false); setFocusedShotId(''); setFocusedShotAction(''); setShotJobs([]); setSelection({kind: 'project'}); }}
+            onMaterialized={async (projectId) => {
+              await Promise.all([loadProjects(workspace), loadCreatives(workspace)]);
+              setSelectedId(projectId);
+              setCreativeOpen(false);
+              setFocusedShotId('');
+              setShotJobs([]);
+              setStage('brief');
+              setNotice('创作稿已生成视频项目');
+            }}
+            onOpenTimeline={(projectId, focus) => {
+              setTimelineFocusObject(focus ?? null);
+              if (projectId === selectedId) setStage('cut');
+              else {
+                pendingStageRef.current = 'cut';
+                setSelectedId(projectId);
+              }
+              setSelection({kind: 'project'});
+              setCreativeOpen(false);
+              setFocusedShotId('');
+              setShotJobs([]);
+            }}
+          />
+        </main>
+        <StatusBar detail={creativeProjectDetail} hosted={hosted} stageDone={stageDone} contextLabel={!creativeProjectDetail ? '创作稿' : undefined} />
+        <CommandPalette open={commandOpen} commands={commands} onClose={closeCommand} />
+        {styleLibraryOpen ? (
+          <StyleLibrary
+            workspace={workspace}
+            initialView={styleLibraryInitialView}
+            context={styleLibraryContext}
+            onClose={() => { setStyleLibraryOpen(false); setStyleLibraryInitialView('styles'); setStyleLibraryContext(null); }}
+            onReturnToContext={styleLibraryContext?.shotId ? () => { const shotId = styleLibraryContext.shotId; setStyleLibraryOpen(false); setStyleLibraryInitialView('styles'); setStyleLibraryContext(null); setFocusedShotId(shotId); setFocusedShotAction('open'); setFocusedShotRequestId((request) => request + 1); } : undefined}
+            onCreated={async (id) => {
+              await Promise.all([loadProjects(workspace), loadCreatives(workspace)]);
+              setSelectedId(id);
+              setStage('brief');
+            }}
+          />
+        ) : null}
 
-        onClose={() => setCreativeOpen(false)}
-        onMaterialized={async (projectId) => {
-          await loadProjects(workspace);
-          setSelectedId(projectId);
-          setMainView('preview');
-          setNotice('创作需求包已创建为视频项目');
-        }}
-      />
+        <TaskCenter workspace={workspace} open={taskCenterOpen} detail={creativeProjectDetail} shotJobs={shotJobs} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={() => { setCreativeOpen(false); goStage('review'); }} onGoDeliver={openDeliveryCandidate} />
+      </div>
     );
   }
 
   return (
-    <div className="grid h-full" style={{gridTemplateRows: '52px 1fr 30px'}}>
-      <header
-        className="workbench-global-header flex items-center gap-3 px-3"
-        style={{borderBottom: '1px solid var(--line)', background: 'var(--ink-900)'}}
-      >
-        <div className="flex items-center gap-2">
-          <span
-            className="flex h-6 w-6 items-center justify-center rounded-md"
-            style={{background: 'linear-gradient(135deg,#5aa9ff,#3ddc97)'}}
-          >
-            <Film size={13} color="#06101f" />
-          </span>
-          <span className="text-[13px] font-semibold tracking-tight">自媒体创作台</span>
-        </div>
+    <div className="workbench-shell grid h-full min-h-0 min-w-0" style={{gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: '96px 1fr 28px'}}>
+      <h1 className="sr-only">自媒体创作台</h1>
+      <div className="workbench-topbar">
+      <GlobalHeader
+        workspace={workspace}
+        project={detail?.project ?? null}
+        sourceCreativeRevision={creatives.find((item) => item.id === detail?.project.source_creative_id)?.revision}
+        activeTasks={activeTasks}
+        onChooseWorkspace={() => void chooseWorkspace()}
+        leftOpen={leftOpen}
+        leftToggleRef={leftToggleRef}
+        onToggleLeft={toggleLeftDrawer}
+        onOpenCommand={() => setCommandOpen(true)}
+        onOpenTasks={() => setTaskCenterOpen(true)}
+        onNewProject={newProject}
+        onRefresh={() => { void refreshDetail(); void loadProjects(workspace); void loadCreatives(workspace); }}
+        onOpenCreative={() => openCreative()}
+      />
+          <div className="workbench-stagebar" role="navigation" aria-label="创作流程">
+            <span className="workbench-stagebar-label">创作流程</span>
+            {detail ? <button type="button" className="workbench-stagebar-compact-facts btn btn-ghost h-7 shrink-0 px-2" data-testid="media-facts-compact-open" aria-label="打开统一媒体事实" title="打开统一媒体事实" onClick={() => { setMediaFactsOpen(true); if (selectedId && workspace) void loadMediaFacts(selectedId, workspace); }}><GitBranch size={11} />{mediaFacts ? <span className="text-[9px]" style={{color: mediaFacts.state === 'blocked' ? 'var(--err)' : mediaFacts.state === 'attention' ? 'var(--warn)' : 'var(--ok)'}}>{mediaFactStateLabel(mediaFacts)}</span> : null}</button> : null}
+            {STAGE_ORDER.map((value, index) => {
+              const availability = stageAvailability[value];
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className="workbench-stage"
+                  data-active={stage === value}
+                  data-done={stageDone[value]}
+                  disabled={!availability.available}
+                  title={!availability.available ? availability.reason : `第 ${index + 1} 阶段：${STAGE_LABELS[value]}`}
+                  onClick={() => goStage(value)}
+                >
+                  <span>{index + 1}</span>{STAGE_LABELS[value]}
+                </button>
+              );
+            })}
+            <div className="ml-auto flex items-center gap-2 pl-3">
+              {detail ? <button ref={mediaFactsButtonRef} type="button" className="btn btn-ghost h-7 shrink-0 px-2" data-testid="media-facts-open" data-state={mediaFacts?.state || 'idle'} title="查看短剧、剪辑、代码动画共享的项目事实" onClick={() => { setMediaFactsOpen(true); if (selectedId && workspace) void loadMediaFacts(selectedId, workspace); }}><GitBranch size={11} /><span className="media-facts-trigger-label">媒体事实</span>{mediaFacts ? <span className="text-[9px]" style={{color: mediaFacts.state === 'blocked' ? 'var(--err)' : mediaFacts.state === 'attention' ? 'var(--warn)' : 'var(--ok)'}}>{mediaFactStateLabel(mediaFacts)}</span> : null}</button> : null}
+              {stage === 'cut' ? <button type="button" className="btn btn-ghost" onClick={openPreview}><Eye size={11} />预览</button> : null}
+              {compactLayout && selection.kind === 'project' && detail && !compactProjectInspector ? <button type="button" className="icon-btn" aria-label="查看项目属性" title="查看项目属性" data-open-project-inspector onClick={() => setCompactInspectorOpen(true)}><PanelRightOpen size={13} /></button> : null}
+              {compactLayout && selection.kind === 'asset' && !compactInspector ? <button type="button" className="icon-btn" aria-label={selection.artifact.kind.startsWith('video/') ? '查看成片属性' : '查看素材属性'} title={selection.artifact.kind.startsWith('video/') ? '查看成片属性' : '查看素材属性'} onClick={() => setCompactInspectorOpen(true)}><PanelRightOpen size={13} /></button> : null}
+            </div>
+          </div>
+      </div>
 
-        <button type="button" className="icon-btn" style={isEditing ? {display:'none'} : undefined} onClick={() => setLeftOpen((v) => !v)} title={leftOpen ? '收起项目栏' : '展开项目栏'}>
-          {leftOpen ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
-        </button>
-
-        <button
-          type="button"
-          className="workspace-path-button max-w-[240px] truncate rounded-md px-2 py-1 text-left font-mono text-[10.5px]"
-          style={{background: 'var(--ink-850)', color: workspace ? 'var(--fg-dim)' : 'var(--warn)', border: '1px solid var(--line)'}}
-          title={workspace || '点击选择工作区'}
-          onClick={() => void chooseWorkspace()}
-        >
-          {workspace || '未绑定工作区 · 点击选择'}
-        </button>
-
-        {detail?.project.source_creative_id ? (
-          <button
-            type="button"
-            className="badge badge-accent header-action-creative-chip"
-            title="打开来源创意包"
-            style={{cursor: 'pointer'}}
-            onClick={() => setCreativeOpen(true)}
-          >
-            <GitBranch size={11} />
-            创意 r{detail.project.source_creative_revision ?? '?'}
-          </button>
-        ) : null}        <div className="ml-auto flex items-center gap-2">
-          <button type="button" className="btn btn-ghost header-action-secondary" style={isEditing ? {display:'none'} : undefined} onClick={() => void loadProjects(workspace)} title="刷新项目列表">
-            <RefreshCw size={12} />
-            刷新
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => (workspace ? setDialogOpen(true) : void chooseWorkspace())}
-          >
-            {workspace ? <Plus size={12} /> : <FolderOpen size={12} />}
-            {workspace ? '新建项目' : '选择工作区'}
-          </button>
-          <button type="button" className="btn header-action-secondary" style={isEditing ? {display:'none'} : undefined} onClick={() => setStyleLibraryOpen(true)} disabled={!workspace}>
-            <LayoutGrid size={12} />
-            风格库
-          </button>
-          <button type="button" className="btn header-action-creative" style={isEditing ? {display:'none'} : {background:'var(--accent-soft)',borderColor:'rgba(90,169,255,.28)',color:'var(--accent)'}} onClick={() => setCreativeOpen(true)} disabled={!workspace}>
-            <GitBranch size={12} />
-            创作脉络
-          </button>
-          <button type="button" className="btn" style={isEditing ? {display:'none'} : undefined} onClick={() => { setMainView('preview'); setPreviewSignal((value) => value + 1); }} disabled={!detail}>
-            <Sparkles size={12} />
-            {isCode ? '生成审查图' : '生成动效预览'}
-          </button>
-          <button type="button" className="btn btn-ghost header-action-secondary" style={isEditing ? {display:'none'} : undefined} onClick={() => setGuideOpen(true)}><BookOpen size={12} />引导</button>
-          <ThemeToggle />
-          <button type="button" className="icon-btn" style={isEditing ? {display:'none'} : undefined} onClick={() => setRightOpen((v) => !v)} title={rightOpen ? '收起属性栏' : '展开属性栏'}>
-            {rightOpen ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-          </button>
-        </div>
-      </header>
-
-      <div className="workbench-main-grid grid min-h-0 min-w-0" style={{gridTemplateColumns: `${leftOpen && !isEditing ? 232 : 0}px minmax(0, 1fr) ${rightOpen && !isEditing ? 296 : 0}px`}}>
-        <aside data-open={leftOpen} className="min-h-0 overflow-hidden" style={{borderRight: leftOpen ? '1px solid var(--line)' : 'none', background: 'var(--ink-900)'}}>
-          {leftOpen && !isEditing ? (
-            <ProjectTree
+      <div className="workbench-main-grid grid min-h-0 min-w-0" style={{gridTemplateColumns: `${leftOpen ? 248 : 0}px minmax(0, 1fr) ${showContextInspector && !compactLayout ? 304 : 0}px`}}>
+        {compactLayout && leftOpen ? <button type="button" className="workbench-rail-backdrop" aria-label="关闭项目与素材" onClick={closeLeftDrawer} /> : null}
+        <aside ref={leftDrawerRef} id="workbench-left-rail" data-open={leftOpen} data-compact={compactLayout} aria-label="项目与素材" tabIndex={compactLayout ? -1 : undefined} className="min-h-0 overflow-hidden" style={{borderRight: leftOpen ? '1px solid var(--line)' : 'none', background: 'var(--ink-900)'}}>
+          {leftOpen ? (
+            <WorkspaceRail
               projects={projects}
+              creatives={creatives}
+              artifacts={detail?.artifacts ?? []}
               selectedId={selectedId}
-              onSelect={setSelectedId}
+              selectedCreativeId={selection.kind === 'creative' ? selection.creative.id : null}
+              selectedArtifactId={selection.kind === 'asset' ? selection.artifact.artifact_id : null}
               query={query}
               onQuery={setQuery}
               loading={loading}
+              onSelectProject={(id) => {
+                if (id === selectedId) return;
+                void navigate(() => {
+                setSelectedId(id);
+                setStage('brief');
+                setSelection({kind: 'project'});
+                });
+              }}
+              onOpenCreative={openCreative}
+              onSelectArtifact={(artifact: Artifact) => {
+                void navigate(() => {
+                setSelection({kind: 'asset', artifact});
+                setCompactInspectorOpen(true);
+                if (compactLayout) setLeftOpen(false);
+                if (isDeliveryArtifact(artifact)) { setStage('deliver'); setCompactInspectorOpen(false); }
+                else if (artifact.kind.startsWith('preview/')) setStage('review');
+                });
+              }}
+              onOpenStyleLibrary={() => setStyleLibraryOpen(true)}
+              onNewProject={newProject}
             />
           ) : null}
         </aside>
 
-        <main className="grid min-h-0 min-w-0" style={{gridTemplateRows: isEditing ? '40px minmax(0, 1fr)' : (isCode || isStoryboard || hasPlan ? '40px 1fr 112px' : '1fr 112px')}}>
-          {isCode || isStoryboard || hasPlan ? (
-            <div className="workbench-tabbar flex items-center gap-1 px-3" style={{borderBottom: '1px solid var(--line)', background: 'var(--ink-900)'}}>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setMainView('preview')}
-                style={mainView === 'preview' ? {background: 'var(--accent-soft)', borderColor: 'rgba(90,169,255,.28)', color: 'var(--fg)'} : undefined}
-              >
-                <Film size={12} />
-                {isCode ? '审阅' : '预览'}
+        <main className="grid min-h-0 min-w-0" style={{gridTemplateRows: durationConflict ? 'auto minmax(0, 1fr)' : 'minmax(0, 1fr)'}}>
+
+
+          {durationConflict ? (
+            <div className="duration-audit-banner" role="alert" data-duration-audit="conflict">
+              <AlertTriangle size={13} />
+              <span className="min-w-0 flex-1">{currentDurationAudit?.reason}</span>
+              <button type="button" className="btn btn-ghost shrink-0" onClick={() => detail?.project.source_creative_id ? openCreative() : setCompactInspectorOpen(true)}>
+                {detail?.project.source_creative_id ? '打开创作稿' : '查看项目属性'}
               </button>
-              {!isCode ? (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => setMainView('plan')}
-                  style={mainView === 'plan' ? {background: 'var(--accent-soft)', borderColor: 'rgba(90,169,255,.28)', color: 'var(--fg)'} : undefined}
-                >
-                  <ClipboardList size={12} />
-                  计划
-                </button>
-              ) : null}
-              {isCode || isStoryboard ? (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => setMainView('storyboard')}
-                  style={mainView === 'storyboard' ? {background: 'var(--accent-soft)', borderColor: 'rgba(90,169,255,.28)', color: 'var(--fg)'} : undefined}
-                >
-                  <ListVideo size={12} />
-                  分镜
-                </button>
-              ) : null}              <button
-                type="button"
-                className="btn"
-                onClick={() => setMainView('edit')}
-                style={mainView === 'edit' ? {background: 'var(--accent-soft)', borderColor: 'rgba(90,169,255,.28)', color: 'var(--fg)'} : undefined}
-              >
-                <Scissors size={12} />
-                剪辑
-              </button>
-              <span className="ml-auto" style={{color: 'var(--fg-dim)'}}>
-                {isCode
-                  ? `${detail?.project.style_pack ?? 'code'} · r${detail?.project.revision ?? 1}`
-                  : mainView === 'plan'
-                    ? `${detail?.plan?.storyboard?.shots?.length ?? 0} 镜头 · ${detail?.plan?.narrative?.structure ?? 'single-shot'}`
-                    : mainView === 'storyboard'
-                      ? '镜头顺序、时长与数据'
-                      : `${recipe?.duration_seconds ?? 0}s`}
-              </span>
             </div>
           ) : null}
-
           <div className="min-h-0 min-w-0 overflow-hidden">
             {error ? (
-              <div className="flex items-center justify-center px-6 text-center text-[12px]" style={{color: 'var(--err)'}}>
-                {error}
+              <div className="flex h-full items-center justify-center px-6">
+                <UserError error={error} context="读取项目" onRetry={() => void loadProjects(workspace)} retryLabel="重新加载" />
               </div>
+            ) : !detail ? (
+              workspace ? <Empty title="未选择项目" hint="从左侧选择项目，或从创作稿开始" /> : (
+                <div className="flex h-full flex-col items-center justify-center gap-2">
+                  <div className="text-[12.5px]" style={{color: 'var(--fg-muted)'}}>尚未打开项目文件夹</div>
+                  <button type="button" className="btn btn-primary mt-1" onClick={() => void chooseWorkspace()}><FolderOpen size={12} />打开项目文件夹</button>
+                </div>
+              )
+            ) : stage === 'brief' ? (
+              <BriefPane key={detail.project.id} workspace={workspace} onBriefSaved={project => {
+                setDetail(current => current?.project.id === project.id ? {...current, project, brief: {...current.brief, goal: project.creative_brief}} : current);
+                void loadProjects(workspace);
+              }} latestSourceRevision={creatives.find((item) => item.id === detail.project.source_creative_id)?.revision} detail={detail} onNext={() => goStage('plan')} onOpenCreative={() => openCreative()} onOpenAi={() => void openAi()} />
+            ) : stage === 'plan' ? (
+              <PlanPane plan={detail.plan} selectedShotIndex={selection.kind === 'shot' ? selection.index : null} onSelectShot={selectShot} onContinue={() => hasBoard ? goStage('board') : openCreative()} />
+            ) : stage === 'board' ? (
+              isCode ? <div className="flex h-full flex-col"><div className="flex items-center justify-end border-b px-3 py-2" style={{borderColor: 'var(--line)', background: 'var(--ink-900)'}}><button type="button" className="btn btn-primary" onClick={() => goStage('cut')}>进入剪辑<ArrowRight size={11} /></button></div><div className="min-h-0 flex-1"><CodeStoryboardPane storyboard={detail.storyboard} /></div></div> : isStoryboard ? (
+                <StoryboardEditor
+                  key={detail.project.id}
+                  detail={detail}
+                  workspace={workspace}
+                  shots={catalog.templates.filter((template) => template.storyboard_shot)}
+                  onSelectionChange={selectShot}
+                  onSaved={async () => { await refreshDetail(); await loadProjects(workspace); }}
+                  onPreview={openPreview}
+                />
+              ) : <BoardPane shots={planShots} selectedIndex={selection.kind === 'shot' ? selection.index : null} onSelect={selectShot} onContinue={() => goStage('cut')} />
+            ) : stage === 'review' ? (
+              <ReviewPane
+                project={detail.project}
+                workspace={workspace}
+                artifacts={detail.artifacts ?? []}
+                feedback={detail.feedback ?? []}
+                generateSignal={previewSignal}
+                onRefresh={async () => { await refreshDetail(); await loadProjects(workspace); }}
+              />
             ) : (
-              <>
-                {isCode ? (
-                  <div className="h-full" style={{display: mainView === 'preview' ? 'block' : 'none'}}>
-                    <ReviewPane
-                      project={detail?.project ?? null}
-                      workspace={workspace}
-                      artifacts={detail?.artifacts ?? []}
-                      feedback={detail?.feedback ?? []}
-                      generateSignal={previewSignal}
-                      onRefresh={async () => {
-                        await refreshDetail();
-                        await loadProjects(workspace);
-                      }}
-                    />
-                  </div>
-                ) : recipe ? (
-                  <div className="h-full" style={{display: mainView === 'preview' ? 'block' : 'none'}}>
-                    <PreviewPane recipe={recipe} workspace={workspace} projectId={detail?.project.id ?? null} generateSignal={previewSignal} />
-                  </div>
-                ) : workspace ? (
-                  <Empty title="未选择项目" hint="从左侧选择一个项目，或让 AI 新建一个" />
-                ) : (
-                  <div className="flex h-full flex-col items-center justify-center gap-2">
-                    <div className="text-[12.5px]" style={{color: 'var(--fg-muted)'}}>还没有绑定工作区</div>
-                    <div className="text-[11.5px]" style={{color: 'var(--fg-dim)'}}>视频项目可以放在任意目录</div>
-                    <button type="button" className="btn btn-primary mt-1" onClick={() => void chooseWorkspace()}>
-                      <FolderOpen size={12} />
-                      选择工作区
-                    </button>
-                  </div>
-                )}
-
-                {detail?.plan ? (
-                  <div className="h-full" style={{display: mainView === 'plan' ? 'block' : 'none'}}>
-                    <PlanPane plan={detail.plan} />
-                  </div>
-                ) : null}
-
-                {isCode && detail ? (
-                  <div className="h-full" style={{display: mainView === 'storyboard' ? 'block' : 'none'}}>
-                    <CodeStoryboardPane storyboard={detail.storyboard} />
-                  </div>
-                ) : null}
-
-                {detail ? (
-                  <div className="h-full min-w-0" style={{display: mainView === 'edit' ? 'block' : 'none'}}>
-                    <TimelineEditor workspace={workspace} projectId={detail.project.id} artifacts={detail.artifacts ?? []} onSaved={refreshDetail} active={mainView === 'edit'} />
-                  </div>
-                ) : null}
-                {isStoryboard && detail ? (
-                  <div className="h-full" style={{display: mainView === 'storyboard' ? 'block' : 'none'}}>
-                    <StoryboardEditor
-                      key={detail.project.id}
-                      detail={detail}
-                      workspace={workspace}
-                      shots={storyboardShots}
-                      onSaved={async () => {
-                        await refreshDetail();
-                        await loadProjects(workspace);
-                      }}
-                      onPreview={() => {
-                        setMainView('preview');
-                        setPreviewSignal((value) => value + 1);
-                      }}
-                    />
-                  </div>
-                ) : null}
-              </>
+              <TimelineEditor
+                key={`${detail.project.id}-timeline`}
+                workspace={workspace}
+                projectId={detail.project.id}
+                projectName={detail.project.name}
+                deliveryCandidateId={selection.kind === 'asset' && isDeliveryArtifact(selection.artifact) ? selection.artifact.artifact_id : ''}
+                artifacts={detail.artifacts ?? []}
+                durationConflictReason={durationConflict ? currentDurationAudit?.reason : ''}
+                onSaved={refreshDetail}
+                active
+                focusObject={timelineFocusObject}
+                onFocusConsumed={() => setTimelineFocusObject(null)}
+                initialMode={(stage === 'deliver' ? 'deliver' : 'pro') as StudioMode}
+                onModeChange={(mode) => {
+                  if (mode === 'deliver') goStage('deliver');
+                  else if (stage === 'deliver') goStage('cut');
+                }}
+              />
             )}
-          </div>
-
-          <div style={{display: isEditing ? 'none' : 'block', borderTop: '1px solid var(--line)', background: 'var(--ink-900)'}}>
-            <DurationRuler durationSeconds={recipe?.duration_seconds ?? detail?.project.duration_seconds ?? 0} />
           </div>
         </main>
 
-        <aside data-open={rightOpen} className="min-h-0 overflow-hidden" style={{borderLeft: rightOpen ? '1px solid var(--line)' : 'none', background: 'var(--ink-900)'}}>
-          {rightOpen && !isEditing ? <Inspector detail={detail} constraints={constraints} workspace={workspace} onRefresh={refreshDetail} /> : null}
+        {compactInspector ? <button type="button" className="workbench-inspector-backdrop" aria-label={selection.kind === 'asset' ? '关闭素材属性' : '关闭项目属性'} onClick={() => setCompactInspectorOpen(false)} /> : null}
+        <aside data-open={showContextInspector} data-compact={compactInspector} aria-label={selection.kind === 'asset' ? '素材属性' : '项目属性'} className="workbench-inspector min-h-0 overflow-hidden" style={{borderLeft: showContextInspector ? '1px solid var(--line)' : 'none', background: 'var(--ink-900)'}}>
+          {showContextInspector ? (
+            <ContextInspector
+              detail={detail}
+              constraints={constraints}
+              workspace={workspace}
+              selection={selection}
+              onRefresh={refreshDetail}
+              currentCreative={detail?.project.source_creative_id ? creatives.find((item) => item.id === detail.project.source_creative_id) ?? null : null}
+              onOpenCreative={() => openCreative(creatives.find((item) => item.id === detail?.project.source_creative_id))}
+              compact={compactInspector}
+              onClose={() => setCompactInspectorOpen(false)}
+            />
+          ) : null}
         </aside>
       </div>
 
-      <StatusBar detail={detail} constraints={constraints} hosted={hosted} />
+      <StatusBar detail={detail} hosted={hosted} stageDone={stageDone} />
+
+      <MediaFactsPanel
+        open={mediaFactsOpen}
+        graph={mediaFacts}
+        loading={mediaFactsLoading}
+        error={mediaFactsError}
+        activeLens={mediaFactsLens}
+        onLensChange={chooseMediaFactLens}
+        onRefresh={() => selectedId && workspace ? void loadMediaFacts(selectedId, workspace) : undefined}
+        onOpenLens={(lens) => {
+          setMediaFactsOpen(false);
+          if (lens === 'short_drama') openCreative();
+          else if (lens === 'source_cut') goStage('cut');
+          else goStage('board');
+        }}
+        onClose={() => { setMediaFactsOpen(false); requestAnimationFrame(() => mediaFactsButtonRef.current?.focus()); }}
+      />
 
       {styleLibraryOpen ? (
         <StyleLibrary
           workspace={workspace}
-          onClose={() => setStyleLibraryOpen(false)}
+          initialView={styleLibraryInitialView}
+          context={styleLibraryContext}
+          onClose={() => { setStyleLibraryOpen(false); setStyleLibraryInitialView('styles'); setStyleLibraryContext(null); }}
+          onReturnToContext={styleLibraryContext?.shotId ? () => { setStyleLibraryOpen(false); setStyleLibraryInitialView('styles'); setFocusedShotId(styleLibraryContext.shotId); setFocusedShotAction('open'); setFocusedShotRequestId((request) => request + 1); setStyleLibraryContext(null); } : undefined}
           onCreated={async (id) => {
-            await loadProjects(workspace);
+            await Promise.all([loadProjects(workspace), loadCreatives(workspace)]);
+            await navigate(() => {
             setSelectedId(id);
-            setMainView('preview');
+            setStage('brief');
+            });
           }}
         />
       ) : null}
 
-
-      {guideOpen ? (
-        <div className="fixed inset-0 z-20 flex items-center justify-center" style={{background: 'rgba(0,0,0,.45)'}} onClick={() => setGuideOpen(false)}>
-          <div className="w-[520px] rounded-xl border p-5" style={{background: 'var(--ink-900)', borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow)'}} onClick={(event) => event.stopPropagation()}>
-            <div className="flex items-center gap-2">
-              <BookOpen size={16} style={{color: 'var(--accent)'}} />
-              <strong className="text-[15px]">5 分钟做出第一版</strong>
-              <button type="button" className="icon-btn ml-auto" onClick={() => setGuideOpen(false)}>×</button>
-            </div>
-            <div className="mt-4 space-y-2">
-              <div className="flex gap-2 rounded-md border px-3 py-2" style={{borderColor: 'var(--line)'}}><span className="badge badge-accent">1</span><div><div className="text-[12px] font-medium">绑定工作区</div><div className="text-[10px] leading-4" style={{color: 'var(--fg-dim)'}}>视频项目可以放在任意目录，不要求属于扩展仓库。</div></div></div>
-              <div className="flex gap-2 rounded-md border px-3 py-2" style={{borderColor: 'var(--line)'}}><span className="badge badge-accent">2</span><div><div className="text-[12px] font-medium">描述主题或选择模板</div><div className="text-[10px] leading-4" style={{color: 'var(--fg-dim)'}}>AI 会从 Brief 推进到脚本、分镜与制作规格。</div></div></div>
-              <div className="flex gap-2 rounded-md border px-3 py-2" style={{borderColor: 'var(--line)'}}><span className="badge badge-accent">3</span><div><div className="text-[12px] font-medium">看审查图并按反馈迭代</div><div className="text-[10px] leading-4" style={{color: 'var(--fg-dim)'}}>体检通过后再渲染成片；失败时任务中心会给出原因。</div></div></div>
-            </div>
-            <div className="mt-4 flex gap-2">
-              <button type="button" className="btn btn-primary" onClick={() => { setGuideOpen(false); void chooseWorkspace(); }}>绑定工作区</button>
-              <button type="button" className="btn" onClick={() => { setGuideOpen(false); void hostInvoke('show_main_window').catch(() => undefined); }}>让 AI 描述主题</button>
-              <button type="button" className="btn" onClick={() => { setGuideOpen(false); setDialogOpen(true); }} disabled={!workspace}>从模板开始</button>
-            </div>
-          </div>
-        </div>
-      ) : null}      <CreateDialog
+      <CreateDialog
         open={dialogOpen}
-        workspace={workspace}
+        projectFolder={defaultProjectFolder}
+        systemProjectFolder={systemProjectFolder}
+        onChangeProjectFolder={changeDefaultProjectFolder}
         templates={catalog.templates}
         styles={catalog.styles}
         onClose={() => setDialogOpen(false)}
-        onCreated={(id) => {
-          void loadProjects(workspace).then(() => {
-            if (id) setSelectedId(id);
-          });
+        onCreativeCreated={(id, folder) => {
+          if (folder !== workspace) setSelectedId(null);
+          setWorkspace(folder);
+          rememberWorkspace(folder);
+          setCreativeTargetId(id);
+          setCreativeOpen(true);
+          void loadProjects(folder);
+          void loadCreatives(folder);
+        }}
+        onCreated={(id, folder, initialStage) => {
+          setWorkspace(folder);
+          rememberWorkspace(folder);
+          pendingStageRef.current = initialStage || 'brief';
+          setSelectedId(id);
+          void loadProjects(folder);
+          void loadCreatives(folder);
         }}
       />
 
-      {notice ? (
-        <div
-          className="fixed bottom-10 left-1/2 z-10 -translate-x-1/2 rounded-lg px-3 py-2 text-[11.5px] shadow-xl"
-          style={{background: 'var(--ink-800)', border: '1px solid var(--line-strong)', color: 'var(--fg)'}}
-          onClick={() => setNotice(null)}
-          role="status"
-        >
-          {notice}
+      {previewOpen && detail ? (
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-4" style={{background: 'rgba(0,0,0,.58)'}} onClick={() => setPreviewOpen(false)}>
+          <div className="flex h-[min(86vh,880px)] w-[min(1180px,94vw)] flex-col overflow-hidden rounded-xl border" style={{background: 'var(--ink-900)', borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow)'}} onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label="项目预览">
+            <div className="flex items-center gap-2 border-b px-3 py-2" style={{borderColor: 'var(--line)'}}>
+              <Eye size={13} style={{color: 'var(--accent)'}} />
+              <strong className="text-[12px]">项目预览</strong>
+              <span className="text-[10px]" style={{color: 'var(--fg-dim)'}}>{detail.project.name}</span>
+              <button type="button" className="icon-btn ml-auto" onClick={() => setPreviewOpen(false)} aria-label="关闭预览"><X size={14} /></button>
+            </div>
+            <div className="min-h-0 flex-1">
+              {isCode ? (
+                <ReviewPane project={detail.project} workspace={workspace} artifacts={detail.artifacts ?? []} feedback={detail.feedback ?? []} generateSignal={previewSignal} onRefresh={refreshDetail} />
+              ) : recipe ? (
+                <PreviewPane recipe={recipe} workspace={workspace} projectId={detail.project.id} generateSignal={previewSignal} />
+              ) : <Empty title="当前项目没有可预览内容" />}
+            </div>
+          </div>
         </div>
+      ) : null}
+
+      {guideOpen ? (
+        <div className="fixed inset-0 z-30 flex items-center justify-center" style={{background: 'rgba(0,0,0,.45)'}} onClick={() => setGuideOpen(false)}>
+          <div className="w-[540px] rounded-xl border p-5" style={{background: 'var(--ink-900)', borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow)'}} onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="quick-guide-title">
+            <div className="flex items-center gap-2"><BookOpen size={16} style={{color: 'var(--accent)'}} /><strong id="quick-guide-title" className="text-[15px]">六阶段创作路径</strong><button type="button" className="icon-btn ml-auto" onClick={() => setGuideOpen(false)} aria-label="关闭快速引导">×</button></div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {STAGE_ORDER.map((value, index) => <div key={value} className="rounded-lg border p-3" style={{borderColor: 'var(--line)'}}><div className="text-[12px] font-medium">{index + 1}. {STAGE_LABELS[value]}</div><div className="mt-1 text-[10px]" style={{color: 'var(--fg-dim)'}}>{stageDescription(value)}</div></div>)}
+            </div>
+            <div className="mt-4 flex gap-2"><button type="button" className="btn btn-primary" onClick={() => { setGuideOpen(false); setCommandOpen(true); }}><Command size={11} />打开命令面板</button><button type="button" className="btn" onClick={() => setGuideOpen(false)}>关闭</button></div>
+          </div>
+        </div>
+      ) : null}
+
+      <CommandPalette open={commandOpen} commands={commands} onClose={closeCommand} />
+      <TaskCenter workspace={workspace} open={taskCenterOpen} detail={detail} shotJobs={creativeOpen ? shotJobs : []} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={() => goStage('review')} onGoDeliver={openDeliveryCandidate} />
+
+      {notice ? (
+        <div className="workspace-notice" role="status"><span>{notice}</span><button type="button" className="icon-btn" aria-label="关闭提示" onClick={() => setNotice(null)}>×</button></div>
       ) : null}
     </div>
   );
+}
+
+function GlobalHeader({
+  workspace,
+  project,
+  sourceCreativeRevision,
+  activeTasks,
+  leftOpen,
+  leftToggleRef,
+  onChooseWorkspace,
+  onToggleLeft,
+  onOpenCommand,
+  onOpenTasks,
+  onNewProject,
+  onRefresh,
+  onOpenCreative,
+}: {
+  workspace: string;
+  project: ProjectSummary | null;
+  sourceCreativeRevision?: number;
+  activeTasks: number;
+  leftOpen: boolean;
+  leftToggleRef: { current: HTMLButtonElement | null };
+  onChooseWorkspace: () => void;
+  onToggleLeft: () => void;
+  onOpenCommand: () => void;
+  onOpenTasks: () => void;
+  onNewProject: () => void;
+  onRefresh: () => void;
+  onOpenCreative: () => void;
+}) {
+  return (
+    <header className="workbench-global-header flex items-center gap-3 px-3" aria-label="项目工具栏">
+      <button className="btn btn-ghost workbench-workspace-button" type="button" onClick={onChooseWorkspace} aria-label={workspace ? `打开项目文件夹 · 当前为${workspaceName(workspace)}` : '打开项目文件夹'} title={workspace ? `当前项目文件夹 · ${workspace}` : '打开已有项目所在的文件夹'}>
+        <FolderOpen size={14} /><span>项目文件夹</span><span className="workbench-workspace-name">{workspace ? workspaceName(workspace) : ''}</span>
+      </button>
+      <button ref={leftToggleRef} type="button" className="btn btn-ghost workbench-projects-button" data-active={leftOpen} aria-label={leftOpen ? '收起项目与素材' : '打开项目与素材'} aria-expanded={leftOpen} aria-controls="workbench-left-rail" onClick={onToggleLeft} title="切换项目、创作稿，查看当前项目的素材与成片"><PanelLeft size={14} /><span>项目与素材</span></button>
+      <nav className="workspace-breadcrumb" aria-label="当前位置">
+        <span className="workbench-context-label">项目</span>
+        <strong className="breadcrumb-project" title={project ? `${project.name} · 项目第 ${project.revision} 版` : '在项目与素材中选择项目'}>{project?.name || '未选择项目'}</strong>
+      </nav>
+      {project?.source_creative_id ? (
+        <div className="header-creative-source" role="group" aria-label="来源创作稿" data-testid="project-source-navigation">
+          <span className="header-source-applied" data-testid="project-applied-creative-version"><GitBranch size={12} />{project.source_creative_revision ? `已应用第 ${project.source_creative_revision} 版` : '应用版本未记录'}</span>
+          <button type="button" className="btn btn-ghost" title="打开当前创作稿；打开后不会自动应用到项目" onClick={onOpenCreative}>打开创作稿{sourceCreativeRevision ? ` · 第 ${sourceCreativeRevision} 版` : ''}</button>
+        </div>
+      ) : null}
+      <div className="workbench-header-actions ml-auto flex items-center gap-1.5">
+        <button type="button" className="btn btn-ghost header-action-secondary" onClick={onRefresh} title="刷新"><RefreshCw size={12} /><span className="hidden xl:inline">刷新</span></button>
+        <button type="button" className="btn btn-ghost header-action-search" onClick={onOpenCommand} title="搜索与操作 Ctrl+K"><Search size={12} /><span>搜索命令</span></button>
+        <button type="button" className="btn btn-ghost" onClick={onOpenTasks} title="任务中心"><Activity size={12} /><span className="hidden lg:inline">任务</span>{activeTasks ? <span className="badge badge-warn">{activeTasks}</span> : null}</button>
+        <button type="button" className="btn" aria-label="新建项目" title="新建项目" onClick={onNewProject}><Plus size={12} /><span className="hidden md:inline">新建项目</span></button>
+        <ThemeToggle />
+      </div>
+    </header>
+  );
+}
+
+function stageDescription(stage: WorkspaceStage): string {
+  if (stage === 'brief') return '目标、受众、平台与约束';
+  if (stage === 'plan') return '创意方向、脚本与镜头安排';
+  if (stage === 'board') return '按顺序审阅镜头与画面意图';
+  if (stage === 'cut') return '素材、轨道与时间线精修';
+  if (stage === 'review') return '审片画面、检查结果与修改意见';
+  return '导出设置、检查与成片';
 }

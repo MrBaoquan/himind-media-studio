@@ -32,10 +32,10 @@ type remotionWorkerSpec struct {
 }
 
 func startRemotionRender(root string, item *project, recipe map[string]any, in requestInput) (any, *himindjsonrpc.Error) {
-	if _, err := exec.LookPath("node"); err != nil {
+	if _, err := toolPath("node"); err != nil {
 		return rendererRuntimeBlocked("Node.js")
 	}
-	if _, err := lookPathAny("npm.cmd", "npm"); err != nil {
+	if _, err := toolPath("npm"); err != nil {
 		return rendererRuntimeBlocked("npm")
 	}
 	jobRoot := filepath.Join(root, metadataDir, jobDir)
@@ -188,7 +188,7 @@ func runRemotionWorker(specPath string) error {
 }
 
 func muxRemotionOutput(spec remotionWorkerSpec, renderOutput string) error {
-	ffmpegPath, err := lookPathAny("ffmpeg", "ffmpeg.exe")
+	ffmpegPath, err := toolPath("ffmpeg")
 	if err != nil {
 		return fmt.Errorf("混流需要 ffmpeg: %w", err)
 	}
@@ -295,7 +295,7 @@ func ensureRemotionRuntime(root string) error {
 	if _, err := os.Stat(filepath.Join(root, "node_modules", "@remotion", "cli", "remotion-cli.js")); err == nil {
 		return nil
 	}
-	npmPath, err := lookPathAny("npm.cmd", "npm")
+	npmPath, err := toolPath("npm")
 	if err != nil {
 		return err
 	}
@@ -311,7 +311,7 @@ func ensureRemotionRuntime(root string) error {
 }
 
 func invokeRemotion(runtimeRoot, recipePath, outputPath, composition string) error {
-	nodePath, err := exec.LookPath("node")
+	nodePath, err := toolPath("node")
 	if err != nil {
 		return err
 	}
@@ -380,6 +380,10 @@ func invokeRemotion(runtimeRoot, recipePath, outputPath, composition string) err
 }
 
 func findRemotionBrowser() string {
+	// Agent 注入的浏览器优先：Chrome 是外部应用，由宿主探测并告知，插件不猜。
+	if injected := injectedTool("chrome"); injected != "" {
+		return injected
+	}
 	candidates := make([]string, 0, 6)
 	switch runtime.GOOS {
 	case "windows":
@@ -393,7 +397,7 @@ func findRemotionBrowser() string {
 		candidates = append(candidates, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
 	default:
 		for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"} {
-			if path, err := exec.LookPath(name); err == nil {
+			if path, err := toolPath(name); err == nil {
 				return path
 			}
 		}

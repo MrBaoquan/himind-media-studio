@@ -64,7 +64,7 @@
             "type": "string"
           },
           "minItems": 0,
-          "maxItems": 1
+          "maxItems": 2
         },
         "layout_hint": {
           "enum": [
@@ -76,7 +76,8 @@
       }
     },
     "template_id": {
-      "const": "wanmei-d-v1"
+      "type": "string",
+      "minLength": 1
     },
     "preview_path": {
       "type": "string",
@@ -140,6 +141,24 @@
           "maximum": 2
         }
       }
+    },
+    "pack_id": {
+      "type": "string"
+    },
+    "pack_version": {
+      "type": "string"
+    },
+    "style_id": {
+      "type": "string"
+    },
+    "brand_id": {
+      "type": "string"
+    },
+    "template_sha256": {
+      "type": "string"
+    },
+    "engine_version": {
+      "type": "string"
     }
   }
 }

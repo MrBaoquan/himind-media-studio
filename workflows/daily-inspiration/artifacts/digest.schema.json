@@ -1,0 +1,79 @@
+{
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "himind.media.inspiration.v1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "profile_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "report_date": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 10
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "context_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "ideas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 20,
+      "minItems": 0
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "created_at": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "profile_id",
+    "report_date",
+    "revision",
+    "context_id",
+    "ideas",
+    "summary",
+    "created_at"
+  ],
+  "additionalProperties": true,
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

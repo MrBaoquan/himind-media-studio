@@ -1,5 +1,10 @@
 # Asset Pack 架构
 
+> 2026-11-26 迁移说明：Agent 0.3.94 的 `asset.pack.*` 统一持有目录、解析和安装事实；
+> 视频封面 0.2.1 与创作台 0.96.483 通过宿主 broker 消费。本文下方 Phase 1
+> 的私有目录与接口描述作为历史记录；新实现以
+> [Agent 素材包服务](../../HiMind-Agent/docs/asset-pack-service.md) 为准。
+
 > 状态：已落地 Phase 1  
 > 日期：2026-10-18
 
@@ -79,6 +84,7 @@ media.workbench.asset.read
 media.workbench.asset.validate
 media.workbench.asset.materialize
 media.workbench.asset.pack
+media.workbench.asset.media-pack.create
 media.workbench.asset.install
 media.workbench.asset.uninstall
 media.workbench.asset.market.list
@@ -86,6 +92,10 @@ media.workbench.asset.market.install
 media.workbench.stylepack.scaffold
 media.workbench.stylepack.validate
 ```
+
+`asset.media-pack.create` 会从已通过成片检查的项目视频 Artifact 创建版本化媒体包：复制视频、提取预览、保留 Artifact/项目 revision/SHA-256/QA 血缘；不覆盖已有包，也不把创建资产包等同于公开或再分发授权。
+
+创作台资产库按资源语义分流：存在 `template/render-template` 资源的包进入“风格”，其余含 video/audio/image 资源的包进入“媒体”。媒体资产展示主资源、格式、路径和稳定引用 `id@version`，可安装到本机供其他项目发现；它不会进入 `stylepack.scaffold`，避免把成片误当成模板创建项目。
 
 `stylepack.scaffold` 会：
 
@@ -159,6 +169,16 @@ asset-pack.json  资产包 Manifest
 - 拒绝符号链接和非普通文件；
 - 输出必须位于调用方 workspace 内。
 
+## 八、与 reusable-asset 的关系
+
+`reusable-asset` 是候选审批、QA、来源和权利血缘记录，不是文件包。R93 的 `reusable-asset.resolve` 只返回记录，`payload_state=metadata_only` 表示没有资源文件被复制或安装。文件载荷继续使用这里定义的 Asset Pack 和 `.hmpack`，候选晋升需显式登记或绑定资源，不能从 Evidence/Golden 路径自动猜测。
+
+权限按操作分别检查：打包外部来源需要 `asset_redistribution=allowed`；把来源资源复制到工作区或新项目需要当前 SourceManifest `cross_project_reuse=allowed`。两个范围不互相授权。`asset.materialize` 没有目标项目标识，因此来源型资源按跨项目使用处理。
+
+R95 新增 `reusable-asset.bind-payload`：调用方显式提供工作区相对 `.hmpack` 路径、预期 SHA-256 和资源 ID；系统验证压缩包清单、逐文件摘要、来源快照和资产来源后写入不可覆盖的绑定 sidecar。`reusable-asset.resolve` 会重新校验绑定并返回 `payload_state=package_available`。该状态仍表示只读可用性，不执行安装或项目复制。
+
+R98 增加项目级物化：`reusable-asset.materialize` 显式指定目标项目、资产 ID 和版本，每次重新核验绑定与当前来源权利，只复制绑定资源到 `.himind-media/projects/<project_id>/reusable-assets/<asset_id>/<version>/resources/<resource_id>/`，并在同一原子提交目录中写入 `use.json`。目标已存在时，只有记录和文件完全一致才幂等返回；其他冲突不覆盖。`reusable-asset.uses` 只读列出并校验项目内使用记录。它不替代 `asset.install` 的 profile 级共享安装，也不串接可覆盖的旧 `asset.materialize`。
+
 安装流程：
 
 ```text
@@ -210,5 +230,3 @@ catalog/asset-packs.json
 - `deprecated`：保留历史版本，不推荐新项目使用。
 
 `dev/prepare-asset-release.ps1` 会重新打包、回填大小/SHA-256、生成 Release 命令，但不会自动向 GitHub 发布。
-
-

@@ -1,0 +1,32 @@
+{
+  "schema_version": "workflow_view.v1",
+  "title": "每日热点探索",
+  "sections": [
+    {
+      "id": "config",
+      "title": "探索设置",
+      "fields": [
+        {
+          "id": "workspace_root",
+          "label": "创作工作区",
+          "type": "text",
+          "picker": "directory",
+          "required": true
+        },
+        {
+          "id": "profile_id",
+          "label": "创作配置标识",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "video_query",
+          "label": "默认话题",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "actions": []
+}

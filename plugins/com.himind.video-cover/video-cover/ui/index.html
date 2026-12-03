@@ -10,7 +10,7 @@
   <div class="shell">
     <header class="topbar">
       <div>
-        <p class="eyebrow">皖美拾光 · COVER WORKBENCH</p>
+        <p class="eyebrow">COVER WORKBENCH</p>
         <h1>视频封面工具</h1>
         <p class="intro">选择视频、点选干净画面，输入已确认的主副标题，生成统一的 3:4 封面。</p>
       </div>
@@ -42,10 +42,10 @@
         </div>
         <div class="mobile-check" id="mobile-check" hidden>
           <div class="mini-cover"><img id="mini-cover-image" alt="手机列表预览"><span class="mini-play">▶ 12.8万</span></div>
-          <div class="mobile-copy"><strong>作品列表检查</strong><span>左下为播放量遮罩区，署名固定在右下。</span></div>
+          <div class="mobile-copy"><strong>作品列表检查</strong><span>检查标题可读性；实际遮挡以平台投稿页为准。</span></div>
         </div>
         <div class="quality-row" id="quality-row" hidden>
-          <div><b id="safe-score">--</b><span>标题安全分</span></div>
+          <div><b id="safe-score">--</b><span>画面对比参考</span></div>
           <div><b id="title-lines">--</b><span>主标题行数</span></div>
           <div><b id="detail-lines">--</b><span>补充信息行数</span></div>
         </div>
@@ -55,10 +55,10 @@
         <div class="panel-head"><span>03</span><div><h2>文案与导出</h2><p>只改内容，版式由品牌模板锁定。</p></div></div>
         <label class="field"><span>主标题 <em id="title-count">0 / 30</em></span><textarea id="title" rows="2" maxlength="30" placeholder="例如：合肥的太阳照常升起"></textarea></label>
         <label class="field"><span>补充信息 <em id="detail-count">0 / 40</em></span><textarea id="detail" rows="2" maxlength="40" placeholder="例如：但这座城市的气质，已经不一样了"></textarea></label>
-        <div class="template-card">
-          <span>品牌模板</span><strong>皖美拾光 · 中英联署</strong>
-          <small>1080×1440 / 1728×2304 · 固定安全区</small>
-        </div>
+        <label class="field"><span>品牌与封面样式</span><select id="cover-template" aria-label="品牌与封面样式" disabled><option>正在读取模板…</option></select></label>
+        <button class="secondary" id="refresh-templates">刷新封面素材包</button>
+        <p class="hint" id="template-status" role="status"></p>
+        <div class="template-card"><small>1080×1440 / 1728×2304 · 自动适配主副标题</small></div>
         <button class="primary" id="render-cover" disabled>生成封面</button>
         <p class="hint" id="status">请选择一条视频。</p>
         <div class="outputs" id="outputs"></div>
@@ -67,7 +67,7 @@
 
     <footer class="footer">
       <span>标题确认后生成封面 · 底图必须无标题、无字幕</span>
-      <span id="template-id">wanmei-d-v1</span>
+      <span id="template-id">请选择封面样式</span>
     </footer>
   </div>
   <script src="app.js"></script>

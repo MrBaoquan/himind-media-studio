@@ -25,6 +25,9 @@ type producedShotAsset struct {
 }
 
 func shotProduce(in requestInput) (any, *himindjsonrpc.Error) {
+	if strings.TrimSpace(in.Path) != "" {
+		return shotAttachAsset(in)
+	}
 	root, err := workspace(in.WorkspaceRoot)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
@@ -252,7 +255,7 @@ func wrapRunes(value string, width, maxLines int) []string {
 }
 
 func describeShotAsset(root, ref string) map[string]any {
-	item := map[string]any{"path": ref, "exists": false}
+	item := map[string]any{"path": ref, "exists": false, "kind": "file"}
 	absPath, err := workspaceFile(root, ref)
 	if err != nil {
 		return item
@@ -265,7 +268,11 @@ func describeShotAsset(root, ref string) map[string]any {
 	item["size"] = int(info.Size())
 	ext := strings.ToLower(filepath.Ext(absPath))
 	switch ext {
+	case ".mp4", ".webm", ".mov":
+		item["kind"] = "video"
+		item["mime_type"] = "video/" + strings.TrimPrefix(ext, ".")
 	case ".svg", ".png", ".jpg", ".jpeg", ".webp":
+		item["kind"] = "image"
 		if info.Size() <= 6*1024*1024 {
 			if raw, readErr := os.ReadFile(absPath); readErr == nil {
 				mime := "image/svg+xml"

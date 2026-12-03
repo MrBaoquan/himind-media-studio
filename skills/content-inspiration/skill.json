@@ -1,0 +1,88 @@
+{
+  "id": "com.himind.media.inspiration-planner",
+  "name": "内容灵感策划",
+  "author": "马宝全",
+  "categories": [
+    "content-production"
+  ],
+  "version": "0.1.1",
+  "scope": "user",
+  "description": "从来源生成账号相关选题、音乐与文案候选，并将选定版本交给创作台。",
+  "release_notes": "创作台依赖固定为当前 application provider 身份，保留必需依赖与幂等采用契约。",
+  "min_agent_version": "0.3.93",
+  "supported_clients": [
+    "agent-skills"
+  ],
+  "capabilities": [
+    {
+      "id": "media.inspiration.config.get",
+      "required": true,
+      "provider": "com.himind.media-inspiration"
+    },
+    {
+      "id": "media.inspiration.preset.list",
+      "required": true,
+      "provider": "com.himind.media-inspiration"
+    },
+    {
+      "id": "media.inspiration.context.prepare",
+      "required": true,
+      "provider": "com.himind.media-inspiration"
+    },
+    {
+      "id": "media.inspiration.digest.archive",
+      "required": true,
+      "provider": "com.himind.media-inspiration"
+    },
+    {
+      "id": "media.inspiration.digest.get",
+      "required": true,
+      "provider": "com.himind.media-inspiration"
+    },
+    {
+      "id": "media.inspiration.feedback.set",
+      "required": true,
+      "provider": "com.himind.media-inspiration"
+    },
+    {
+      "id": "media.inspiration.adoption.prepare",
+      "required": true,
+      "provider": "com.himind.media-inspiration"
+    },
+    {
+      "id": "media.inspiration.adoption.complete",
+      "required": true,
+      "provider": "com.himind.media-inspiration"
+    },
+    {
+      "id": "media.workbench.creative.import-seed",
+      "required": true,
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media.workbench.creative.get",
+      "required": true,
+      "provider": "app:com.himind.media-workbench"
+    }
+  ],
+  "plugin_dependencies": [
+    {
+      "plugin_id": "com.himind.media-inspiration",
+      "required": true
+    },
+    {
+      "plugin_id": "com.himind.media-workbench",
+      "required": true
+    }
+  ],
+  "risk_summary": "写入调用方工作区的配置、灵感、反馈和创作稿；不自动发布或下载媒体。",
+  "contents": [
+    "skill.json",
+    "SKILL.md",
+    "agents/openai.yaml"
+  ],
+  "distribution_targets": [
+    "workbench",
+    "github"
+  ]
+}

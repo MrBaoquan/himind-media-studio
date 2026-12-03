@@ -27,7 +27,8 @@
           "role": {"type": "string"},
           "runtime": {"type": "string"},
           "entry": {"type": "string"},
-          "description": {"type": "string"}
+          "description": {"type": "string"},
+          "source_manifest_refs": {"type": "array", "items": {"type": "string"}}
         },
         "additionalProperties": false
       }

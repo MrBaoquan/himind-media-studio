@@ -1,0 +1,20 @@
+{
+  "id": "wanmei",
+  "name": "皖美拾光",
+  "profile": {
+    "id": "wanmei", "name": "皖美拾光",
+    "positioning": "安徽地域认同、城市生活、航拍美学与乡情表达",
+    "pillars": ["地域话题", "城市变化", "乡情共鸣", "景观美学"],
+    "keywords": ["安徽", "合肥", "皖北", "皖南", "故乡", "家乡"],
+    "exclude_keywords": [], "tone": "克制、有话题、具体，避免空泛煽情",
+    "creative_path": "short_montage", "duration_seconds": 10, "daily_limit": 6,
+    "brand_ref": "wanmei"
+  },
+  "sources": [
+    {"id":"anhui-government","name":"安徽省政府公开栏目","connector":"html-links","url":"https://www.ah.gov.cn/","kind":"news","upstream_id":"ah.gov.cn","enabled":true,"url_pattern":"/(zwyw/(jryw|mtjj)|public/1681)/[0-9]+\\.html$","max_age_days":14},
+    {"id":"douyin-hotwords","name":"抖音热词（公开接口，待验证）","connector":"json","url":"https://www.douyin.com/aweme/v1/web/hot/search/list/?device_platform=webapp&aid=6383&channel=channel_pc_web&detail_list=1","kind":"topic","upstream_id":"douyin-web-hot-search","enabled":false,"mapping":{"items":"data.word_list","id":"sentence_id","title":"word","published_at":"event_time","metric":"hot_value","url_prefix":"https://www.douyin.com/hot/"},"metric_scope":"抖音网页热搜词热度；不代表热门视频榜或音乐榜","max_age_days":3},
+    {"id":"saved-references","name":"收藏的内容与笔记","connector":"manual","kind":"reference","upstream_id":"user-saved-references","enabled":true},
+    {"id":"saved-music","name":"收藏的音乐","connector":"manual","kind":"music","upstream_id":"user-saved-music","enabled":true,"metric_scope":"人工收藏；未声明平台热门排名"}
+  ],
+  "subscription": {"id":"wanmei-daily","profile_id":"wanmei","source_ids":["anhui-government","douyin-hotwords","saved-references","saved-music"],"keywords":[],"window_days":14}
+}

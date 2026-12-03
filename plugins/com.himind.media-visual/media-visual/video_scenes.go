@@ -33,11 +33,11 @@ func videoScenesCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if statErr != nil || info.IsDir() || info.Size() == 0 {
 		return nil, himindjsonrpc.InvalidParams("video_path must be a non-empty file")
 	}
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := toolPath("ffmpeg")
 	if err != nil {
 		return nil, himindjsonrpc.InternalError("ffmpeg not found in PATH")
 	}
-	ffprobe, err := exec.LookPath("ffprobe")
+	ffprobe, err := toolPath("ffprobe")
 	if err != nil {
 		return nil, himindjsonrpc.InternalError("ffprobe not found in PATH")
 	}

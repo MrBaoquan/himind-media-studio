@@ -1,0 +1,508 @@
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {callCapability, readArtifactBytes} from '../api/capability';
+import type {Artifact, CoverMetadata, CoverOutput} from './timeline/types';
+import {parseConfirmedCoverCopy} from './cover-copy';
+import {retryCapacity, isCapacityError} from '../utils/capability-retry';
+import {videoArtifacts} from '../utils/project-status';
+import {candidateLabel} from '../utils/delivery-candidate';
+import {coverPreviewKey, currentCoverPreview, type CoverAdjustments, type CoverBox, type CoverLayer, type CoverTypography} from '../utils/cover-preview';
+import {coverSourceFrame, type CoverTimelineContext} from '../utils/cover-source-frame';
+import {CoverFramePicker} from './cover-frame-picker';
+import {CoverTypographyFields} from './cover-typography';
+import {CoverCanvas} from './cover-canvas';
+import {coverTemplateKey, coverTemplateReference, type CoverTemplate} from '../utils/cover-template';
+
+type CoverContext = CoverTimelineContext & {
+  timeline_revision?: number;
+  timeline_sha256?: string;
+  videos?: Artifact[];
+  latest_video?: Artifact | null;
+  latest_cover?: Artifact | null;
+  cover_draft?: {
+    title?: string;
+    detail?: string;
+    video_artifact_id?: string;
+    source_time_ms?: number;
+    notes?: string;
+    typography?: CoverTypography;
+    adjustments?: CoverAdjustments;
+    cover_ratio?: string;
+    cover_focus_y?: number;
+    cover_template?: {template_id: string; pack_id?: string; pack_version?: string; pack_content_sha256?: string; style_id?: string};
+  } | null;
+  delivery_bundle?: {state?: string; cover_state?: string};
+};
+
+type CoverRenderResult = {
+  template_id: string;
+  pack_id?: string;
+  pack_version?: string; pack_content_sha256?: string;
+  style_id?: string;
+  brand_id?: string;
+  template_sha256?: string;
+  engine_version?: string;
+  files?: Array<{path: string; width: number; height: number; format: string; sha256?: string; size_bytes?: number}>;
+  preview_data_url?: string;
+  canvas?: {width: number; height: number};
+  preview_layers?: {role: CoverLayer; data_url: string}[];
+  quality?: {title_safe_score?: number; text_boxes?: CoverBox[]};
+  warnings?: string[];
+};
+
+function stamp() {
+  return new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+}
+
+function coverPreviewError(error: string) {
+  const payload = error.indexOf('{"code"');
+  if (payload >= 0) {
+    try { return String(JSON.parse(error.slice(payload)).message || error); } catch {}
+  }
+  return error;
+}
+
+function coverStateLabel(state?: string) {
+  if (state === 'approved') return '已确认';
+  if (state === 'stale') return '已过期';
+  if (state === 'draft') return '草案';
+  if (state === 'editing') return '预览更新中';
+  if (state === 'preview') return '预览待确认';
+  if (state === 'missing') return '未生成';
+  return state || '未生成';
+}
+
+export function CoverDock({workspace, projectId, artifacts = [], active = true, videoId, onVideoChange, onRegistered}: {
+  workspace: string;
+  projectId: string;
+  artifacts?: Artifact[];
+  active?: boolean;
+  videoId?: string;
+  onVideoChange?: (videoId: string) => void;
+  onRegistered?: () => void | Promise<void>;
+}) {
+  const videos = useMemo(() => videoArtifacts(artifacts).filter((item) => item.ready !== false), [artifacts]);
+  const [localVideoId, setLocalVideoId] = useState('');
+  const selectedVideoId = videoId ?? localVideoId;
+  const [context, setContext] = useState<CoverContext | null>(null);
+  const [chosenFrame, setChosenFrame] = useState<{videoId: string; timeMs: number; still?: string} | null>(null);
+  const [title, setTitle] = useState('');
+  const [detail, setDetail] = useState('');
+  const [typography, setTypography] = useState<CoverTypography>({});
+  const [adjustments, setAdjustments] = useState<CoverAdjustments>({});
+  const [selectedLayer, setSelectedLayer] = useState<CoverLayer>('title');
+  const [focusY, setFocusY] = useState(42);
+  const [rendered, setRendered] = useState<{key: string; frameKey: string; result: CoverRenderResult} | null>(null);
+  const [previewError, setPreviewError] = useState('');
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  const previewRegion = useRef<HTMLDivElement>(null);
+  const sourceCache = useRef<{key: string; path: Promise<string>} | null>(null);
+  const [previewSession] = useState(() => crypto.randomUUID());
+  const [confirmedCover, setConfirmedCover] = useState<Artifact | null>(null);
+  const [existingCoverUrl, setExistingCoverUrl] = useState('');
+  const [busy, setBusy] = useState('');
+  const [status, setStatus] = useState('在成片中选择封面画面。');
+  const [error, setError] = useState('');
+  const [contextAttempt, setContextAttempt] = useState(0);
+  const [templateKey, setTemplateKey] = useState('neutral-title-v1|||');
+  const [templates, setTemplates] = useState<CoverTemplate[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState('');
+  const [catalogWarnings, setCatalogWarnings] = useState<string[]>([]);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [ratio, setRatio] = useState('3:4');
+
+  const selectedTemplate = templates.find((item) => coverTemplateKey(item) === templateKey);
+  const brandAvailable = Boolean(selectedTemplate?.signature_cn || selectedTemplate?.signature_en);
+  const activeTypography = {...typography, brand: brandAvailable ? typography.brand : undefined};
+  const templateId = selectedTemplate?.id || '';
+  const templateReference = coverTemplateReference(selectedTemplate);
+  const fixedRatio = selectedTemplate?.id === 'fullbleed-v1' && typography.plain_background ? undefined : selectedTemplate?.aspect_ratio;
+
+  useEffect(() => {
+    if (templates.some((item) => coverTemplateKey(item) === templateKey)) return;
+    const legacyId = templateKey.split('|')[0];
+    const migrated = templates.find((item) => item.aliases?.includes(legacyId));
+    if (migrated) setTemplateKey(coverTemplateKey(migrated));
+  }, [templates, templateKey]);
+
+  useEffect(() => {
+    let active = true;
+    setCatalogLoading(true); setCatalogError('');
+    void retryCapacity(() => callCapability<{templates: CoverTemplate[]; warnings?: string[]}>('media.cover.template.list', {workspace_root: workspace}), () => active)
+      .then((result) => {
+        if (!active) return;
+        setTemplates(result.templates || []);
+        setCatalogWarnings(result.warnings || []);
+      }).catch((reason) => {
+        if (active) {setTemplates([]); setCatalogError(reason instanceof Error ? reason.message : String(reason));}
+      }).finally(() => {if (active) setCatalogLoading(false);});
+    return () => {active = false;};
+  }, [workspace, catalogAttempt]);
+
+  const selectedVideo = videos.find((item) => item.artifact_id === selectedVideoId) || null;
+  const effectiveRatio = fixedRatio || ratio;
+  const width = effectiveRatio === '16:9' ? 1920 : 1080;
+  const height = effectiveRatio === '16:9' ? 1080 : effectiveRatio === '9:16' ? 1920 : effectiveRatio === '1:1' ? 1080 : 1440;
+  const matchingCover = confirmedCover?.cover?.video_artifact_id === selectedVideoId ? confirmedCover :
+    artifacts.find(item => item.cover?.video_artifact_id === selectedVideoId && item.cover.state === 'approved');
+  const approved = matchingCover?.cover;
+  const hasCurrentVideo = Boolean(selectedVideo?.lineage?.timeline_sha256 &&
+    selectedVideo.lineage.timeline_sha256 === context?.timeline_sha256 &&
+    selectedVideo.lineage.timeline_revision === context?.timeline_revision);
+  const chosenTimeMs = chosenFrame?.videoId === selectedVideoId ? chosenFrame.timeMs : approved?.source_time_ms ?? null;
+  const inputKey = coverPreviewKey({...templateReference, video: selectedVideoId, time: chosenTimeMs, template: templateId, width, height, title, detail, focus: focusY, typography: activeTypography, adjustments});
+  const useTimelinePicture = hasCurrentVideo && !activeTypography.plain_background;
+  const frameKey = JSON.stringify([workspace, projectId, selectedVideoId, chosenTimeMs, useTimelinePicture]);
+  const approvedOutput = approved?.outputs?.[0];
+  const approvedKey = approved ? coverPreviewKey({...approved, video: approved.video_artifact_id, time: approved.source_time_ms, template: approved.template_id, width: approvedOutput?.width || 0, height: approvedOutput?.height || 0, title: approved.title || '', detail: approved.detail || '', focus: Math.round((approved.focus_y ?? 0.42) * 100)}) : '';
+  const renderResult = currentCoverPreview(inputKey, rendered);
+  const displayResult = rendered?.frameKey === frameKey && rendered.result.canvas?.width === width && rendered.result.canvas?.height === height
+    ? rendered.result : null;
+  const selectedStill = chosenFrame?.videoId === selectedVideoId ? chosenFrame.still : undefined;
+  const previewImage = displayResult?.preview_data_url || selectedStill || (chosenTimeMs === null || approved?.source_time_ms === chosenTimeMs ? existingCoverUrl : '');
+  const coverState = approvedKey === inputKey ? approved?.state : renderResult ? 'preview' : previewError ? 'missing' : chosenTimeMs !== null ? 'editing' : 'missing';
+
+  async function refreshContext(isActive = () => true) {
+    const result = await retryCapacity(() => callCapability<CoverContext>('media.workbench.cover.context', {
+      workspace_root: workspace,
+      project_id: projectId,
+    }), isActive);
+    if (!isActive()) return result;
+    setContext(result);
+    const latestCover = result?.latest_cover?.cover;
+    const draft = result?.cover_draft;
+    if (latestCover) {
+      setConfirmedCover(result.latest_cover || null);
+      setStatus(`已有封面：${coverStateLabel(latestCover.state)}`);
+    } else {
+      setConfirmedCover(null);
+    }
+    if (!context) {
+      const template = draft?.cover_template || latestCover;
+      if (template) setTemplateKey(coverTemplateKey({id: template.template_id || 'neutral-title-v1', ...template}));
+      setTitle(draft?.title || latestCover?.title || '');
+      setDetail(draft ? draft.detail || '' : latestCover?.detail || '');
+      setTypography(draft?.typography ?? latestCover?.typography ?? {});
+      setAdjustments(draft?.adjustments ?? latestCover?.adjustments ?? {});
+      if (!latestCover && draft?.title) setStatus('已载入封面草稿。');
+      const output = latestCover?.outputs?.[0];
+      const approvedRatio = output ? ({'0.75': '3:4', '0.5625': '9:16', '1': '1:1', [String(16 / 9)]: '16:9'})[String(output.width / output.height)] : undefined;
+      setRatio(draft?.cover_ratio || approvedRatio || '3:4');
+      setFocusY(draft?.cover_focus_y ?? Math.round((latestCover?.focus_y ?? .42) * 100));
+      const nextVideo = [draft?.video_artifact_id, latestCover?.video_artifact_id, result.latest_video?.artifact_id]
+        .map(id => videos.find(video => video.artifact_id === id)).find(Boolean) || videos[0];
+      if (nextVideo) {
+        const nextId = nextVideo.artifact_id;
+        const timeMs = draft?.video_artifact_id === nextId ? draft.source_time_ms
+          : latestCover?.video_artifact_id === nextId ? latestCover.source_time_ms : undefined;
+        if (videoId === undefined) setLocalVideoId(nextId);
+        else if (draft?.video_artifact_id === nextId && draft.typography) onVideoChange?.(nextId);
+        if (typeof timeMs === 'number') setChosenFrame({videoId: nextId, timeMs});
+      }
+    }
+    return result;
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    setError('');
+    void refreshContext(() => !cancelled).catch((reason) => {
+      if (!cancelled) setError(isCapacityError(reason) ? '封面信息暂时未能读取，请重试。视频导出仍可继续。' : reason instanceof Error ? reason.message : String(reason));
+    });
+    return () => { cancelled = true; };
+  }, [workspace, projectId, contextAttempt]);
+
+  useEffect(() => {
+    setExistingCoverUrl('');
+    if (!matchingCover?.artifact_id) return;
+    let cancelled = false;
+    let objectUrl = '';
+    void readArtifactBytes(workspace, matchingCover.artifact_id).then((bytes) => {
+      if (cancelled) return;
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      objectUrl = URL.createObjectURL(new Blob([copy.buffer], {type: matchingCover.kind || 'image/png'}));
+      setExistingCoverUrl(objectUrl);
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [matchingCover?.artifact_id, matchingCover?.kind, workspace]);
+
+  async function saveCoverDraft() {
+    return callCapability('media.workbench.cover.draft.save', {
+      workspace_root: workspace, project_id: projectId, title: title.trim(), detail: detail.trim(),
+      artifact_id: selectedVideo?.artifact_id, source_time_ms: chosenTimeMs ?? undefined,
+      cover_template: templateReference, typography: activeTypography, cover_ratio: effectiveRatio,
+      cover_focus_y: focusY, adjustments, note: context?.cover_draft?.notes,
+    });
+  }
+
+  async function saveDraftOnly() {
+    setBusy('draft'); setError('');
+    try {
+      await saveCoverDraft();
+      setStatus('封面草稿已保存。');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally { setBusy(''); }
+  }
+
+  function sourceForFrame() {
+    if (sourceCache.current?.key === frameKey) return sourceCache.current.path;
+    const video = selectedVideo;
+    const timeMs = chosenTimeMs;
+    const path = (async () => {
+      if (!video || timeMs === null) throw new Error('请从成片选取一帧。');
+      if (useTimelinePicture && context) {
+        const request = coverSourceFrame(context, video, timeMs);
+        const frame = await callCapability<{state: string; path?: string; blockers?: string[]}>('media.workbench.timeline.frame', {workspace_root: workspace, ...request});
+        if (frame.state === 'ready' && frame.path) return frame.path;
+        throw new Error(frame.blockers?.join('；') || '封面底图尚未生成，请重试。');
+      }
+      const extracted = await callCapability<{files?: string[]}>('media.toolkit.frames.extract', {
+        workspace_root: workspace, path: video.path,
+        output_dir: `.himind-media/workbench-covers/${projectId}/preview/${previewSession}/${video.artifact_id}`,
+        // The player rounds presentation timestamps to milliseconds. Seek
+        // just before that value so a frame rounded up is not skipped.
+        times_ms: [Math.max(0, timeMs - 1)], format: 'png',
+      });
+      if (!extracted.files?.[0]) throw new Error('未能从成片抽取封面底图。');
+      return extracted.files[0];
+    })();
+    sourceCache.current = {key: frameKey, path};
+    void path.catch(() => {if (sourceCache.current?.path === path) sourceCache.current = null;});
+    return path;
+  }
+
+  function coverRenderRequest(source: string) {
+    return {
+      workspace_root: workspace, source_image: source, ...templateReference,
+      title: title.trim(), detail: detail.trim(), typography: activeTypography, adjustments,
+      focus_x: 0.5, focus_y: focusY / 100, outputs: [{width, height, format: 'png'}],
+    };
+  }
+
+  useEffect(() => {
+    if (!active || !context || !selectedVideo || chosenTimeMs === null || !selectedTemplate || catalogError) return;
+    let current = true;
+    setPreviewError('');
+    const timer = window.setTimeout(() => {
+      void sourceForFrame().then(source => {
+        if (!current) return;
+        return retryCapacity(() => callCapability<CoverRenderResult>('media.cover.layout.render', {
+          ...coverRenderRequest(source), preview_only: true,
+        }), () => current);
+      }).then(result => {
+        if (current && result) setRendered({key: inputKey, frameKey, result});
+      }).catch((reason: unknown) => {
+        if (current) setPreviewError(reason instanceof Error ? reason.message : String(reason));
+      });
+    }, selectedStill && !displayResult ? 0 : 160);
+    return () => {current = false; window.clearTimeout(timer);};
+  }, [active, inputKey, frameKey, previewAttempt, Boolean(context), catalogError]);
+
+  async function confirmCover() {
+    if (!selectedVideo || chosenTimeMs === null || !renderResult || !title.trim()) return setError('请先填写标题并检查封面预览。');
+    setBusy('confirm'); setError('');
+    try {
+      const boundRevision = selectedVideo.lineage?.timeline_revision;
+      const boundHash = selectedVideo.lineage?.timeline_sha256;
+      if (!boundHash || !boundRevision) throw new Error('所选成片未记录时间线版本。请先从当前时间线导出成片，再生成封面。');
+      const freshContext = await callCapability<CoverContext>('media.workbench.cover.context', {workspace_root: workspace, project_id: projectId});
+      if (freshContext.timeline_sha256 !== boundHash || freshContext.timeline_revision !== boundRevision) {
+        throw new Error('请选择当前时间线导出的成片，再确认配套封面。');
+      }
+      const source = await sourceForFrame();
+      const output = await callCapability<CoverRenderResult>('media.cover.layout.render', {
+        ...coverRenderRequest(source), output_dir: `.himind-media/workbench-covers/${projectId}/${stamp()}-${crypto.randomUUID()}`,
+        filename: `${projectId}-cover`,
+      });
+      await saveCoverDraft();
+      const files = output.files || [];
+      if (!files.length) throw new Error('没有生成可交付的封面文件。');
+      const outputs: CoverOutput[] = files.map((file) => ({width: file.width, height: file.height, path: file.path, sha256: file.sha256, size: file.size_bytes}));
+      const metadata: CoverMetadata = {
+        state: 'approved',
+        video_artifact_id: selectedVideo.artifact_id,
+        timeline_revision: boundRevision,
+        timeline_sha256: boundHash,
+        source_time_ms: chosenTimeMs,
+        template_id: renderResult.template_id,
+        pack_id: renderResult.pack_id,
+        pack_version: renderResult.pack_version,
+        pack_content_sha256: renderResult.pack_content_sha256,
+        style_id: renderResult.style_id,
+        brand_id: renderResult.brand_id,
+        template_sha256: renderResult.template_sha256,
+        engine_version: renderResult.engine_version,
+        title: title.trim(),
+        detail: detail.trim(),
+        typography: activeTypography,
+        adjustments,
+        title_safe_score: Number(output.quality?.title_safe_score || 0),
+        focus_x: 0.5,
+        focus_y: focusY / 100,
+        outputs,
+      };
+      const registered = await callCapability<any>('media.workbench.artifact.register', {
+        workspace_root: workspace,
+        project_id: projectId,
+        path: files[0].path,
+        artifact_id: `cover-${stamp()}`,
+        type: 'image/png',
+        title: title.trim(),
+        artifact_role: 'cover',
+        renderer: `media-cover/${templateId}`,
+        cover: metadata,
+      });
+      const registeredArtifact = registered?.artifact as Artifact | undefined;
+      if (registeredArtifact) setConfirmedCover(registeredArtifact);
+      setStatus('封面已确认并登记到项目交付包。');
+      await onRegistered?.();
+      await refreshContext();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setStatus('封面确认失败。');
+    } finally { setBusy(''); }
+  }
+
+  return (
+    <section className="cover-dock" aria-label="创作台封面工作台">
+      <div className="cover-dock-head">
+        <div><strong>封面制作</strong><span className="cover-dock-kicker">选取成片画面并添加标题</span></div>
+        <span className="cover-dock-state" data-state={coverState || 'missing'}>{coverStateLabel(coverState)}</span>
+      </div>
+      {error ? <div role="alert" className="cover-dock-error">{error} <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => setContextAttempt((value) => value + 1)}>重试读取</button></div> : null}
+      {catalogError ? <div role="alert" className="cover-dock-error">模板读取失败：{catalogError}</div> : null}
+      {catalogWarnings.length ? <div role="status" className="cover-dock-error">{catalogWarnings.join('；')}</div> : null}
+      {videos.length === 0 ? <div className="cover-dock-empty">当前项目还没有成片。先导出纯净成片，再从成片画面制作封面。</div> : (
+        <fieldset className="cover-dock-grid m-0 min-w-0 border-0 p-0" disabled={Boolean(busy) || !context} aria-label="封面设置">
+          <div className="cover-dock-source">
+            <label>封面底图来源<select className="field" value={selectedVideo?.artifact_id || ''} onChange={(event) => {
+              if (onVideoChange) onVideoChange(event.target.value);
+              else setLocalVideoId(event.target.value);
+              setChosenFrame(null);
+              setError('');
+            }}><option value="">选择成片</option>{videos.map((video) => <option key={video.artifact_id} value={video.artifact_id}>{candidateLabel(video)}</option>)}</select></label>
+            {selectedVideo ? active && (
+              <CoverFramePicker key={selectedVideo.artifact_id} workspace={workspace} artifact={selectedVideo} selectedTimeMs={chosenTimeMs}
+                onChoose={(timeMs, still) => {
+                  setChosenFrame({videoId: selectedVideo.artifact_id, timeMs, still});
+                  setError('');
+                  setPreviewError('');
+                  setPreviewAttempt(value => value + 1);
+                  previewRegion.current?.focus({preventScroll: true});
+                  previewRegion.current?.scrollIntoView({block: 'nearest'});
+                }} />
+            ) : <p className="cover-dock-empty">请选择要用来制作封面的成片。</p>}
+          </div>
+          <div className="cover-dock-preview cover-edit-preview" ref={previewRegion} tabIndex={-1} role="region" aria-label="封面画布">
+            {previewImage ? <CoverCanvas key={frameKey} background={previewImage} revision={displayResult ? rendered?.key : undefined}
+              layers={displayResult?.preview_layers || []} boxes={displayResult?.quality?.text_boxes || []}
+              width={displayResult?.canvas?.width || width} height={displayResult?.canvas?.height || height} focus={focusY}
+              raw={!displayResult} selected={brandAvailable ? selectedLayer : 'title'} onSelect={setSelectedLayer}
+              onMove={(layer, position) => setTypography(previous => ({...previous, [layer]: {...previous[layer], ...position}}))} />
+              : <div className="cover-dock-empty">{chosenTimeMs === null ? '从播放器选择封面画面。' : '正在读取封面画面…'}</div>}
+            {previewError ? <div className="cover-preview-feedback" role="alert"><span>{coverPreviewError(previewError)}</span><button type="button" className="btn" onClick={() => setPreviewAttempt(value => value + 1)}>重试预览</button></div>
+              : <p className="cover-preview-feedback" role="status">{renderResult?.quality?.text_boxes?.length ? '拖动文字调整位置' : renderResult ? '可调整底图或添加标题' : chosenTimeMs !== null ? '正在更新预览…' : ''}</p>}
+          </div>
+          <div className="cover-dock-copy">
+            <label>品牌与封面样式<select className="field" value={templateKey} disabled={catalogLoading || Boolean(catalogError)} onChange={(event) => setTemplateKey(event.target.value)}>{!selectedTemplate ? <option value={templateKey}>{catalogLoading ? '正在读取模板…' : '原模板不可用，请重新选择'}</option> : null}{templates.map((item) => <option key={coverTemplateKey(item)} value={coverTemplateKey(item)}>{item.signature_cn ? `${item.signature_cn} · ` : ''}{item.name}{item.pack_version ? ` · v${item.pack_version}` : ''}</option>)}</select></label>
+            <button type="button" className="btn" disabled={catalogLoading || Boolean(busy)} onClick={() => setCatalogAttempt((value) => value + 1)}>{catalogLoading ? '读取模板中…' : '刷新封面素材包'}</button>
+            {!catalogLoading && !templates.some((item) => item.pack_id) ? <p role="status">尚未发现品牌素材包，可先使用简洁标题。</p> : null}
+            <label>封面比例<select className="field" value={effectiveRatio} disabled={Boolean(fixedRatio)} onChange={(event) => setRatio(event.target.value)}>{['3:4','9:16','1:1','16:9'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+            <label className="cover-focus">画面焦点<input type="range" min={0} max={100} value={focusY} onChange={(event) => setFocusY(Number(event.target.value))} /><span>{focusY < 50 ? '偏上' : focusY > 50 ? '偏下' : '居中'}</span></label>
+            <label>主标题<textarea value={title} maxLength={30} rows={2} placeholder="输入已确认的主标题" onChange={(event) => setTitle(event.target.value)} /></label>
+            <CoverTypographyFields value={typography} brandAvailable={brandAvailable} selectedLayer={selectedLayer} onSelectLayer={setSelectedLayer} onChange={setTypography} />
+            <details className="cover-adjustments" open>
+              <summary>底图调色</summary>
+              <div>
+                {([['brightness', '亮度'], ['contrast', '对比度'], ['saturation', '饱和度'], ['warmth', '冷暖']] as const).map(([key, label]) => (
+                  <label key={key} className="cover-adjustment-row"><span>{label}</span>
+                    <input aria-label={label} type="range" min={-100} max={100} step={1} value={adjustments[key] ?? 0}
+                      onChange={event => setAdjustments(previous => ({...previous, [key]: Number(event.target.value)}))} />
+                    <output aria-hidden="true">{adjustments[key] ?? 0}</output>
+                  </label>
+                ))}
+                <button type="button" className="btn" disabled={!Object.values(adjustments).some(Boolean)} onClick={() => setAdjustments({})}>重置调色</button>
+              </div>
+            </details>
+            <label>补充信息<textarea value={detail} maxLength={40} rows={2} placeholder="补充一句画面落点" onChange={(event) => setDetail(event.target.value)} /></label>
+            <button type="button" className="btn" disabled={Boolean(busy) || !context || !selectedTemplate || !title.trim()} onClick={() => void saveDraftOnly()}>{busy === 'draft' ? '保存中…' : '保存封面草稿'}</button>
+            {renderResult && !hasCurrentVideo ? <p role="status">可预览和保存草稿。确认配套封面需选用当前时间线导出的成片。</p> : null}
+            <button type="button" className="btn" disabled={Boolean(busy) || !hasCurrentVideo || !renderResult || !title.trim()} onClick={() => void confirmCover()}>{busy === 'confirm' ? '确认中…' : '确认并加入交付包'}</button>
+            <p className="cover-dock-status" role="status">{status}</p>
+          </div>
+        </fieldset>
+      )}
+    </section>
+  );
+}
+
+export function CoverDraftCard({workspace, projectId}: {workspace: string; projectId: string}) {
+  const [title, setTitle] = useState('');
+  const [detail, setDetail] = useState('');
+  const [note, setNote] = useState('');
+  const [videoArtifactId, setVideoArtifactId] = useState('');
+  const [copyJSON, setCopyJSON] = useState('');
+  const [status, setStatus] = useState('可在交付前先把已确认标题和选帧方向记在这里。');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void callCapability<any>('media.workbench.cover.context', {workspace_root: workspace, project_id: projectId}).then((result) => {
+      if (cancelled) return;
+      const draft = result?.cover_draft;
+      setTitle(String(draft?.title || ''));
+      setDetail(String(draft?.detail || ''));
+      setNote(String(draft?.notes || ''));
+      setVideoArtifactId(String(draft?.video_artifact_id || result?.latest_video?.artifact_id || result?.videos?.[0]?.artifact_id || ''));
+      if (draft?.title) setStatus('封面草案已保存，可在交付阶段继续选帧和确认。');
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [workspace, projectId]);
+
+  async function saveDraft() {
+    if (!title.trim()) return setStatus('请先填写主标题。');
+    setSaving(true);
+    try {
+      await callCapability('media.workbench.cover.draft.save', {
+        workspace_root: workspace, project_id: projectId, title: title.trim(), detail: detail.trim(),
+        note: note.trim(), artifact_id: videoArtifactId || undefined,
+      });
+      setStatus('封面草案已保存；最终封面仍在交付阶段从纯净成片生成。');
+    } catch (reason) {
+      setStatus(reason instanceof Error ? reason.message : String(reason));
+    } finally { setSaving(false); }
+  }
+
+  function importConfirmedCopy() {
+    try {
+      const copy = parseConfirmedCoverCopy(copyJSON);
+      setTitle(copy.title);
+      setDetail(copy.detail);
+      setStatus(`已读取候选 ${copy.candidate}；确认标题与选帧方向后保存草案。`);
+    } catch (reason) {
+      setStatus(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  return (
+    <details className="cover-draft-card">
+      <summary><span>封面草案</span><small>{title ? `${title} · 已记录` : '先确定标题与画面方向'}</small></summary>
+      <div className="cover-draft-fields">
+        <div className="cover-draft-import">
+          <label>已确认 cover-copy.v1<textarea value={copyJSON} rows={2} placeholder="粘贴封面标题助手确认后输出的 JSON" onChange={(event) => setCopyJSON(event.target.value)} /></label>
+          <button type="button" className="btn" disabled={!copyJSON.trim()} onClick={importConfirmedCopy}>导入已确认文案</button>
+        </div>
+        <label>主标题<input className="field" maxLength={30} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="输入已确认标题" /></label>
+        <label>补充信息<input className="field" maxLength={40} value={detail} onChange={(event) => setDetail(event.target.value)} placeholder="一句画面落点" /></label>
+        <label className="cover-draft-note">选帧备注<input className="field" maxLength={200} value={note} onChange={(event) => setNote(event.target.value)} placeholder="例如：选麦田远景，标题区留出天空" /></label>
+        <button type="button" className="btn" disabled={saving || !title.trim()} onClick={() => void saveDraft()}>{saving ? '保存中…' : '保存封面草案'}</button>
+      </div>
+      <p>{status}</p>
+    </details>
+  );
+}

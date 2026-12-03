@@ -1,24 +1,29 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {previewAudioGain, audioFadeEnvelope, registerPreviewGain, updatePreviewGain} from './audio-gain';
+import {timelineFps, clipPlaybackRate, clipSourceTime, syncPreviewMedia} from './playback-clock';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {Timeline, TimelineClip, TimelineTrack} from './types';
 import {useArtifactBlob} from './hooks';
+import {audibleAudioTracks} from './audio-audibility';
 
-function dbToGain(db: number) {
-  return Math.pow(10, Math.max(-60, Math.min(12, db || 0)) / 20);
-}
 
 type RegisterAnalyser = (clipId: string, trackId: string, analyser: AnalyserNode | null) => void;
 
-function AudioClipPlayer({workspace, clip, track, playhead, playing, fps, active, audible, ensureContext, registerAnalyser}: {
+function AudioClipPlayer({workspace, clip, track, playhead, playing, fps, active, audible, preload, ensureContext, registerAnalyser}: {
   workspace: string; clip: TimelineClip; track: TimelineTrack; playhead: number; playing: boolean;
-  fps: number; active: boolean; audible: boolean;
+  fps: number; active: boolean; audible: boolean; preload: boolean;
   ensureContext: () => AudioContext; registerAnalyser: RegisterAnalyser;
 }) {
-  const {url} = useArtifactBlob(workspace, clip.media_id, audible);
+  const inClip = playhead >= clip.start_frame && playhead < clip.start_frame + clip.duration_frames;
+  const {url} = useArtifactBlob(workspace, clip.media_id, audible && (inClip || preload));
   const ref = useRef<HTMLAudioElement>(null);
   const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const gainRef = useRef<GainNode | null>(null);
+  const gainContextRef = useRef<AudioContext | null>(null);
+  const unregisterGainRef = useRef<(() => void) | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
-  const inClip = playhead >= clip.start_frame && playhead < clip.start_frame + clip.duration_frames;
-  const volume = Math.max(0, Math.min(1, dbToGain((track.volume_db ?? 0) + (clip.volume_db ?? 0))));
+  const target = clipSourceTime(clip, playhead, fps);
+  const rate = clipPlaybackRate(clip.speed);
+  const gain = previewAudioGain(track.volume_db, clip.volume_db) * audioFadeEnvelope(clip, playhead);
 
   useEffect(() => {
     const audio = ref.current;
@@ -26,18 +31,34 @@ function AudioClipPlayer({workspace, clip, track, playhead, playing, fps, active
     try {
       const context = ensureContext();
       const source = context.createMediaElementSource(audio);
+      const gainNode = context.createGain();
+      gainNode.gain.value = gain;
+      audio.volume = 1;
       const analyser = context.createAnalyser();
       analyser.fftSize = 256;
-      source.connect(analyser);
+      source.connect(gainNode);
+      gainNode.connect(analyser);
       analyser.connect(context.destination);
+      gainRef.current = gainNode;
+      gainContextRef.current = context;
+      unregisterGainRef.current = registerPreviewGain(audio, gainNode, context);
       sourceRef.current = source;
       analyserRef.current = analyser;
       registerAnalyser(clip.id, track.id, analyser);
     } catch {}
-  }, [url, clip.id, track.id, ensureContext, registerAnalyser]);
+  }, [url, clip.id, track.id, ensureContext, registerAnalyser, gain]);
+
+  useEffect(() => {
+    if (gainRef.current && gainContextRef.current) updatePreviewGain(gainRef.current, gainContextRef.current, gain);
+  }, [gain]);
 
   useEffect(() => () => {
     registerAnalyser(clip.id, track.id, null);
+    unregisterGainRef.current?.();
+    gainRef.current?.disconnect();
+    gainRef.current = null;
+    gainContextRef.current = null;
+    unregisterGainRef.current = null;
     sourceRef.current?.disconnect();
     analyserRef.current?.disconnect();
     sourceRef.current = null;
@@ -47,23 +68,24 @@ function AudioClipPlayer({workspace, clip, track, playhead, playing, fps, active
   useEffect(() => {
     const audio = ref.current;
     if (!audio || !url) return;
-    audio.volume = volume;
-    if (!active || !audible || !inClip) {
+    const running = active && audible && inClip && playing;
+    if (!running && !audio.paused) audio.pause();
+    const sync = () => {
+      audio.volume = 1;
+      try { syncPreviewMedia(audio, inClip ? target : clipSourceTime(clip, playhead, fps, false), rate, 0.15, running); } catch {}
+    };
+    sync();
+    audio.addEventListener('loadedmetadata', sync, {once: true});
+    if (!running) {
       if (!audio.paused) audio.pause();
-      return;
-    }
-    const target = (clip.source_in_frame ?? 0) / fps + ((playhead - clip.start_frame) / fps) * (clip.speed ?? 1);
-    if (Math.abs(audio.currentTime - target) > 0.15) {
-      try { audio.currentTime = Math.max(0, target); } catch {}
-    }
-    if (playing && audio.paused) {
+    } else if (audio.paused) {
       void ensureContext().resume().catch(() => {});
       void audio.play().catch(() => {});
     }
-    if (!playing && !audio.paused) audio.pause();
-  }, [url, playhead, playing, active, audible, inClip, volume, fps, clip.source_in_frame, clip.start_frame, clip.speed, ensureContext]);
+    return () => audio.removeEventListener('loadedmetadata', sync);
+  }, [url, playhead, playing, active, audible, inClip, preload, fps, clip.source_in_frame, clip.start_frame, clip.speed, target, rate, ensureContext]);
 
-  return <audio ref={ref} src={url} preload="auto" data-track-id={track.id} data-clip-id={clip.id} data-audible={audible ? 'true' : 'false'} style={{display: 'none'}} />;
+  return <audio ref={ref} src={url} preload="auto" data-source-time={inClip ? target : clipSourceTime(clip, playhead, fps, false)} data-timeline-rate={rate} data-track-id={track.id} data-clip-id={clip.id} data-audible={audible ? 'true' : 'false'} data-preload={preload ? 'true' : 'false'} style={{display: 'none'}} />;
 }
 
 export function TimelineAudioMixer({timeline, workspace, playhead, playing, active = true, onLevels}: {
@@ -101,17 +123,21 @@ export function TimelineAudioMixer({timeline, workspace, playhead, playing, acti
   useEffect(() => {
     if (!playing) { onLevels?.({}); return; }
     let frame = 0;
-    const tick = () => {
-      const levels: Record<string, number> = {};
-      for (const {trackId, analyser} of analysersRef.current.values()) {
-        const data = new Uint8Array(analyser.fftSize);
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (const value of data) { const sample = (value - 128) / 128; sum += sample * sample; }
-        const level = Math.min(1, Math.sqrt(sum / data.length) * 3.2);
-        levels[trackId] = Math.max(levels[trackId] || 0, level);
+    let lastUpdate = 0;
+    const tick = (now: number) => {
+      if (now - lastUpdate >= 100) {
+        lastUpdate = now;
+        const levels: Record<string, number> = {};
+        for (const {trackId, analyser} of analysersRef.current.values()) {
+          const data = new Uint8Array(analyser.fftSize);
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (const value of data) { const sample = (value - 128) / 128; sum += sample * sample; }
+          const level = Math.min(1, Math.sqrt(sum / data.length) * 3.2);
+          levels[trackId] = Math.max(levels[trackId] || 0, level);
+        }
+        onLevels?.(levels);
       }
-      onLevels?.(levels);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -119,13 +145,22 @@ export function TimelineAudioMixer({timeline, workspace, playhead, playing, acti
   }, [playing, onLevels]);
 
   const audioTracks = timeline?.tracks.filter((track) => track.kind === 'audio') ?? [];
-  const anySolo = audioTracks.some((track) => track.solo);
-  const fps = Math.max(1, timeline?.timebase.num ?? 30);
+  const audibleTracks = new Set(audibleAudioTracks(audioTracks).map(track => track.id));
+  const fps = timelineFps(timeline?.timebase);
   const running = active && pageVisible;
+  const windowed = useMemo(() => {
+    return audioTracks.flatMap((track) => {
+      const sorted = [...track.clips].sort((left, right) => left.start_frame - right.start_frame);
+      const currentIndex = sorted.findIndex((clip) => playhead >= clip.start_frame && playhead < clip.start_frame + clip.duration_frames);
+      const nextIndex = currentIndex >= 0 ? currentIndex + 1 : sorted.findIndex((clip) => clip.start_frame > playhead);
+      const indices = [...new Set([currentIndex, nextIndex].filter((index) => index >= 0 && index < sorted.length))];
+      return indices.map((index) => ({track, clip: sorted[index], preload: index !== currentIndex}));
+    });
+  }, [audioTracks, playhead]);
   return <div className="timeline-audio-mixer" aria-hidden="true">
-    {audioTracks.map((track) => {
-      const audible = anySolo ? Boolean(track.solo) : !track.muted;
-      return track.clips.map((clip) => <AudioClipPlayer key={`${track.id}-${clip.id}`} workspace={workspace} clip={clip} track={track} playhead={playhead} playing={playing} fps={fps} active={running} audible={audible} ensureContext={ensureContext} registerAnalyser={registerAnalyser} />);
+    {windowed.map(({track, clip, preload}) => {
+      const audible = audibleTracks.has(track.id);
+      return <AudioClipPlayer key={`${track.id}-${clip.id}`} workspace={workspace} clip={clip} track={track} playhead={playhead} playing={playing} fps={fps} active={running} audible={audible} preload={preload} ensureContext={ensureContext} registerAnalyser={registerAnalyser} />;
     })}
   </div>;
 }

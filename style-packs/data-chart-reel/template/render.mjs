@@ -177,11 +177,14 @@ async function main() {
   try {
     if (args.frames) {
       const frameDir = path.resolve(ROOT, args['frames-dir'] || 'out/frames');
+      // A shortened duration or changed resolution must not reuse stale frame files.
+      await rm(frameDir, {recursive: true, force: true});
       await mkdir(frameDir, {recursive: true});
       const duration = Number(args.duration || 10);
       const workers = Math.max(1, Number(args.workers || 1));
       const total = Math.round(duration * FPS);
       const frameFormat = String(args['frame-format'] || 'png').toLowerCase() === 'jpg' ? 'jpg' : 'png';
+      const screenshotFormat = frameFormat === 'jpg' ? 'jpeg' : 'png';
       const pages = await Promise.all(Array.from({length: workers}, () => openPage(browser, port)));
       let next = 0;
       let done = 0;
@@ -189,7 +192,7 @@ async function main() {
       await Promise.all(pages.map(async (page) => {
         while (next < total) {
           const index = next++;
-          const buffer = await shot(page, index / FPS, frameFormat, 0.94);
+          const buffer = await shot(page, index / FPS, screenshotFormat, 0.94);
           await writeFile(path.join(frameDir, 'f' + String(index).padStart(5, '0') + '.' + frameFormat), buffer);
           done += 1;
           if (done % 30 === 0 || done === total) {

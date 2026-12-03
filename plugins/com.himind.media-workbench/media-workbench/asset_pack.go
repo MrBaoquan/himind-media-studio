@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
@@ -18,15 +17,16 @@ import (
 // 数据、提示词和可选执行入口。创作台只按 resource.type/role 消费自己需要的部分。
 
 type assetResource struct {
-	ID          string `json:"id"`
-	Type        string `json:"type"`
-	Path        string `json:"path"`
-	Format      string `json:"format,omitempty"`
-	Mime        string `json:"mime,omitempty"`
-	Role        string `json:"role,omitempty"`
-	Runtime     string `json:"runtime,omitempty"`
-	Entry       string `json:"entry,omitempty"`
-	Description string `json:"description,omitempty"`
+	ID                 string   `json:"id"`
+	Type               string   `json:"type"`
+	Path               string   `json:"path"`
+	Format             string   `json:"format,omitempty"`
+	Mime               string   `json:"mime,omitempty"`
+	Role               string   `json:"role,omitempty"`
+	Runtime            string   `json:"runtime,omitempty"`
+	Entry              string   `json:"entry,omitempty"`
+	Description        string   `json:"description,omitempty"`
+	SourceManifestRefs []string `json:"source_manifest_refs,omitempty"`
 }
 
 type assetEntrypoint struct {
@@ -39,57 +39,28 @@ type assetEntrypoint struct {
 }
 
 type assetPack struct {
-	Schema      string            `json:"schema"`
-	ID          string            `json:"id"`
-	Version     string            `json:"version"`
-	Name        string            `json:"name"`
-	Description string            `json:"description,omitempty"`
-	License     string            `json:"license,omitempty"`
-	Attribution string            `json:"attribution,omitempty"`
-	Resources   []assetResource   `json:"resources"`
-	Entrypoints []assetEntrypoint `json:"entrypoints,omitempty"`
-	Permissions map[string]any    `json:"permissions,omitempty"`
-	Provenance  map[string]any    `json:"provenance,omitempty"`
-	Quality     map[string]any    `json:"quality,omitempty"`
-	Consumers   []string          `json:"consumers,omitempty"`
-	Tags        []string          `json:"tags,omitempty"`
-	Installed   bool              `json:"installed,omitempty"`
-	InstallPath string            `json:"install_path,omitempty"`
+	Schema        string            `json:"schema"`
+	ID            string            `json:"id"`
+	Version       string            `json:"version"`
+	Name          string            `json:"name"`
+	Description   string            `json:"description,omitempty"`
+	License       string            `json:"license,omitempty"`
+	Attribution   string            `json:"attribution,omitempty"`
+	Resources     []assetResource   `json:"resources"`
+	Entrypoints   []assetEntrypoint `json:"entrypoints,omitempty"`
+	Permissions   map[string]any    `json:"permissions,omitempty"`
+	Provenance    map[string]any    `json:"provenance,omitempty"`
+	Quality       map[string]any    `json:"quality,omitempty"`
+	Consumers     []string          `json:"consumers,omitempty"`
+	Tags          []string          `json:"tags,omitempty"`
+	Installed     bool              `json:"installed,omitempty"`
+	InstallPath   string            `json:"install_path,omitempty"`
+	ContentSHA256 string            `json:"content_sha256,omitempty"`
+	Conflicted    bool              `json:"conflicted,omitempty"`
+	Integrity     string            `json:"integrity,omitempty"`
 	// Path/Source are response metadata, never persisted.
 	Path   string `json:"path,omitempty"`
 	Source string `json:"source,omitempty"`
-}
-
-type assetPackCandidate struct {
-	dir    string
-	source string
-}
-
-func assetPackRoots(workspaceRoot string) []assetPackCandidate {
-	candidates := []assetPackCandidate{}
-	appendRoot := func(root, source string) {
-		if root == "" {
-			return
-		}
-		for _, name := range []string{"asset-packs", "style-packs"} {
-			dir := filepath.Join(root, name)
-			if stat, err := os.Stat(dir); err == nil && stat.IsDir() {
-				candidates = append(candidates, assetPackCandidate{dir: dir, source: source})
-			}
-		}
-	}
-	appendRoot(workspaceRoot, "workspace")
-	repoRoot := filepath.Clean(filepath.Join(pluginRoot(), "..", "..", ".."))
-	appendRoot(repoRoot, "repository")
-	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		appendRoot(filepath.Join(local, "HiMindAgent"), "installed")
-	}
-	if custom := strings.TrimSpace(os.Getenv("HIMIND_ASSET_PACK_HOME")); custom != "" {
-		if stat, err := os.Stat(custom); err == nil && stat.IsDir() {
-			candidates = append(candidates, assetPackCandidate{dir: custom, source: "installed"})
-		}
-	}
-	return candidates
 }
 
 func loadAssetPackAt(dir, source string) (assetPack, error) {
@@ -129,63 +100,15 @@ func loadAssetPackAt(dir, source string) (assetPack, error) {
 	return pack, nil
 }
 
-func loadAssetPacks(workspaceRoot string) ([]assetPack, error) {
-	seen := map[string]bool{}
-	items := []assetPack{}
-	installedPaths := installedAssetPackPaths()
-	appendPack := func(pack assetPack) {
-		key := pack.ID + "@" + pack.Version
-		if path, ok := installedPaths[key]; ok {
-			pack.Installed = true
-			pack.InstallPath = path
-		}
-		if pack.ID == "" || seen[key] {
-			return
-		}
-		seen[key] = true
-		items = append(items, pack)
-	}
-	for _, candidate := range assetPackRoots(workspaceRoot) {
-		entries, err := os.ReadDir(candidate.dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			base := filepath.Join(candidate.dir, entry.Name())
-			if pack, loadErr := loadAssetPackAt(base, candidate.source); loadErr == nil {
-				appendPack(pack)
-				continue
-			}
-			// Installed packs use <pack-id>/<version>/ so multiple versions can
-			// coexist and an older version can be selected explicitly.
-			versions, versionErr := os.ReadDir(base)
-			if versionErr != nil {
-				continue
-			}
-			for _, versionEntry := range versions {
-				if !versionEntry.IsDir() {
-					continue
-				}
-				pack, loadErr := loadAssetPackAt(filepath.Join(base, versionEntry.Name()), candidate.source)
-				if loadErr == nil {
-					appendPack(pack)
-				}
-			}
-		}
-	}
-	sort.SliceStable(items, func(i, j int) bool { return items[i].ID < items[j].ID })
-	return items, nil
-}
-
 func findAssetPack(workspaceRoot, id, version string) (assetPack, bool) {
 	packs, err := loadAssetPacks(workspaceRoot)
 	if err != nil {
 		return assetPack{}, false
 	}
 	for _, pack := range packs {
+		if pack.Conflicted || pack.Integrity == "invalid" {
+			continue
+		}
 		if pack.ID == id && (version == "" || pack.Version == version) {
 			return pack, true
 		}
@@ -268,6 +191,9 @@ func assetMaterialize(in requestInput) (any, *himindjsonrpc.Error) {
 	if !ok {
 		return nil, himindjsonrpc.InvalidParams("asset resource not found")
 	}
+	if blockers := sourceRightsBlockers(root, resource.SourceManifestRefs, sourcePermissionCrossProject, false); len(blockers) > 0 {
+		return map[string]any{"state": "blocked", "blockers": blockers}, nil
+	}
 	source, err := packRelativeFile(pack, resource.Path)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
@@ -295,6 +221,12 @@ func stylePackScaffold(in requestInput) (any, *himindjsonrpc.Error) {
 	resource, ok := findAssetResource(pack, firstNonEmpty(in.ResourceID, "template"))
 	if !ok || !strings.EqualFold(resource.Type, "template") {
 		return nil, himindjsonrpc.InvalidParams("asset pack has no template resource")
+	}
+	if resource.Role == "cover-template" || (resource.Runtime != "" && resource.Runtime != "browser-code") {
+		return nil, himindjsonrpc.InvalidParams("this template is consumed by its declared plugin and cannot create a video project")
+	}
+	if blockers := sourceRightsBlockers(root, resource.SourceManifestRefs, sourcePermissionCrossProject, false); len(blockers) > 0 {
+		return map[string]any{"state": "blocked", "blockers": blockers}, nil
 	}
 	source, err := packRelativeFile(pack, resource.Path)
 	if err != nil {

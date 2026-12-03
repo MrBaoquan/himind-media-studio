@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://himind.local/schemas/style-profile.v1.json",
+  "title": "HiMind Reference Video Style Profile",
+  "type": "object",
+  "required": ["schema", "id", "analyzer_version", "created_at", "source", "visual", "editing", "dimensions", "keyframes", "confidence", "notes"],
+  "properties": {
+    "schema": {"type": "string", "const": "himind.style-profile.v1"},
+    "id": {"type": "string", "minLength": 1},
+    "analyzer_version": {"type": "string", "minLength": 1},
+    "created_at": {"type": "string", "minLength": 1},
+    "source": {
+      "type": "object",
+      "required": ["path", "sha256", "duration_seconds", "width", "height", "aspect_ratio"],
+      "properties": {
+        "path": {"type": "string"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+        "size_bytes": {"type": "integer", "minimum": 1},
+        "duration_seconds": {"type": "number", "minimum": 0},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1},
+        "fps": {"type": "string"},
+        "codec": {"type": "string"},
+        "aspect_ratio": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "visual": {
+      "type": "object",
+      "required": ["mean_luma", "contrast", "saturation", "palette", "luminance_key", "saturation_level"],
+      "properties": {
+        "mean_luma": {"type": "number"},
+        "contrast": {"type": "number"},
+        "saturation": {"type": "number"},
+        "palette": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["hex", "share"],
+            "properties": {
+              "hex": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+              "share": {"type": "number", "minimum": 0, "maximum": 1}
+            },
+            "additionalProperties": false
+          }
+        },
+        "luminance_key": {"type": "string", "enum": ["low-key", "balanced", "high-key"]},
+        "saturation_level": {"type": "string", "enum": ["muted", "balanced", "vivid"]}
+      },
+      "additionalProperties": false
+    },
+    "editing": {
+      "type": "object",
+      "required": ["cut_count", "shot_count", "median_shot_seconds", "cuts_per_minute", "pacing_curve_5s"],
+      "properties": {
+        "cut_count": {"type": "integer", "minimum": 0},
+        "shot_count": {"type": "integer", "minimum": 0},
+        "median_shot_seconds": {"type": "number", "minimum": 0},
+        "min_shot_seconds": {"type": "number", "minimum": 0},
+        "max_shot_seconds": {"type": "number", "minimum": 0},
+        "cuts_per_minute": {"type": "number", "minimum": 0},
+        "pacing_curve_5s": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+      },
+      "additionalProperties": false
+    },
+    "dimensions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["dimension", "observed", "rule", "confidence", "transferable", "implementation"],
+        "properties": {
+          "dimension": {"type": "string"},
+          "observed": {"type": "string"},
+          "rule": {"type": "string"},
+          "evidence": {"type": "array", "items": {"type": "number"}},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "transferable": {"type": "boolean"},
+          "implementation": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "keyframes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["time_seconds", "path", "mean_luma", "contrast", "saturation", "palette", "unique_luma_levels"],
+        "properties": {
+          "time_seconds": {"type": "number", "minimum": 0},
+          "path": {"type": "string"},
+          "mean_luma": {"type": "number"},
+          "contrast": {"type": "number"},
+          "saturation": {"type": "number"},
+          "palette": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+          "unique_luma_levels": {"type": "integer", "minimum": 1}
+        },
+        "additionalProperties": false
+      }
+    },
+    "cuts": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "notes": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": false
+}
