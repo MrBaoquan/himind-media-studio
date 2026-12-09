@@ -1,0 +1,860 @@
+import {useEffect, useId, useRef, useState, type CSSProperties} from 'react';
+import {createPortal} from 'react-dom';
+import {AlertTriangle, ArrowUpRight, CheckCircle2, Clock3, ListChecks, Loader2, Pin, PinOff, RefreshCw, RotateCcw, Send, Sparkles, Square, Trash2, X} from 'lucide-react';
+import {callCapability} from '../../api/capability';
+import {
+  contextChoice,
+  contextTransition,
+  copilotSessionKey,
+  copilotSelectionLabel,
+  copilotStageLabel,
+  createCopilotTarget,
+  normalizeConversationId,
+  pinCopilotTarget,
+  resolveCopilotLayout,
+  type CopilotContextSnapshot,
+  type CopilotContextTransition,
+  type CopilotPinnedTarget,
+  type CopilotSelection,
+  type CopilotTarget,
+} from './model';
+import './panel.css';
+
+type ResolvedContext = {target: CopilotTarget; label: string; proposal_schema: string};
+type TurnReceipt = {requestId: string; proposalSchema: string; target: CopilotTarget};
+type TurnResult = {
+  state: string;
+  text?: string;
+  proposal?: {schema: string; text: string};
+  questions?: Array<{id?: string; text?: string; header?: string}>;
+};
+type RestoreItem = {
+  requestId?: string;
+  request?: string;
+  message?: string;
+  state?: string;
+  target?: CopilotTarget;
+  proposalSchema?: string;
+  result?: TurnResult;
+};
+type RestorePage = {items?: RestoreItem[]; next_cursor?: number | null; paused_reason?: string | null};
+type Session = {
+  id: string;
+  resolve(target: CopilotTarget): Promise<ResolvedContext>;
+  send(input: {requestId: string; target: CopilotTarget; message: string}): Promise<{state?: string; runtime_provider?: string}>;
+  observe?(turn: {requestId: string; proposalSchema: string; target: CopilotTarget}, options: {signal: AbortSignal; onStatus(result: TurnResult): void}): Promise<TurnResult>;
+  stop?(requestId: string): Promise<unknown>;
+  restore?(options: {after?: number}): Promise<RestorePage>;
+  reconcile?(requestId: string): Promise<TurnResult>;
+  resume?(): Promise<unknown>;
+};
+type SDK = {
+  create(options: {workspace: string; conversationId?: string}): Session;
+  observationError?(error: unknown): boolean;
+};
+
+type TurnView = {
+  requestId: string;
+  prompt: string;
+  state: string;
+  target?: CopilotTarget;
+  proposalSchema?: string;
+  reply?: string;
+  proposal?: {schema: string; text: string};
+  proposalState?: 'ready' | 'staged' | 'dismissed';
+  questions?: Array<{id?: string; text?: string; header?: string}>;
+  error?: string;
+};
+
+type CopilotPlan = {
+  schema?: string;
+  plan_id: string;
+  kind: string;
+  status: string;
+  title?: string;
+  summary?: string;
+  request?: string;
+  source_text?: string;
+  stage?: string;
+  project_id?: string;
+  blockers?: string[];
+  warnings?: string[];
+  timeline_plan?: {commands?: unknown[]; formatted?: string; target_index?: number};
+  applied_revision?: number;
+  undone_revision?: number;
+  base_creative_revision?: number;
+  base_project_revision?: number;
+  base_timeline_revision?: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+type CopilotJob = {
+  job_id: string;
+  project_id?: string;
+  status: string;
+  progress?: number;
+  stage?: string;
+  adapter?: string;
+  artifact_id?: string;
+  message?: string;
+  created_at?: string;
+  updated_at?: string;
+};
+
+type PlanAction = 'apply' | 'undo' | 'reject';
+type PendingConfirmation = {kind: 'plan'; planId: string; action: PlanAction} | {kind: 'job'; jobId: string; action: 'cancel'};
+type PlanListResult = {state?: string; plans?: CopilotPlan[]; jobs?: CopilotJob[]};
+type PlanActionResult = {state?: string; plan?: CopilotPlan; blockers?: string[]; creative?: {revision?: number}; timeline?: {revision?: number}};
+
+export function creativeCopilotSDK(): SDK | undefined {
+  return (window as Window & {HiMindConversation?: SDK}).HiMindConversation;
+}
+
+function errorText(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes('CONTEXT_STALE')) return '当前创作稿或选区已经变化，请重新核对上下文。';
+  if (/MODEL_ROUTE|AUTH_REQUIRED/.test(message)) return '无法连接模型，请在 Agent 的 AI 连接中检查。';
+  if (message.includes('CONTEXT_TOO_LARGE')) return '本轮上下文超过宿主上限，请缩小选区。';
+  return message;
+}
+
+function restoredTurn(item: RestoreItem): TurnView | null {
+  const requestId = String(item.requestId || item.request || '').trim();
+  if (!requestId) return null;
+  const result = item.result;
+  return {
+    requestId,
+    prompt: String(item.message || ''),
+    state: String(result?.state || item.state || 'unknown'),
+    target: item.target,
+    proposalSchema: String(item.proposalSchema || result?.proposal?.schema || ''),
+    reply: result?.proposal?.text || result?.text,
+    proposal: result?.proposal,
+    questions: result?.questions,
+  };
+}
+
+function mergeTurns(current: TurnView[], incoming: TurnView[]) {
+  const rows = new Map(current.map((turn) => [turn.requestId, turn]));
+  for (const turn of incoming) rows.set(turn.requestId, {...rows.get(turn.requestId), ...turn});
+  return [...rows.values()];
+}
+
+export function CreativeCopilot({
+  workspace,
+  open,
+  onOpenChange,
+  context,
+  stage,
+  hasAttention = false,
+  topOffset = 96,
+  showLauncher = false,
+  onOpenCreative,
+  onDomainChanged,
+}: {
+  workspace: string;
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  context: CopilotContextSnapshot | null;
+  stage: CopilotContextSnapshot['stage'];
+  hasAttention?: boolean;
+  topOffset?: number;
+  showLauncher?: boolean;
+  onOpenCreative?(): void;
+  onDomainChanged?(): Promise<void> | void;
+}) {
+  const titleId = useId();
+  const inputId = useId();
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const session = useRef<Session | null>(null);
+  const sessionCreativeId = useRef('');
+  const observer = useRef<AbortController | null>(null);
+  const lastContext = useRef<CopilotContextSnapshot | null>(null);
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const [draft, setDraft] = useState('');
+  const [turns, setTurns] = useState<TurnView[]>([]);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [restoring, setRestoring] = useState(false);
+  const [watching, setWatching] = useState(false);
+  const [activeRequest, setActiveRequest] = useState('');
+  const [transition, setTransition] = useState<{kind: CopilotContextTransition['kind']; previous: CopilotContextSnapshot; next: CopilotContextSnapshot} | null>(null);
+  const [pinned, setPinned] = useState<CopilotPinnedTarget | null>(null);
+  const [plans, setPlans] = useState<CopilotPlan[]>([]);
+  const [jobs, setJobs] = useState<CopilotJob[]>([]);
+  const [plansLoading, setPlansLoading] = useState(false);
+  const [planError, setPlanError] = useState('');
+  const [busyCard, setBusyCard] = useState('');
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
+  const [approvedContext, setApprovedContext] = useState<CopilotContextSnapshot | null>(context);
+  const layout = resolveCopilotLayout({viewportWidth, stage, userOpen: open, hasAttention});
+  const sdk = creativeCopilotSDK();
+
+  async function refreshPlanCards(announce = false) {
+    if (!context) return;
+    setPlansLoading(true);
+    setPlanError('');
+    try {
+      const payload = await callCapability<PlanListResult>('media.workbench.copilot.plan.list', {
+        workspace_root: workspace,
+        creative_id: context.creative.id,
+      });
+      setPlans(Array.isArray(payload.plans) ? payload.plans : []);
+      setJobs(Array.isArray(payload.jobs) ? payload.jobs : []);
+      if (announce) setStatus('已刷新计划与后台任务。');
+    } catch (cause) {
+      setPlanError(errorText(cause));
+    } finally {
+      setPlansLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const sync = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      onOpenChange(false);
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => {
+      window.removeEventListener('keydown', escape, true);
+      previousFocus.current?.focus();
+    };
+  }, [open, onOpenChange]);
+
+  useEffect(() => () => observer.current?.abort(), []);
+
+  useEffect(() => {
+    if (!open || !context) return;
+    void refreshPlanCards();
+  }, [context?.creative.id, open, workspace]);
+
+  useEffect(() => {
+    if (!context) {
+      lastContext.current = null;
+      setApprovedContext(null);
+      setTransition(null);
+      setPinned(null);
+      setPlans([]);
+      setJobs([]);
+      setPlanError('');
+      setPendingConfirmation(null);
+      return;
+    }
+    const previous = lastContext.current;
+    lastContext.current = context;
+    if (!previous) {
+      setApprovedContext(context);
+      setTransition(null);
+      return;
+    }
+    const result = contextTransition(previous, context, pinned);
+    if (result.kind === 'same') {
+      setApprovedContext(context);
+      setTransition(null);
+      return;
+    }
+    if (result.kind === 'session_switch') {
+      observer.current?.abort();
+      observer.current = null;
+      session.current = null;
+      sessionCreativeId.current = '';
+      setTurns([]);
+      setPinned(null);
+      setApprovedContext(context);
+      setTransition(null);
+      setPlans([]);
+      setJobs([]);
+      setPlanError('');
+      setPendingConfirmation(null);
+      setStatus('已切换到另一创作稿，正在恢复该稿会话…');
+      return;
+    }
+    setTransition({kind: result.kind, previous, next: context});
+    if (result.kind === 'blocked') setApprovedContext(null);
+  }, [context, pinned]);
+
+  useEffect(() => {
+    if (!context || !sdk?.create || !open) return;
+    if (session.current && sessionCreativeId.current === context.creative.id) return;
+    const key = copilotSessionKey(workspace, context.creative.id);
+    let conversationId: string | undefined;
+    try { conversationId = normalizeConversationId(localStorage.getItem(key)); } catch {}
+    const client = sdk.create({workspace, conversationId});
+    session.current = client;
+    sessionCreativeId.current = context.creative.id;
+    try { localStorage.setItem(key, client.id); } catch {}
+    setRestoring(true);
+    setError('');
+    setStatus('正在恢复创作稿会话…');
+    void (async () => {
+      try {
+        if (!client.restore) return;
+        let after: number | undefined;
+        const restored: TurnView[] = [];
+        do {
+          const page = await client.restore({after});
+          for (const item of page.items || []) {
+            const turn = restoredTurn(item);
+            if (turn) restored.push(turn);
+          }
+          after = page.next_cursor ?? undefined;
+        } while (after != null);
+        setTurns((current) => mergeTurns(current, restored));
+        setStatus(restored.length ? `已恢复 ${restored.length} 轮对话。` : '已连接创作稿会话。');
+      } catch (cause) {
+        setError(errorText(cause));
+      } finally {
+        setRestoring(false);
+      }
+    })();
+  }, [context?.creative.id, open, sdk, workspace]);
+
+  function chooseContext(choice: 'use_current' | 'pin_previous' | 'keep_pinned' | 'clear_pin') {
+    if (!transition) return;
+    const result = contextChoice(
+      transition.kind === 'pinned'
+        ? {kind: 'pinned', pinnedTarget: pinned!, nextTarget: createCopilotTarget(transition.next)}
+        : {kind: 'changed', previousTarget: createCopilotTarget(transition.previous), nextTarget: createCopilotTarget(transition.next)},
+      choice,
+      transition.previous,
+    );
+    if (result.action === 'blocked') {
+      setError(result.reason || '当前上下文不可发送。');
+      return;
+    }
+    if (result.action === 'send_current') {
+      setApprovedContext(transition.next);
+      setPinned(null);
+      setTransition(null);
+      return;
+    }
+    if (result.action === 'send_pinned') {
+      setPinned(result.pinned || pinned);
+      setApprovedContext(transition.previous);
+      setTransition(null);
+    }
+  }
+
+  function clearPin() {
+    setPinned(null);
+    if (context) setApprovedContext(context);
+    setTransition(null);
+    setStatus('已解除固定，后续发送使用当前上下文。');
+  }
+
+  function upsertPlan(plan: CopilotPlan) {
+    setPlans((current) => {
+      const next = current.filter((item) => item.plan_id !== plan.plan_id);
+      next.push(plan);
+      return next.sort((a, b) => String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')));
+    });
+  }
+
+  function upsertJob(job: CopilotJob) {
+    setJobs((current) => {
+      const next = current.filter((item) => item.job_id !== job.job_id);
+      next.push(job);
+      return next.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    });
+  }
+
+  async function stageProposal(turn: TurnView) {
+    if (!turn.proposal || !turn.target || !context) {
+      setError('提案缺少可核对的目标版本，请重新发起本轮对话。');
+      return;
+    }
+    const key = `stage:${turn.requestId}`;
+    setBusyCard(key);
+    setError('');
+    setStatus('正在校验提案版本并保存计划…');
+    try {
+      const payload = await callCapability<PlanActionResult>('media.workbench.conversation.proposal.stage', {
+        workspace_root: workspace,
+        target: turn.target,
+        schema: turn.proposal.schema || turn.proposalSchema,
+        text: turn.proposal.text,
+        request: turn.requestId,
+      });
+      if (payload.plan) upsertPlan(payload.plan);
+      setTurns((current) => current.map((item) => item.requestId === turn.requestId ? {...item, proposalState: 'staged'} : item));
+      setStatus(payload.plan?.status === 'pending_confirmation'
+        ? '提案已保存为动作计划；请审阅后手动确认执行。'
+        : '提案已保存为可恢复计划；当前阶段仅支持审阅。');
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusyCard('');
+    }
+  }
+
+  async function executePlanAction(plan: CopilotPlan, action: PlanAction) {
+    const creativeId = context?.creative.id || '';
+    if (!creativeId) return;
+    const key = `plan:${plan.plan_id}:${action}`;
+    setBusyCard(key);
+    setError('');
+    setPendingConfirmation(null);
+    setStatus(action === 'apply' ? '正在应用已确认计划…' : action === 'undo' ? '正在撤销计划…' : '正在拒绝计划…');
+    try {
+      const payload = await callCapability<PlanActionResult>(`media.workbench.copilot.plan.${action}`, {
+        workspace_root: workspace,
+        creative_id: creativeId,
+        plan_id: plan.plan_id,
+        ...(action === 'apply' ? {confirmed: true} : {}),
+      });
+      if (payload.plan) upsertPlan(payload.plan);
+      if (payload.state === 'applied' || payload.state === 'undone') await onDomainChanged?.();
+      if (payload.state === 'applied') {
+        setStatus(`计划已应用${payload.creative?.revision ? `，创作稿更新到第 ${payload.creative.revision} 版` : payload.timeline?.revision ? `，时间线更新到第 ${payload.timeline.revision} 版` : ''}。`);
+      } else if (payload.state === 'undone') {
+        setStatus('计划已撤销，恢复版本已保留。');
+      } else if (payload.state === 'rejected') {
+        setStatus('计划已拒绝，不会执行。');
+      } else if (payload.state === 'stale') {
+        setStatus(`计划已过期：${(payload.blockers || plan.blockers || []).map(cardBlockerLabel).join('；') || '上下文版本已经变化'}。`);
+      } else if (payload.state === 'blocked') {
+        setStatus(`计划未执行：${(payload.blockers || plan.blockers || []).map(cardBlockerLabel).join('；') || '仍有待处理条件'}。`);
+      }
+      if (!payload.plan) await refreshPlanCards();
+    } catch (cause) {
+      setError(errorText(cause));
+      await refreshPlanCards();
+    } finally {
+      setBusyCard('');
+    }
+  }
+
+  function requestPlanAction(plan: CopilotPlan, action: PlanAction) {
+    if (action === 'reject') {
+      void executePlanAction(plan, action);
+      return;
+    }
+    setPendingConfirmation({kind: 'plan', planId: plan.plan_id, action});
+  }
+
+  async function refreshJobCard(job: CopilotJob) {
+    const key = `job:${job.job_id}:refresh`;
+    setBusyCard(key);
+    setError('');
+    try {
+      if (job.stage === 'render') {
+        const payload = await callCapability<{job?: CopilotJob}>('media.workbench.render.status', {
+          workspace_root: workspace,
+          job_id: job.job_id,
+        });
+        if (payload.job) upsertJob({...job, ...payload.job});
+        setStatus(`已刷新导出任务 ${job.job_id}。`);
+      } else {
+        await refreshPlanCards(true);
+      }
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusyCard('');
+    }
+  }
+
+  async function cancelJobCard(job: CopilotJob) {
+    const key = `job:${job.job_id}:cancel`;
+    setBusyCard(key);
+    setError('');
+    setPendingConfirmation(null);
+    setStatus('正在请求取消后台任务…');
+    try {
+      const payload = await callCapability<{job?: CopilotJob; message?: string; cancel_requested?: boolean}>('media.workbench.render.cancel', {
+        workspace_root: workspace,
+        job_id: job.job_id,
+      });
+      if (payload.job) upsertJob({...job, ...payload.job});
+      setStatus(payload.message || (payload.cancel_requested ? '已请求取消，等待后台确认。' : '任务已取消。'));
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusyCard('');
+    }
+  }
+
+  function requestJobCancel(job: CopilotJob) {
+    setPendingConfirmation({kind: 'job', jobId: job.job_id, action: 'cancel'});
+  }
+
+  async function startWatch(active: TurnReceipt) {
+    if (!session.current?.observe || observer.current) return;
+    const controller = new AbortController();
+    observer.current = controller;
+    setWatching(true);
+    setActiveRequest(active.requestId);
+    setError('');
+    try {
+      const result = await session.current.observe(active, {
+        signal: controller.signal,
+        onStatus: (item) => setStatus(item.state === 'running' ? '副驾正在处理当前上下文…'
+          : item.state === 'stopping' ? '正在等待停止回执…' : '正在核对本轮状态…'),
+      });
+      setTurns((current) => current.map((turn) => turn.requestId === active.requestId ? {
+        ...turn,
+        state: result.state,
+        reply: result.proposal?.text || result.text || turn.reply,
+        proposal: result.proposal || turn.proposal,
+        target: active.target,
+        proposalSchema: active.proposalSchema,
+        questions: result.questions || turn.questions,
+      } : turn));
+      setStatus(result.state === 'completed' ? '本轮已完成。' : result.state === 'canceled' ? '本轮已停止。' : '本轮状态需要核对。');
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        const message = errorText(cause);
+        setError(message);
+        setTurns((current) => current.map((turn) => turn.requestId === active.requestId ? {...turn, state: 'failed', error: message} : turn));
+      }
+    } finally {
+      observer.current = null;
+      setWatching(false);
+      setActiveRequest('');
+    }
+  }
+
+  async function send() {
+    const message = draft.trim();
+    if (!message || !context || !session.current || watching || restoring) return;
+    if (transition?.kind === 'changed') {
+      setError('上下文已经变化，请先选择使用新上下文或固定旧目标。');
+      return;
+    }
+    const sendContext = pinned ? transition?.previous || approvedContext || context : approvedContext || context;
+    const target = pinned?.target || createCopilotTarget(sendContext);
+    const requestId = crypto.randomUUID();
+    setError('');
+    setDraft('');
+    setStatus(pinned ? '正在使用固定目标投递…' : '正在投递到当前创作上下文…');
+    setTurns((current) => [...current, {requestId, prompt: message, state: 'sending'}]);
+    try {
+      const resolved = await session.current.resolve(target);
+      setTurns((current) => current.map((turn) => turn.requestId === requestId ? {
+        ...turn,
+        target: resolved.target,
+        proposalSchema: resolved.proposal_schema,
+      } : turn));
+      let receipt: {state?: string};
+      try {
+        receipt = await session.current.send({requestId, target: resolved.target, message});
+      } catch (cause) {
+        if (!sdk?.observationError?.(cause)) throw cause;
+        receipt = {state: 'delivery_unknown'};
+      }
+      setTurns((current) => current.map((turn) => turn.requestId === requestId ? {...turn, state: receipt.state || 'queued'} : turn));
+      const active = {requestId, proposalSchema: resolved.proposal_schema, target: resolved.target};
+      if (receipt.state === 'delivery_unknown' || !session.current.observe) {
+        setStatus('投递状态待确认，可重新打开副驾核对原请求。');
+        return;
+      }
+      void startWatch(active);
+    } catch (cause) {
+      const messageText = errorText(cause);
+      setError(messageText);
+      setTurns((current) => current.map((turn) => turn.requestId === requestId ? {...turn, state: 'failed', error: messageText} : turn));
+    }
+  }
+
+  async function stop() {
+    if (!session.current?.stop || !activeRequest) return;
+    try {
+      await session.current.stop(activeRequest);
+      setStatus('正在等待停止回执…');
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  }
+
+  const panel = (
+    <section
+      ref={panelRef}
+      className="creative-copilot"
+      data-mode={layout.mode}
+      data-open={open}
+      role="dialog"
+      aria-modal={open && layout.mode !== 'docked' ? true : undefined}
+      aria-labelledby={titleId}
+    >
+      <header className="creative-copilot-head">
+        <div className="creative-copilot-title">
+          <Sparkles size={15} aria-hidden="true" />
+          <div><h2 id={titleId}>创作副驾</h2><p>同一创作稿，贯穿全部阶段</p></div>
+        </div>
+        <button type="button" className="icon-btn" aria-label="关闭创作副驾" onClick={() => onOpenChange(false)}><X size={15} /></button>
+      </header>
+
+      {!context ? (
+        <div className="creative-copilot-empty">
+          <strong>先选择一个创作稿</strong>
+          <p>副驾会绑定到该创作稿，并在需求、创意、分镜、剪辑、审片和导出之间保留同一条会话。</p>
+          {onOpenCreative ? <button type="button" className="btn btn-primary" onClick={onOpenCreative}><ArrowUpRight size={13} />打开创作稿</button> : null}
+        </div>
+      ) : (
+        <>
+          <div className="creative-copilot-context" aria-label="当前副驾上下文">
+            <div><span>阶段</span><strong>{copilotStageLabel(context.stage)}</strong></div>
+            <div><span>创作稿</span><strong>{context.creative.title} · 第 {context.creative.revision} 版</strong></div>
+            <div><span>选区</span><strong>{copilotSelectionLabel(context.selection)}</strong></div>
+            {context.project ? <div><span>项目</span><strong>{context.project.name} · 第 {context.project.revision} 版</strong></div> : null}
+            {context.timeline ? <div><span>时间线</span><strong>第 {context.timeline.revision} 版{context.timeline.hasClips ? '' : ' · 空'}</strong></div> : null}
+            {pinned ? <div className="creative-copilot-pin"><span>固定目标</span><strong>{pinned.label}</strong><button type="button" className="btn btn-ghost" onClick={clearPin}><PinOff size={12} />解除</button></div> : null}
+          </div>
+
+          {transition?.kind === 'changed' ? (
+            <div className="creative-copilot-context-change" role="status">
+              <div><strong>上下文已变化</strong><p>从「{contextLabel(transition.previous)}」切到「{contextLabel(transition.next)}」。</p></div>
+              <div className="creative-copilot-context-actions">
+                <button type="button" className="btn btn-primary" onClick={() => chooseContext('use_current')}>使用新上下文</button>
+                <button type="button" className="btn" onClick={() => chooseContext('pin_previous')}><Pin size={12} />固定旧目标</button>
+              </div>
+            </div>
+          ) : transition?.kind === 'pinned' ? (
+            <div className="creative-copilot-context-change" role="status">
+              <div><strong>继续使用固定目标</strong><p>当前界面已切到「{contextLabel(transition.next)}」，发送仍会使用固定目标。</p></div>
+              <div className="creative-copilot-context-actions">
+                <button type="button" className="btn" onClick={clearPin}>改用当前上下文</button>
+                <button type="button" className="btn btn-primary" onClick={() => chooseContext('keep_pinned')}>保持固定</button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="creative-copilot-log" role="log" aria-live="polite">
+            <section className="creative-copilot-card-section" aria-label="计划与后台任务">
+              <div className="creative-copilot-section-head">
+                <div><strong>计划与任务</strong><small>{plans.length} 个计划 · {jobs.length} 个后台任务</small></div>
+                <button type="button" className="btn btn-ghost" disabled={plansLoading || !!busyCard} onClick={() => void refreshPlanCards(true)}>
+                  {plansLoading ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}刷新
+                </button>
+              </div>
+              {planError ? <p className="creative-copilot-error" role="alert">{planError}</p> : null}
+              {!plansLoading && plans.length === 0 ? <div className="creative-copilot-card-empty"><ListChecks size={16} /><span>还没有持久计划。副驾提出建议后，审阅并保存为计划即可在这里恢复。</span></div> : null}
+              {plans.map((plan) => {
+                const confirmation = pendingConfirmation?.kind === 'plan' && pendingConfirmation.planId === plan.plan_id ? pendingConfirmation : null;
+                const canExecute = plan.status === 'pending_confirmation' && ['creative_goal', 'timeline_commands'].includes(plan.kind);
+                const canUndo = plan.status === 'applied' && ['creative_goal', 'timeline_commands'].includes(plan.kind);
+                const canReject = ['reviewed', 'pending_confirmation', 'blocked', 'stale'].includes(plan.status);
+                const commandCount = plan.timeline_plan?.commands?.length || 0;
+                return (
+                  <article key={plan.plan_id} className="creative-copilot-plan" data-status={plan.status} data-kind={plan.kind}>
+                    <section className="creative-copilot-proposal-card" data-card="proposal">
+                      <header><span>Proposal · 提案</span><small>{planStatusLabel(plan.status)}</small></header>
+                      <strong>{plan.title || '创作副驾建议'}</strong>
+                      <p>{plan.source_text || plan.summary || '提案没有可显示的摘要。'}</p>
+                      <div className="creative-copilot-card-meta">
+                        {plan.stage ? <span>{copilotStageLabel(plan.stage as CopilotContextSnapshot['stage'])}</span> : null}
+                        {plan.base_creative_revision ? <span>创作稿第 {plan.base_creative_revision} 版</span> : null}
+                        {plan.base_timeline_revision ? <span>时间线第 {plan.base_timeline_revision} 版</span> : null}
+                      </div>
+                    </section>
+                    <section className="creative-copilot-action-plan" data-card="action_plan">
+                      <header><span>Action Plan · 动作计划</span><small>{planKindLabel(plan.kind)}</small></header>
+                      <dl>
+                        <div><dt>状态</dt><dd>{planStatusLabel(plan.status)}</dd></div>
+                        <div><dt>执行方式</dt><dd>{canExecute || canUndo ? '插件校验版本后由用户确认执行' : '仅供审阅，不会自动执行'}</dd></div>
+                        {commandCount ? <div><dt>时间线命令</dt><dd>{commandCount} 条</dd></div> : null}
+                        {plan.applied_revision ? <div><dt>应用版本</dt><dd>第 {plan.applied_revision} 版</dd></div> : null}
+                        {plan.undone_revision ? <div><dt>撤销版本</dt><dd>第 {plan.undone_revision} 版</dd></div> : null}
+                      </dl>
+                      {(plan.blockers || []).length ? <ul className="creative-copilot-blockers">{plan.blockers!.map((blocker) => <li key={blocker}><AlertTriangle size={12} />{cardBlockerLabel(blocker)}</li>)}</ul> : null}
+                      {(plan.warnings || []).length ? <ul className="creative-copilot-warnings">{plan.warnings!.map((warning) => <li key={warning}>{warning}</li>)}</ul> : null}
+                      <div className="creative-copilot-card-actions">
+                        {canExecute ? confirmation?.action === 'apply' ? (
+                          <><button type="button" className="btn btn-primary" disabled={!!busyCard} onClick={() => void executePlanAction(plan, 'apply')}><CheckCircle2 size={12} />确认应用</button><button type="button" className="btn" disabled={!!busyCard} onClick={() => setPendingConfirmation(null)}>取消</button></>
+                        ) : <button type="button" className="btn btn-primary" disabled={!!busyCard} onClick={() => requestPlanAction(plan, 'apply')}><CheckCircle2 size={12} />确认应用…</button> : null}
+                        {canUndo ? confirmation?.action === 'undo' ? (
+                          <><button type="button" className="btn" disabled={!!busyCard} onClick={() => void executePlanAction(plan, 'undo')}><RotateCcw size={12} />确认撤销</button><button type="button" className="btn btn-ghost" disabled={!!busyCard} onClick={() => setPendingConfirmation(null)}>取消</button></>
+                        ) : <button type="button" className="btn" disabled={!!busyCard} onClick={() => requestPlanAction(plan, 'undo')}><RotateCcw size={12} />撤销…</button> : null}
+                        {canReject ? <button type="button" className="btn btn-ghost" disabled={!!busyCard} onClick={() => void executePlanAction(plan, 'reject')}><Trash2 size={12} />拒绝</button> : null}
+                        {confirmation?.action === 'apply' ? <small>确认后会写入当前创作稿或时间线；应用后仍可撤销。</small> : null}
+                        {confirmation?.action === 'undo' ? <small>撤销会生成新的恢复版本，不删除历史。</small> : null}
+                      </div>
+                    </section>
+                  </article>
+                );
+              })}
+              {!plansLoading && jobs.length === 0 ? <div className="creative-copilot-card-empty"><Clock3 size={16} /><span>当前项目没有后台任务。导出或生成任务启动后会在这里显示。</span></div> : null}
+              {jobs.map((job) => {
+                const confirmation = pendingConfirmation?.kind === 'job' && pendingConfirmation.jobId === job.job_id ? pendingConfirmation : null;
+                const active = jobIsActive(job.status);
+                return (
+                  <article key={job.job_id} className="creative-copilot-job" data-card="job" data-status={job.status}>
+                    <header><span>Job · 后台任务</span><small>{jobStatusLabel(job.status)}</small></header>
+                    <div className="creative-copilot-job-title"><strong>{jobStageLabel(job.stage)}</strong><code>{job.job_id}</code></div>
+                    <div className="creative-copilot-progress" role="progressbar" aria-label="任务进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={jobProgress(job)}><i style={{width: `${jobProgress(job)}%`}} /></div>
+                    <div className="creative-copilot-card-meta"><span>{jobProgress(job)}%</span>{job.updated_at ? <span>更新于 {shortTime(job.updated_at)}</span> : null}{job.artifact_id ? <span>产物 {job.artifact_id}</span> : null}</div>
+                    {job.message ? <p>{job.message}</p> : null}
+                    <div className="creative-copilot-card-actions">
+                      <button type="button" className="btn btn-ghost" disabled={!!busyCard} onClick={() => void refreshJobCard(job)}><RefreshCw size={12} />刷新</button>
+                      {job.stage === 'render' && active ? confirmation ? (
+                        <><button type="button" className="btn btn-danger" disabled={!!busyCard} onClick={() => void cancelJobCard(job)}><Square size={12} />确认取消</button><button type="button" className="btn btn-ghost" disabled={!!busyCard} onClick={() => setPendingConfirmation(null)}>返回</button></>
+                      ) : <button type="button" className="btn" disabled={!!busyCard} onClick={() => requestJobCancel(job)}><Square size={12} />取消任务…</button> : null}
+                      {confirmation ? <small>取消只停止仍在运行的任务，已完成产物不会回滚。</small> : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+
+            <div className="creative-copilot-section-divider"><span>会话</span></div>
+            {turns.length === 0 ? <div className="creative-copilot-empty-log"><Pin size={18} /><strong>创作稿会记住这条会话</strong><p>可以要求解释、检查或提出修改。提案审阅后会进入上方持久计划，不会由模型直接执行。</p></div> : null}
+            {turns.map((turn) => {
+              const savedPlan = plans.find((plan) => plan.request === turn.requestId);
+              const staging = busyCard === `stage:${turn.requestId}`;
+              return (
+                <article key={turn.requestId} className="creative-copilot-turn">
+                  {turn.prompt ? <p className="creative-copilot-user">{turn.prompt}</p> : null}
+                  <div className="creative-copilot-assistant" data-state={turn.state}>
+                    <div className="creative-copilot-assistant-meta"><span>副驾</span><small>{turnStateLabel(turn.state)}</small></div>
+                    {turn.reply && turn.reply !== turn.proposal?.text ? <p>{turn.reply}</p> : turn.state === 'sending' || turn.state === 'queued' || turn.state === 'running' ? <p className="creative-copilot-working"><Loader2 size={13} className="animate-spin" />正在处理…</p> : null}
+                    {turn.questions?.length ? <div className="creative-copilot-question" data-card="clarification"><strong>需要你澄清</strong>{turn.questions.map((question, index) => <p key={question.id || index}>{question.header ? <b>{question.header}：</b> : null}{question.text || '请补充必要信息。'}</p>)}</div> : null}
+                    {turn.proposal && turn.proposalState !== 'dismissed' ? (
+                      <div className="creative-copilot-proposal" data-card="proposal_draft">
+                        <header><strong>建议草稿</strong><small>{savedPlan ? '已保存为计划' : '等待审阅'}</small></header>
+                        <p>{turn.proposal.text}</p>
+                        <div className="creative-copilot-card-actions">
+                          <button type="button" className="btn btn-primary" disabled={staging || !!savedPlan || !!busyCard} onClick={() => void stageProposal(turn)}>
+                            {staging ? <Loader2 size={12} className="animate-spin" /> : <ListChecks size={12} />}{savedPlan ? '计划已保存' : '审阅并保存计划'}
+                          </button>
+                          {!savedPlan ? <button type="button" className="btn btn-ghost" disabled={staging || !!busyCard} onClick={() => setTurns((current) => current.map((item) => item.requestId === turn.requestId ? {...item, proposalState: 'dismissed'} : item))}>忽略</button> : null}
+                        </div>
+                      </div>
+                    ) : null}
+                    {turn.proposalState === 'dismissed' ? <small className="creative-copilot-dismissed">该建议已忽略，没有写入工程。</small> : null}
+                    {turn.error ? <p className="creative-copilot-error">{turn.error}</p> : null}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <form className="creative-copilot-compose" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+            <label htmlFor={inputId}>给副驾的要求</label>
+            <textarea ref={inputRef} id={inputId} className="field-textarea" rows={3} maxLength={8000} value={draft} disabled={watching || restoring || transition?.kind === 'changed'} onChange={(event) => setDraft(event.target.value)} placeholder="例如：检查当前镜头为什么节奏拖沓，并给出三个修改方向" />
+            <div className="creative-copilot-compose-actions">
+              <p role="status">{restoring ? '正在恢复会话…' : status}</p>
+              {watching ? <button type="button" className="btn" onClick={() => void stop()} disabled={!activeRequest}><Square size={12} />停止</button> : <button type="submit" className="btn btn-primary" disabled={!draft.trim() || !!transition?.kind && transition.kind === 'changed'}><Send size={12} />发送</button>}
+            </div>
+            {error ? <p className="creative-copilot-error" role="alert">{error}</p> : null}
+          </form>
+        </>
+      )}
+    </section>
+  );
+
+  return createPortal(
+    <>
+      {open && layout.mode !== 'docked' ? <button type="button" className="creative-copilot-backdrop" aria-label="关闭创作副驾" onClick={() => onOpenChange(false)} /> : null}
+      {open ? panel : null}
+      {!open && showLauncher ? <button type="button" className="creative-copilot-launcher" onClick={() => onOpenChange(true)} aria-label="打开创作副驾"><Sparkles size={14} /><span>副驾</span>{hasAttention ? <i /> : null}</button> : null}
+    </>,
+    document.body,
+  );
+}
+
+function contextLabel(context: CopilotContextSnapshot) {
+  return [
+    copilotStageLabel(context.stage),
+    copilotSelectionLabel(context.selection),
+    `创作稿第 ${context.creative.revision} 版`,
+    context.project ? `项目第 ${context.project.revision} 版` : '',
+    context.timeline ? `时间线第 ${context.timeline.revision} 版` : '',
+  ].filter(Boolean).join(' · ');
+}
+
+
+function turnStateLabel(state: string) {
+  if (state === 'completed') return '已完成';
+  if (state === 'failed') return '失败';
+  if (state === 'canceled') return '已停止';
+  if (state === 'delivery_unknown' || state === 'outcome_unknown' || state === 'observation_timeout') return '待核对';
+  if (state === 'queued') return '已排队';
+  if (state === 'running' || state === 'sending') return '处理中';
+  return '处理中';
+}
+
+function planStatusLabel(status: string) {
+  return {
+    reviewed: '待审阅',
+    pending_confirmation: '待确认',
+    blocked: '已阻止',
+    stale: '已过期',
+    applied: '已应用',
+    undone: '已撤销',
+    rejected: '已拒绝',
+  }[status] || status;
+}
+
+function planKindLabel(kind: string) {
+  if (kind === 'creative_goal') return '创作目标';
+  if (kind === 'timeline_commands') return '时间线动作';
+  return '审阅建议';
+}
+
+function jobStatusLabel(status: string) {
+  return {
+    queued: '已排队',
+    preparing: '准备中',
+    encoding: '编码中',
+    mastering: '封装中',
+    verifying: '校验中',
+    running: '处理中',
+    waiting_adapter: '等待执行器',
+    completed: '已完成',
+    failed: '失败',
+    cancelled: '已取消',
+  }[status] || status;
+}
+
+function jobStageLabel(stage?: string) {
+  if (stage === 'render') return '导出';
+  if (stage === 'preview') return '预览';
+  if (stage === 'storyboard') return '故事板';
+  return stage || '后台任务';
+}
+
+function jobIsActive(status: string) {
+  return !['completed', 'failed', 'cancelled'].includes(status);
+}
+
+function jobProgress(job: CopilotJob) {
+  const value = Number(job.progress);
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0;
+}
+
+function shortTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat('zh-CN', {month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'}).format(date);
+}
+
+function cardBlockerLabel(blocker: string) {
+  return {
+    USER_CONFIRMATION_REQUIRED: '需要用户确认',
+    TIMELINE_REVISION_CHANGED: '时间线版本已经变化',
+    CREATIVE_CHANGED_SINCE_PROPOSAL: '创作稿在提案后已经变化',
+    CREATIVE_CHANGED_SINCE_APPLY: '创作稿在应用后已经变化',
+    PLAN_NOT_READY: '计划尚未准备好',
+    PROJECT_REQUIRED: '缺少项目上下文',
+    TIMELINE_UNAVAILABLE: '时间线不可用',
+    PLAN_HAS_NO_COMMANDS: '计划没有可执行命令',
+    PLAN_IS_REVIEW_ONLY: '当前阶段仅支持审阅',
+    PLAN_ALREADY_EXECUTED: '计划已经执行，不能再拒绝',
+    PLAN_NOT_APPLIED: '计划尚未应用',
+    TIMELINE_CHANGED_SINCE_APPLY: '应用后时间线已经变化',
+    UNDO_SNAPSHOT_MISSING: '撤销快照缺失',
+  }[blocker] || blocker.replaceAll('_', ' ');
+}

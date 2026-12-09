@@ -43,7 +43,9 @@ import {BoardPane} from './features/board-pane';
 import {SoundWorkspace} from './features/sound-workspace';
 import {ContextInspector} from './features/context-inspector';
 import type {WorkspaceSelection} from './features/context-inspector';
-import {TimelineEditor} from './features/timeline-editor';
+import {TimelineEditor, type TimelineSelectionSnapshot} from './features/timeline-editor';
+import {CreativeCopilot} from './features/creative-copilot/panel';
+import {resolveCopilotLayout, type CopilotContextSnapshot, type CopilotSelection} from './features/creative-copilot/model';
 import {StatusBar} from './features/status-bar';
 import {CreateDialog} from './features/create-dialog';
 import {CommandPalette} from './features/command-palette';
@@ -178,6 +180,11 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => { setNotice(null); setError(null); }, [workspace, selectedId]);
   useEffect(() => {
+    const syncViewport = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, []);
+  useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), 7000);
     return () => window.clearTimeout(timer);
@@ -192,6 +199,9 @@ export function App() {
   const [previewSignal, setPreviewSignal] = useState(0);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [stage, setStage] = useState<WorkspaceStage>('brief');
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [timelineSelection, setTimelineSelection] = useState<TimelineSelectionSnapshot | null>(null);
+  const [viewportWidth, setViewportWidth] = useState(() => typeof window === 'undefined' ? 1440 : window.innerWidth);
   const [soundBoard, setSoundBoard] = useState('');
   const [boardCue, setBoardCue] = useState<{scope: string; id: string} | null>(null);
   const saveUiDiagnostics = useCallback(() => {
@@ -584,6 +594,8 @@ export function App() {
       }
       if (!sameProject) {
         setDetail(null);
+        setCreativeTargetId(null);
+        setCreativeSelection(null);
         pendingStageRef.current = next;
         setSelectedId(id);
       }
@@ -758,9 +770,61 @@ export function App() {
     ];
   }, [creativeOpen, detail, goStage, leftOpen, openCreative, openPreview, stageAvailability, visibleStages, workspace, newProject, saveUiDiagnostics]);
 
+  const copilotContext = useMemo<CopilotContextSnapshot | null>(() => {
+    const sourceCreative = detail?.project.source_creative_id
+      ? {
+        id: detail.project.source_creative_id,
+        title: detail.project.name,
+        revision: detail.project.source_creative_revision || detail.project.revision,
+        project_id: detail.project.id,
+      }
+      : null;
+    const targetedCreative = creatives.find((item) => item.id === creativeTargetId) ?? null;
+    const creative = creativeOpen
+      ? targetedCreative ?? creativeSelection ?? sourceCreative
+      : sourceCreative ?? (detail ? null : targetedCreative ?? creativeSelection);
+    if (!creative) return null;
+    let copilotSelection: CopilotSelection = {kind: 'none'};
+    if (stage === 'cut' && timelineSelection) {
+      copilotSelection = {kind: 'timeline_clip', id: timelineSelection.id, label: timelineSelection.label, revision: timelineSelection.revision};
+    } else if (selection.kind === 'shot' && detail) {
+      const recipeShots = Array.isArray((detail.project.recipe?.data as any)?.storyboard) ? (detail.project.recipe?.data as any).storyboard : [];
+      const shots = (detail.plan?.storyboard?.shots ?? recipeShots) as any[];
+      const shot = shots[selection.index];
+      const id = typeof shot?.id === 'string' ? shot.id : '';
+      if (id) {
+        const label = String(shot?.title || shot?.visual || shot?.shot || `镜头 ${selection.index + 1}`);
+        copilotSelection = {kind: 'shot', id, label: `镜头 ${selection.index + 1} · ${label}`, revision: creative.revision};
+      }
+    } else if (selection.kind === 'asset') {
+      copilotSelection = {kind: 'artifact', id: selection.artifact.artifact_id, label: selection.artifact.title || selection.artifact.kind, revision: selection.artifact.sha256};
+    }
+    const linkedProject = detail && (detail.project.source_creative_id === creative.id || detail.project.id === ('project_id' in creative ? creative.project_id : undefined))
+      ? {id: detail.project.id, revision: detail.project.revision, name: detail.project.name}
+      : undefined;
+    const linkedTimeline = linkedProject && timelineSummary?.projectId === linkedProject.id
+      ? {revision: timelineSummary.revision ?? 0, hasClips: timelineSummary.hasClips}
+      : undefined;
+    return {
+      schema: 'himind.media-workbench.copilot-context.v1',
+      creative: {id: creative.id, revision: creative.revision, title: creative.title},
+      project: linkedProject,
+      timeline: linkedTimeline,
+      stage,
+      selection: copilotSelection,
+    };
+  }, [creativeSelection, creativeTargetId, creatives, detail, selection, stage, timelineSelection, timelineSummary]);
+
+  const copilotLayout = resolveCopilotLayout({viewportWidth, stage, userOpen: copilotOpen, hasAttention: false});
+  const openCopilotCreative = useCallback(() => {
+    const creative = creatives.find((item) => item.id === creativeTargetId)
+      ?? creatives.find((item) => item.id === detail?.project.source_creative_id);
+    openCreative(creative);
+  }, [creativeTargetId, creatives, detail?.project.source_creative_id, openCreative]);
+
   if (creativeOpen) {
     return (
-      <div className="grid h-full min-h-0 min-w-0" style={{gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: '1fr 30px'}}>
+      <div className="grid h-full min-h-0 min-w-0" style={{gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: '1fr 30px', paddingRight: copilotLayout.reserveWidth, boxSizing: 'border-box'}}>
         <main className="creative-host-main min-h-0 min-w-0 overflow-hidden">
           <CreativeWorkspace
             focusShotId={focusedShotId}
@@ -817,12 +881,13 @@ export function App() {
         ) : null}
 
         <TaskCenter workspace={workspace} open={taskCenterOpen} detail={creativeProjectDetail} shotJobs={shotJobs} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={() => { setCreativeOpen(false); goStage('review'); }} onGoDeliver={openDeliveryCandidate} />
+        <CreativeCopilot workspace={workspace} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} topOffset={48} showLauncher onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
       </div>
     );
   }
 
   return (
-    <div className="workbench-shell grid h-full min-h-0 min-w-0" data-stage={libraryOpen ? 'library' : stage} style={{gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: libraryOpen ? '48px minmax(0, 1fr) 28px' : '96px minmax(0, 1fr) 28px'}}>
+    <div className="workbench-shell grid h-full min-h-0 min-w-0" data-stage={libraryOpen ? 'library' : stage} style={{gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: libraryOpen ? '48px minmax(0, 1fr) 28px' : '96px minmax(0, 1fr) 28px', paddingRight: copilotLayout.reserveWidth, boxSizing: 'border-box'}}>
       <h1 className="sr-only">自媒体创作台</h1>
       <div className="workbench-topbar">
       <GlobalHeader
@@ -847,6 +912,9 @@ export function App() {
         onNewProject={newProject}
         onRefresh={() => { void refreshDetail(); void loadProjects(workspace); void loadCreatives(workspace); setProjectBrowserRefresh(value => value + 1); }}
         onOpenCreative={() => openCreative()}
+        copilotOpen={copilotOpen}
+        onToggleCopilot={() => setCopilotOpen((value) => !value)}
+        copilotEnabled={Boolean(workspace)}
       />
           {!libraryOpen ? <div className="workbench-stagebar" role="navigation" aria-label="创作流程">
             <span className="workbench-stagebar-label">创作流程</span>
@@ -1025,6 +1093,7 @@ export function App() {
                 active
                 focusObject={timelineFocusObject}
                 onFocusConsumed={() => setTimelineFocusObject(null)}
+                onSelectionChange={setTimelineSelection}
                 initialMode={(stage === 'deliver' ? 'deliver' : 'pro') as StudioMode}
                 onModeChange={(mode) => {
                   if (mode === 'deliver') goStage('deliver');
@@ -1175,6 +1244,7 @@ export function App() {
 
       <CommandPalette open={commandOpen} commands={commands} onClose={closeCommand} />
       <TaskCenter workspace={workspace} open={taskCenterOpen} detail={detail} shotJobs={creativeOpen ? shotJobs : []} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={() => goStage('review')} onGoDeliver={openDeliveryCandidate} />
+      <CreativeCopilot workspace={workspace} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} topOffset={96} onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
 
       {notice ? (
         <div className="workspace-notice" role="status"><span>{notice}</span><button type="button" className="icon-btn" aria-label="关闭提示" onClick={() => setNotice(null)}>×</button></div>
@@ -1201,6 +1271,9 @@ function GlobalHeader({
   onNewProject,
   onRefresh,
   onOpenCreative,
+  copilotOpen,
+  onToggleCopilot,
+  copilotEnabled,
 }: {
   workspace: string;
   project: ProjectSummary | null;
@@ -1219,6 +1292,9 @@ function GlobalHeader({
   onNewProject: () => void;
   onRefresh: () => void;
   onOpenCreative: () => void;
+  copilotOpen: boolean;
+  onToggleCopilot: () => void;
+  copilotEnabled: boolean;
 }) {
   return (
     <header className="workbench-global-header flex items-center gap-3 px-3" aria-label="项目工具栏">
@@ -1239,6 +1315,7 @@ function GlobalHeader({
         </div>
       ) : null}
       <div className="workbench-header-actions ml-auto flex items-center gap-1.5">
+        <button type="button" className="btn btn-ghost" data-active={copilotOpen} aria-pressed={copilotOpen} aria-label={copilotOpen ? '关闭创作副驾' : '打开创作副驾'} title={copilotEnabled ? '同一创作稿贯穿需求、创意、分镜、剪辑、审片和导出' : '先打开项目文件夹'} disabled={!copilotEnabled} onClick={onToggleCopilot}><Sparkles size={12} /><span className="hidden md:inline">副驾</span></button>
         <button type="button" className="btn btn-ghost header-action-secondary" onClick={onRefresh} title="刷新"><RefreshCw size={12} /><span className="hidden xl:inline">刷新</span></button>
         <button type="button" className="btn btn-ghost header-action-search" onClick={onOpenCommand} title="搜索与操作 Ctrl+K"><Search size={12} /><span>搜索命令</span></button>
         <button type="button" className="btn btn-ghost" onClick={onOpenTasks} title="任务中心"><Activity size={12} /><span className="hidden lg:inline">任务</span>{activeTasks ? <span className="badge badge-warn">{activeTasks}</span> : null}</button>

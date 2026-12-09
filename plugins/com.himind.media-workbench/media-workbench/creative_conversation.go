@@ -27,6 +27,16 @@ func creativeConversation(request himindjsonrpc.Request) (any, *himindjsonrpc.Er
 	if err := himindjsonrpc.DecodeParams(request, &in); err != nil {
 		return nil, err
 	}
+	if in.Target.Kind == creativeCopilotTargetKind {
+		switch request.Method {
+		case "media.workbench.conversation.context":
+			return creativeCopilotContext(in.Workspace, in.Target.Kind, in.Target.ID, in.Target.Version)
+		case "media.workbench.conversation.proposal.stage":
+			return creativeCopilotStageProposal(in.Workspace, in.Target.Kind, in.Target.ID, in.Target.Version, in.Schema, in.Text, in.Request)
+		default:
+			return nil, himindjsonrpc.InvalidParams("创作副驾请求类型无效")
+		}
+	}
 	root, err := workspace(in.Workspace)
 	if err != nil || in.Target.Kind != "creative-goal" || !idPattern.MatchString(in.Target.ID) {
 		return nil, himindjsonrpc.InvalidParams("创作稿目标不可用")

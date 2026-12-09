@@ -643,6 +643,30 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 	switch request.Method {
 	case "media.workbench.conversation.context", "media.workbench.conversation.proposal.stage":
 		return creativeConversation(request)
+	case "media.workbench.copilot.plan.list":
+		var copilotIn requestInput
+		if rpcError := himindjsonrpc.DecodeParams(request, &copilotIn); rpcError != nil {
+			return nil, rpcError
+		}
+		return creativeCopilotPlanList(copilotIn)
+	case "media.workbench.copilot.plan.apply":
+		var copilotIn requestInput
+		if rpcError := himindjsonrpc.DecodeParams(request, &copilotIn); rpcError != nil {
+			return nil, rpcError
+		}
+		return creativeCopilotPlanApply(copilotIn)
+	case "media.workbench.copilot.plan.undo":
+		var copilotIn requestInput
+		if rpcError := himindjsonrpc.DecodeParams(request, &copilotIn); rpcError != nil {
+			return nil, rpcError
+		}
+		return creativeCopilotPlanUndo(copilotIn)
+	case "media.workbench.copilot.plan.reject":
+		var copilotIn requestInput
+		if rpcError := himindjsonrpc.DecodeParams(request, &copilotIn); rpcError != nil {
+			return nil, rpcError
+		}
+		return creativeCopilotPlanReject(copilotIn)
 	case "media.workbench.sound.get", "media.workbench.sound.save":
 		return projectSoundCapability(request)
 	}

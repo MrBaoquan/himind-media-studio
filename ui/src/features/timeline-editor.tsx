@@ -30,6 +30,8 @@ import {candidateLabel, candidateRevisionState, deliverySpecState, matchesTimeli
 import {CanvasSettings, canvasAspectLabel} from './timeline/canvas-settings';
 import {DeliveryProgressDialog, type DeliveryProgress} from './timeline/delivery-progress';
 
+export type TimelineSelectionSnapshot = {id: string; label: string; revision: number};
+
 type DeliveryFileProps = {workspace: string; artifact?: Artifact | null; revision: number; timelineHash?: string;
   onDimensions: (id: string, size: VideoDimensions) => void};
 type EditingPanel = 'media' | 'inspector' | 'transcript' | 'history' | 'asset' | 'semantic';
@@ -124,7 +126,7 @@ function timelinePreviewPlan(timeline: Timeline) {
   return {videoPaths, imagePaths};
 }
 
-export function TimelineEditor({workspace, projectId, projectName = '', defaultDeliveryPreset = 'douyin', artifacts = [], durationConflictReason = '', onSaved, onReview, active = true, initialMode = 'easy', onModeChange, focusObject, onFocusConsumed, deliveryCandidateId = '', initialDeliverySection = 'settings'}: {
+export function TimelineEditor({workspace, projectId, projectName = '', defaultDeliveryPreset = 'douyin', artifacts = [], durationConflictReason = '', onSaved, onReview, active = true, initialMode = 'easy', onModeChange, focusObject, onFocusConsumed, onSelectionChange, deliveryCandidateId = '', initialDeliverySection = 'settings'}: {
   workspace: string;
   projectId: string;
   projectName?: string;
@@ -140,6 +142,7 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
   initialDeliverySection?: 'settings' | 'cover';
   focusObject?: CreativeObjectRef | null;
   onFocusConsumed?: () => void;
+  onSelectionChange?: (selection: TimelineSelectionSnapshot | null) => void;
 }) {
   const confirm = useConfirm();
   const editorFullscreen = useEditorFullscreen(active);
@@ -1315,6 +1318,9 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
   const selectedKind = selectedArtifact?.kind ?? selectedSource?.kind ?? selectedTrack?.kind;
   const selectedMediaLabel = selectedTrack?.kind === 'subtitle' ? selectedClip?.text || '文本' :
     friendlyMediaLabel({id: selectedClip?.media_id, kind: selectedKind, title: selectedArtifact?.title, index: selectedClipIndex});
+  useEffect(() => {
+    onSelectionChange?.(selectedClip ? {id: selectedClip.id, label: `${selectedMediaLabel} · 第 ${selectedClipIndex + 1} 段`, revision: timeline?.revision ?? 0} : null);
+  }, [onSelectionChange, selectedClip?.id, selectedMediaLabel, selectedClipIndex, timeline?.revision]);
   const sourceMime = selectedKind?.startsWith('image') ? 'image/png' : 'video/mp4';
   const sourceAvailable = Boolean(selectedClip?.media_id && (selectedKind?.startsWith('image') || selectedKind?.startsWith('video')));
   const showSource = sourceMonitorOpen && sourceAvailable;

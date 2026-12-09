@@ -9,8 +9,8 @@
     "testing-quality"
   ],
   "description": "从创意、脚本、分镜到素材、剪辑与导出的多类型视频创作工作台，支持风格资产复用。",
-  "release_notes": "新增代码动画工程中间帧清理；清理计划只在最终视频存在且无活动任务时提供，并保留当前主版本、源素材与交付。",
-  "version": "0.97.65",
+  "release_notes": "创作副驾新增可恢复的 Proposal、Action Plan 与 Job 卡；支持用户确认后应用/撤销计划、拒绝建议、刷新和取消后台任务。",
+  "version": "0.97.67",
   "entry": "bin/media-workbench.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [
@@ -84,7 +84,7 @@
   "capabilities": [
     {
       "id": "media.workbench.conversation.context",
-      "description": "读取单个创作稿版本的创作目标摘要",
+      "description": "读取创作目标或创作稿级复合上下文摘要",
       "availability": "local",
       "risk_level": "read_only",
       "input_schema": {
@@ -98,15 +98,18 @@
             "type": "object",
             "properties": {
               "kind": {
-                "const": "creative-goal"
+                "enum": [
+                  "creative-goal",
+                  "media-workbench.copilot"
+                ]
               },
               "id": {
                 "type": "string",
-                "maxLength": 64
+                "maxLength": 512
               },
               "version": {
                 "type": "string",
-                "maxLength": 20
+                "maxLength": 128
               }
             },
             "required": [
@@ -126,7 +129,7 @@
     },
     {
       "id": "media.workbench.conversation.proposal.stage",
-      "description": "将版本匹配的创作目标提案保存为待预览草稿",
+      "description": "保存版本匹配的提案为持久审阅计划",
       "availability": "local",
       "risk_level": "local_write",
       "input_schema": {
@@ -140,15 +143,18 @@
             "type": "object",
             "properties": {
               "kind": {
-                "const": "creative-goal"
+                "enum": [
+                  "creative-goal",
+                  "media-workbench.copilot"
+                ]
               },
               "id": {
                 "type": "string",
-                "maxLength": 64
+                "maxLength": 512
               },
               "version": {
                 "type": "string",
-                "maxLength": 20
+                "maxLength": 128
               }
             },
             "required": [
@@ -159,12 +165,15 @@
             "additionalProperties": false
           },
           "schema": {
-            "const": "himind.media-workbench.creative-goal.v1"
+            "enum": [
+              "himind.media-workbench.creative-goal.v1",
+              "himind.media-workbench.copilot-proposal.v1"
+            ]
           },
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 400
+            "maxLength": 2000
           },
           "request": {
             "type": "string",
@@ -183,6 +192,73 @@
       }
     },
     {
+      "id": "media.workbench.copilot.plan.list",
+      "description": "列出创作稿副驾计划与最近任务，用于恢复审阅卡。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string", "maxLength": 4096},
+          "creative_id": {"type": "string", "minLength": 1, "maxLength": 64}
+        },
+        "required": ["workspace_root", "creative_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.copilot.plan.apply",
+      "description": "用户确认后应用副驾计划，复用现有版本校验。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string", "maxLength": 4096},
+          "creative_id": {"type": "string", "minLength": 1, "maxLength": 64},
+          "plan_id": {"type": "string", "minLength": 1, "maxLength": 128},
+          "confirmed": {"type": "boolean"}
+        },
+        "required": ["workspace_root", "creative_id", "plan_id", "confirmed"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.copilot.plan.undo",
+      "description": "撤销仍对应当前版本的创作副驾已应用计划，并保留恢复 revision。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 180,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string", "maxLength": 4096},
+          "creative_id": {"type": "string", "minLength": 1, "maxLength": 64},
+          "plan_id": {"type": "string", "minLength": 1, "maxLength": 128}
+        },
+        "required": ["workspace_root", "creative_id", "plan_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.copilot.plan.reject",
+      "description": "拒绝尚未执行的创作副驾计划并将其状态持久化。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 30,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string", "maxLength": 4096},
+          "creative_id": {"type": "string", "minLength": 1, "maxLength": 64},
+          "plan_id": {"type": "string", "minLength": 1, "maxLength": 128}
+        },
+        "required": ["workspace_root", "creative_id", "plan_id"],
+        "additionalProperties": false
+      }
+    },    {
       "id": "media.workbench.nle.qa.record",
       "description": "记录 Resolve 时间线缩略图、当前帧和调色 QA 证据。",
       "risk_level": "local_write",
@@ -10570,6 +10646,13 @@
           "media.workbench.canvas.action-plan.recover",
           "media.workbench.canvas.action-plan.retry",
           "media.workbench.canvas.action-plan.cancel",
+          "media.workbench.conversation.proposal.stage",
+          "media.workbench.copilot.plan.list",
+          "media.workbench.copilot.plan.apply",
+          "media.workbench.copilot.plan.undo",
+          "media.workbench.copilot.plan.reject",
+          "media.workbench.render.status",
+          "media.workbench.render.cancel",
           "media.cover.*",
           "media.toolkit.*",
           "media.ai.runtime.status",
