@@ -1,0 +1,28 @@
+{
+  "schema": "himind.asset-pack.v1",
+  "id": "terrain-route-camera",
+  "version": "1.0.0",
+  "name": "地形地图运镜",
+  "description": "地形透视、锚点跟随、路线次序与片尾信息。",
+  "license": "MIT",
+  "attribution": "HiMind original; distilled from the 1938 route camera V2.",
+  "resources": [
+    {"id": "template", "type": "template", "path": "template", "role": "render-template", "runtime": "browser-code", "entry": "render.mjs", "format": "directory"},
+    {"id": "preview", "type": "image", "path": "preview/sheet.jpg", "role": "preview", "mime": "image/jpeg"},
+    {"id": "storyboard", "type": "docs", "path": "template/STORYBOARD.md", "role": "storyboard", "mime": "text/markdown"}
+  ],
+  "entrypoints": [
+    {"id": "render", "resource": "template", "runtime": "browser-code", "entry": "render.mjs", "inputs": ["scene.json", "terrain.json"], "outputs": ["out/video.mp4"]}
+  ],
+  "provenance": {
+    "source": "https://github.com/MrBaoquan/himind-media-studio",
+    "commit": "local",
+    "license": "MIT",
+    "adapted_files": ["HiMind 1938 route V2 camera model"],
+    "changes": ["Parameterized camera and timed anchors; added input and text checks"]
+  },
+  "permissions": {"filesystem": "workspace", "process": ["node", "chrome", "ffmpeg"], "network": {"mode": "none", "allow": []}},
+  "quality": {"smoke": "preview/sheet.jpg", "determinism": true},
+  "consumers": ["com.himind.media-workbench"],
+  "tags": ["video", "style", "map", "route", "terrain"]
+}

@@ -33,11 +33,22 @@ const (
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 
 type requestInput struct {
+	Action                    string        `json:"action,omitempty"`
+	CreationAsset             creationRef   `json:"creation_asset,omitempty"`
+	CreationQuery             creationQuery `json:"creation_query,omitempty"`
+	keepCandidate             bool
 	ContentSHA256             string `json:"content_sha256,omitempty"`
 	Background                bool   `json:"background,omitempty"`
 	ReuseCompleted            bool   `json:"reuse_completed,omitempty"`
+	RenderRetention           string `json:"render_retention,omitempty"`
+	ThumbnailOnly             bool   `json:"thumbnail_only,omitempty"`
+	IncludeLibraryDetails     bool   `json:"include_library_details,omitempty"`
 	renderControl             *timelineRenderControl
 	WorkspaceRoot             string                          `json:"workspace_root"`
+	IsolatedProject           bool                            `json:"isolated_project,omitempty"`
+	ProjectSpace              *projectSpaceInput              `json:"space,omitempty"`
+	ProjectLink               *projectLinkInput               `json:"link,omitempty"`
+	ProjectRemoval            *projectRemovalInput            `json:"removal,omitempty"`
 	ProjectID                 string                          `json:"project_id"`
 	ProductionID              string                          `json:"production_id,omitempty"`
 	WorkflowRunID             string                          `json:"workflow_run_id,omitempty"`
@@ -224,6 +235,7 @@ type requestInput struct {
 	LibraryID            string                      `json:"library_id,omitempty"`
 	Tags                 []string                    `json:"tags,omitempty"`
 	ExpectedRevision     int                         `json:"expected_revision,omitempty"`
+	ExpectEmptyTimeline  bool                        `json:"expect_empty_timeline,omitempty"`
 	TargetRevision       int                         `json:"target_revision,omitempty"`
 	MediaIDs             []string                    `json:"media_ids,omitempty"`
 	MusicPath            string                      `json:"music_path,omitempty"`
@@ -388,10 +400,18 @@ type videoTemplate struct {
 }
 
 type project struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Description   string `json:"description,omitempty"`
-	CreativeBrief string `json:"creative_brief,omitempty"`
+	OwnerAccountID         string                  `json:"owner_account_id,omitempty"`
+	AlbumID                string                  `json:"album_id,omitempty"`
+	DefaultCover           *coverTemplateReference `json:"default_cover,omitempty"`
+	DefaultDeliveryPreset  string                  `json:"default_delivery_preset,omitempty"`
+	ProjectLinkState       string                  `json:"project_link_state,omitempty"`
+	IndependentWorkspace   bool                    `json:"independent_workspace,omitempty"`
+	RemovalKind            string                  `json:"removal_kind,omitempty"`
+	CanDeleteLinkedProject bool                    `json:"can_delete_linked_project,omitempty"`
+	ID                     string                  `json:"id"`
+	Name                   string                  `json:"name"`
+	Description            string                  `json:"description,omitempty"`
+	CreativeBrief          string                  `json:"creative_brief,omitempty"`
 	// Mode is "template" for Recipe/Shot projects and "code" for
 	// Browser-Code style projects. Empty means template for compatibility.
 	Mode string `json:"mode,omitempty"`
@@ -426,6 +446,9 @@ type project struct {
 	// WorkspaceRoot is response metadata populated by project.list. It is
 	// intentionally omitted from project.json so projects stay portable.
 	WorkspaceRoot string         `json:"workspace_root,omitempty"`
+	HasTimeline   bool           `json:"has_timeline,omitempty"`
+	ActivityAt    string         `json:"activity_at,omitempty"`
+	LibraryMedia  *libraryMedia  `json:"library_media,omitempty"`
 	CreatedAt     string         `json:"created_at"`
 	UpdatedAt     string         `json:"updated_at"`
 	Revision      int            `json:"revision"`
@@ -446,6 +469,7 @@ type job struct {
 	Message       string         `json:"message,omitempty"`
 	QualityStatus string         `json:"quality_status,omitempty"`
 	QualityReport map[string]any `json:"quality_report,omitempty"`
+	Cleanup       *renderCleanup `json:"cleanup,omitempty"`
 	WorkerPID     int            `json:"worker_pid,omitempty"`
 	CreatedAt     string         `json:"created_at"`
 	UpdatedAt     string         `json:"updated_at"`
@@ -518,6 +542,7 @@ type deliveryPublication struct {
 	PublishedSHA256 string                 `json:"published_sha256,omitempty"`
 	LibraryID       string                 `json:"library_id,omitempty"`
 	MediaLibrary    map[string]any         `json:"media_library,omitempty"`
+	MissingPaths    []string               `json:"missing_paths,omitempty"`
 	PublishedAt     string                 `json:"published_at"`
 	Error           string                 `json:"error,omitempty"`
 }
@@ -574,6 +599,8 @@ type artifact struct {
 	Lineage          *renderLineage        `json:"lineage,omitempty"`
 	Publications     []deliveryPublication `json:"publications,omitempty"`
 	Cover            *coverMetadata        `json:"cover,omitempty"`
+	RenderDraftJob   string                `json:"render_draft_job_id,omitempty"`
+	DeliverySpec     *deliveryVideoSpec    `json:"delivery_spec,omitempty"`
 }
 
 type renderLineage struct {
@@ -616,6 +643,8 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 	switch request.Method {
 	case "media.workbench.conversation.context", "media.workbench.conversation.proposal.stage":
 		return creativeConversation(request)
+	case "media.workbench.sound.get", "media.workbench.sound.save":
+		return projectSoundCapability(request)
 	}
 	var in requestInput
 	if rpcError := himindjsonrpc.DecodeParams(request, &in); rpcError != nil {
@@ -640,6 +669,14 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return intentPlan(in)
 	case "media.workbench.catalog.list":
 		return catalogList(in)
+	case "media.workbench.library.list":
+		return creationLibraryList(in)
+	case "media.workbench.library.sample":
+		return creationLibrarySample(in)
+	case "media.workbench.library.apply":
+		return creationLibraryApply(in)
+	case "media.workbench.library.render":
+		return creationLibraryRender(in)
 	case "media.workbench.capability.list":
 		return capabilityList(in)
 	case "media.workbench.capability.describe":
@@ -680,6 +717,18 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return projectDuplicate(in)
 	case "media.workbench.project.list":
 		return projectList(in)
+	case "media.workbench.project.preview":
+		return projectPreviewSummary(in)
+	case "media.workbench.project.space.save":
+		return saveProjectSpace(in)
+	case "media.workbench.project.link.save":
+		return saveProjectLink(in)
+	case "media.workbench.project.remove":
+		return removeProject(in)
+	case "media.workbench.project.cleanup.plan":
+		return projectCleanupPlanCapability(in)
+	case "media.workbench.project.cleanup.apply":
+		return projectCleanupApplyCapability(in)
 	case "media.workbench.project.location":
 		return projectLocationCapability(in)
 	case "media.workbench.project.location.set":
@@ -1310,6 +1359,43 @@ func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams("unknown style_id")
 	}
 	id := projectIDForName(in.Name)
+	finalRoot := root
+	var ownerAccountID, albumID string
+	var defaultCover *coverTemplateReference
+	var defaultDeliveryPreset string
+	if in.IsolatedProject {
+		ownerAccountID, albumID, defaultCover, err = readCreationScope(root)
+		if err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
+		accountRoot := root
+		if albumID != "" {
+			accountRoot = filepath.Dir(root)
+		}
+		if account, accountErr := readCreationAccount(accountRoot); accountErr == nil {
+			defaultDeliveryPreset = account.DefaultDeliveryPreset
+		}
+		staged, stageErr := os.MkdirTemp(root, ".new-project-")
+		if stageErr != nil {
+			return nil, himindjsonrpc.InternalError(stageErr.Error())
+		}
+		defer os.RemoveAll(staged)
+		if in.ProjectID != "" {
+			if !idPattern.MatchString(in.ProjectID) {
+				return nil, himindjsonrpc.InvalidParams("项目目录标识无效")
+			}
+			id = in.ProjectID
+		} else {
+			suffix := strings.TrimPrefix(filepath.Base(staged), ".new-project-")
+			prefix := strings.TrimRight(id[:min(len(id), 48)], "-")
+			id = prefix + "-" + suffix
+		}
+		finalRoot = filepath.Join(root, id)
+		if _, statErr := os.Lstat(finalRoot); !os.IsNotExist(statErr) {
+			return nil, himindjsonrpc.InvalidParams("项目目录已存在或不可用，请重新打开新建窗口")
+		}
+		root = staged
+	}
 	projectRoot := filepath.Join(root, metadataDir, projectDir, id)
 	if _, statErr := os.Stat(projectRoot); statErr == nil {
 		return nil, himindjsonrpc.InvalidParams("project already exists; use its project_id")
@@ -1324,6 +1410,9 @@ func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
 	applyCreativeFields(recipe, in)
 	nowValue := nextProjectTimestamp()
 	item := project{ID: id, Name: in.Name, Description: in.Description, CreativeBrief: strings.TrimSpace(in.CreativeBrief), Template: in.TemplateID, Style: in.StyleID, CreatedAt: nowValue, UpdatedAt: nowValue, Revision: 1, Recipe: recipe}
+	item.OwnerAccountID, item.AlbumID, item.DefaultCover = ownerAccountID, albumID, defaultCover
+	item.IndependentWorkspace = in.IsolatedProject
+	item.DefaultDeliveryPreset = defaultDeliveryPreset
 	if emptyProject {
 		item.Mode = in.OpenMode
 	}
@@ -1340,9 +1429,15 @@ func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
 			return nil, himindjsonrpc.InternalError(err.Error())
 		}
 	}
+	if in.IsolatedProject {
+		if err := os.Rename(root, finalRoot); err != nil {
+			return nil, himindjsonrpc.InternalError(err.Error())
+		}
+		projectRoot = filepath.Join(finalRoot, metadataDir, projectDir, id)
+	}
 	return map[string]any{
 		"project":        item,
-		"workspace_root": root,
+		"workspace_root": finalRoot,
 		"project_path":   projectRoot,
 		"next":           []string{"调用 recipe.validate", "调用 preview.start", "根据反馈修改 Recipe 后再次预览", "调用 quality.check 和 render.start"},
 	}, nil
@@ -1352,7 +1447,7 @@ func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
 // intentionally a capability rather than a UI-only shortcut so an AI tool can
 // repeat the same template-first production workflow without copying files.
 func projectDuplicate(in requestInput) (any, *himindjsonrpc.Error) {
-	targetRoot, err := workspace(in.WorkspaceRoot)
+	targetRoot, err := validateProjectLocation(in.WorkspaceRoot)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
@@ -1514,6 +1609,44 @@ func projectList(in requestInput) (any, *himindjsonrpc.Error) {
 			}
 		}
 	}
+	accounts := discoverCreationAccounts(root)
+	items = applyProjectLinks(items, accounts)
+	discovered := make(map[string]bool, len(projectRoots))
+	for _, projectRoot := range projectRoots {
+		discovered[projectRootKey(projectRoot, "")] = true
+	}
+	for i := range items {
+		item := &items[i]
+		item.RemovalKind = ""
+		item.CanDeleteLinkedProject = false
+		if in.IncludeLibraryDetails {
+			local := discovered[projectRootKey(item.WorkspaceRoot, "")] && idPattern.MatchString(item.ID)
+			if item.ProjectLinkState != "" {
+				item.RemovalKind = removeProjectLinkKind
+				item.CanDeleteLinkedProject = local && item.ProjectLinkState == "linked"
+			} else if independentProjectScope(root, *item, accounts) && checkDedicatedProjectRoot(item.WorkspaceRoot, item.ID) == nil {
+				item.RemovalKind = removeProjectFolderKind
+			} else if local {
+				item.RemovalKind = removeProjectRecordsKind
+			}
+		}
+		if item.ProjectLinkState == "missing" || !idPattern.MatchString(item.ID) {
+			continue
+		}
+		info, statErr := os.Stat(timelineStorePath(item.WorkspaceRoot, item.ID))
+		item.HasTimeline = statErr == nil && info.Mode().IsRegular()
+		if in.IncludeLibraryDetails {
+			item.ActivityAt = item.UpdatedAt
+			if item.HasTimeline {
+				updated, _ := time.Parse(time.RFC3339Nano, item.UpdatedAt)
+				if info.ModTime().After(updated) {
+					item.ActivityAt = info.ModTime().UTC().Format(time.RFC3339Nano)
+				}
+			}
+			media := describeLibraryMedia(item.WorkspaceRoot, item.ID)
+			item.LibraryMedia = &media
+		}
+	}
 	sort.SliceStable(items, func(i, j int) bool {
 		leftUpdated, leftErr := time.Parse(time.RFC3339Nano, items[i].UpdatedAt)
 		rightUpdated, rightErr := time.Parse(time.RFC3339Nano, items[j].UpdatedAt)
@@ -1532,7 +1665,7 @@ func projectList(in requestInput) (any, *himindjsonrpc.Error) {
 	for _, projectRoot := range projectRoots {
 		workspaceRoots = append(workspaceRoots, projectRoot)
 	}
-	return map[string]any{"items": items, "total": len(items), "workspace_root": root, "workspace_roots": workspaceRoots}, nil
+	return map[string]any{"items": items, "total": len(items), "workspace_root": root, "workspace_roots": workspaceRoots, "accounts": accounts}, nil
 }
 
 const projectDiscoveryMaxDepth = 4
@@ -1570,7 +1703,7 @@ func discoverProjectRoots(root string) []string {
 			return
 		}
 		for _, entry := range entries {
-			if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || projectDiscoveryIgnoredDirs[entry.Name()] {
+			if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || projectDiscoveryIgnoredDirs[entry.Name()] || strings.HasPrefix(entry.Name(), ".new-project-") || strings.HasPrefix(entry.Name(), removedProjectPrefix) {
 				continue
 			}
 			candidate := filepath.Join(current, entry.Name())
@@ -1607,6 +1740,9 @@ func projectGet(in requestInput) (any, *himindjsonrpc.Error) {
 	item.WorkspaceRoot = root
 	jobs := projectJobs(root, item.ID)
 	artifacts := enrichCoverArtifacts(root, item.ID, projectArtifacts(root, item.ID))
+	for i := range artifacts {
+		addPublicationAvailability(&artifacts[i])
+	}
 	storyboard := ""
 	if projectMode(item) == "code" {
 		if sourceRoot, sourceErr := sourceRootForProject(root, item); sourceErr == nil {
@@ -1677,11 +1813,13 @@ func projectJobs(root, projectID string) []job {
 	}
 	items := make([]job, 0)
 	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" || strings.HasSuffix(entry.Name(), ".recipe.json") {
+		id, ok := strings.CutSuffix(entry.Name(), ".json")
+		// Workers, recipe snapshots and receipts live beside <job_id>.json.
+		if entry.IsDir() || !ok || !idPattern.MatchString(id) {
 			continue
 		}
 		var item job
-		if readJSON(filepath.Join(root, metadataDir, jobDir, entry.Name()), &item) == nil && item.ProjectID == projectID {
+		if readJSON(filepath.Join(root, metadataDir, jobDir, entry.Name()), &item) == nil && item.ID == id && item.ProjectID == projectID {
 			items = append(items, item)
 		}
 	}
@@ -1690,7 +1828,8 @@ func projectJobs(root, projectID string) []job {
 }
 
 func projectArtifacts(root, projectID string) []artifact {
-	entries, err := os.ReadDir(filepath.Join(root, metadataDir, artifactDir))
+	dir := filepath.Join(root, metadataDir, artifactDir)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return []artifact{}
 	}
@@ -1700,12 +1839,17 @@ func projectArtifacts(root, projectID string) []artifact {
 			continue
 		}
 		var item artifact
-		if readJSON(filepath.Join(root, metadataDir, artifactDir, entry.Name()), &item) == nil && item.ProjectID == projectID {
-			items = append(items, item)
+		sidecar := filepath.Join(dir, entry.Name())
+		if readArtifactIndex(root, sidecar, &item) != nil || item.ProjectID != projectID {
+			continue
 		}
+		if item.Path != "" && resolveArtifactRecord(root, &item) != nil {
+			continue
+		}
+		items = append(items, item)
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].CreatedAt > items[j].CreatedAt })
-	return items
+	return visibleTimelineRenders(root, items)
 }
 
 func latestJob(items []job) any {
@@ -1895,7 +2039,9 @@ func previewStart(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	jobItem := job{ID: jobID, ProjectID: item.ID, Stage: "preview", Status: "completed", Progress: 100, ArtifactID: artifactItem.ID, ArtifactPath: artifactPath, Message: "故事板预览已生成，可在浏览器中打开 path", CreatedAt: now(), UpdatedAt: now()}
-	if err := writeJSON(filepath.Join(jobRoot, jobID+".json"), jobItem); err != nil {
+	jobRecord := jobItem
+	jobRecord.ArtifactPath = workspaceRelativePath(root, artifactPath)
+	if err := writeJSON(filepath.Join(jobRoot, jobID+".json"), jobRecord); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	return map[string]any{"job": jobItem, "artifact": artifactItem, "preview": map[string]any{"adapter": "storyboard", "path": artifactPath, "openable": true}, "next": "记录反馈后可再次调用 preview.start"}, nil
@@ -1916,6 +2062,10 @@ func jobStatus(in requestInput, stage string) (any, *himindjsonrpc.Error) {
 	if item.Stage != stage {
 		return nil, himindjsonrpc.InvalidParams("job stage mismatch")
 	}
+	if item.ArtifactPath != "" {
+		path, _ := resolveArtifactFile(root, item.ArtifactPath)
+		item.ArtifactPath = path
+	}
 	if item.Adapter == "timeline-ffmpeg" {
 		if item.Status != "completed" && item.Status != "failed" && item.Status != "cancelled" {
 			updated, parseErr := time.Parse(time.RFC3339, item.UpdatedAt)
@@ -1925,10 +2075,12 @@ func jobStatus(in requestInput, stage string) (any, *himindjsonrpc.Error) {
 		}
 		result := map[string]any{"job": item, "state": item.Status}
 		if item.Status == "completed" && idPattern.MatchString(item.ArtifactID) {
-			var artifactItem artifact
-			if err := readJSON(filepath.Join(root, metadataDir, artifactDir, item.ArtifactID+".mp4.json"), &artifactItem); err != nil {
+			artifactItem, _, err := findArtifactRecord(root, item.ProjectID, item.ArtifactID)
+			if err != nil {
 				return nil, himindjsonrpc.InternalError("导出产物记录不可用，请检查项目产物库。")
 			}
+			item.ArtifactPath = artifactItem.Path
+			result["job"] = item
 			result["artifact"] = artifactItem
 			result["warnings"] = item.QualityReport["warnings"]
 		}
@@ -2187,7 +2339,11 @@ func renderStart(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	if strings.TrimSpace(in.Timeline.Schema) != "" || len(in.Timeline.Tracks) > 0 {
+	hasTimeline := strings.TrimSpace(in.Timeline.Schema) != "" || len(in.Timeline.Tracks) > 0
+	if in.RenderRetention != "" && (!hasTimeline || !in.Background) {
+		return nil, himindjsonrpc.InvalidParams("render_retention requires a background timeline render")
+	}
+	if hasTimeline {
 		if in.Background {
 			return startTimelineBackgroundRender(root, in)
 		}
@@ -2315,7 +2471,9 @@ func renderComplete(in requestInput) (any, *himindjsonrpc.Error) {
 	item.ArtifactPath = archivedPath
 	item.Message = "最终视频已生成"
 	item.UpdatedAt = now()
-	if err := writeJSON(jobPath, item); err != nil {
+	jobRecord := item
+	jobRecord.ArtifactPath = workspaceRelativePath(root, archivedPath)
+	if err := writeJSON(jobPath, jobRecord); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	return map[string]any{"job": item, "artifact": artifactItem, "updated": true}, nil
@@ -2329,27 +2487,44 @@ func artifactExport(in requestInput) (any, *himindjsonrpc.Error) {
 	if !idPattern.MatchString(in.ArtifactID) {
 		return nil, himindjsonrpc.InvalidParams("artifact_id is required")
 	}
-	entries, _ := os.ReadDir(filepath.Join(root, metadataDir, artifactDir))
+	item, sidecar, lookupErr := findArtifactRecord(root, "", in.ArtifactID)
+	if lookupErr == nil {
+		if (item.QualityStatus == "failed" || item.QualityStatus == "error") && !in.AllowFailed {
+			return map[string]any{
+				"state": "blocked", "artifact": item, "path": item.Path,
+				"blockers":  []map[string]any{issue("ARTIFACT_QUALITY_FAILED", "artifact", "视觉 QA 未通过或无法完成，母版不能进入交付", "修复 quality_report 中的失败项并重新渲染；仅调试时可传 allow_failed=true")},
+				"retryable": true, "next": "修复质量失败项后重新渲染，再调用 artifact.export",
+			}, nil
+		}
+		if item.SHA256 != "" {
+			if err := verifyArtifactDigest(item.Path, item.SHA256); err != nil {
+				return nil, himindjsonrpc.InvalidParams(err.Error())
+			}
+		}
+		addPublicationAvailability(&item)
+		return map[string]any{"artifact": item, "path": item.Path, "exported": true}, nil
+	}
+	if sidecar != "" || !os.IsNotExist(lookupErr) {
+		return nil, himindjsonrpc.InvalidParams(lookupErr.Error())
+	}
+	// Older exports could consist of a single unindexed file.
+	dir := filepath.Join(root, metadataDir, artifactDir)
+	entries, _ := os.ReadDir(dir)
 	for _, entry := range entries {
-		if entry.IsDir() || strings.HasSuffix(entry.Name(), ".json") || !strings.HasPrefix(entry.Name(), in.ArtifactID+".") {
+		if entry.IsDir() || strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())) != in.ArtifactID ||
+			filepath.Ext(entry.Name()) == ".json" {
 			continue
 		}
-		path := filepath.Join(root, metadataDir, artifactDir, entry.Name())
-		var item artifact
-		if readErr := readJSON(path+".json", &item); readErr == nil {
-			if (item.QualityStatus == "failed" || item.QualityStatus == "error") && !in.AllowFailed {
-				return map[string]any{
-					"state":     "blocked",
-					"artifact":  item,
-					"path":      path,
-					"blockers":  []map[string]any{issue("ARTIFACT_QUALITY_FAILED", "artifact", "视觉 QA 未通过或无法完成，母版不能进入交付", "修复 quality_report 中的失败项并重新渲染；仅调试时可传 allow_failed=true")},
-					"retryable": true,
-					"next":      "修复质量失败项后重新渲染，再调用 artifact.export",
-				}, nil
-			}
-			return map[string]any{"artifact": item, "path": path, "exported": true}, nil
+		path, err := workspaceFile(root, filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
 		}
-		return map[string]any{"artifact_id": in.ArtifactID, "path": path, "exported": true}, nil
+		if _, err := os.Lstat(path + ".json"); !os.IsNotExist(err) {
+			return nil, himindjsonrpc.InvalidParams("artifact index is unavailable or invalid")
+		}
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return map[string]any{"artifact_id": in.ArtifactID, "path": path, "exported": true}, nil
+		}
 	}
 	return nil, himindjsonrpc.InvalidParams("artifact not found")
 }
@@ -2362,36 +2537,18 @@ func artifactOpen(in requestInput) (any, *himindjsonrpc.Error) {
 	if !idPattern.MatchString(in.ArtifactID) {
 		return nil, himindjsonrpc.InvalidParams("artifact_id is required")
 	}
-	var item artifact
-	entries, readErr := os.ReadDir(filepath.Join(root, metadataDir, artifactDir))
-	if readErr != nil {
-		return nil, himindjsonrpc.InvalidParams("artifact not found")
-	}
-	found := false
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		var candidateItem artifact
-		if readJSON(filepath.Join(root, metadataDir, artifactDir, entry.Name()), &candidateItem) == nil && candidateItem.ID == in.ArtifactID {
-			item = candidateItem
-			found = true
-			break
-		}
-	}
-	if !found || !item.Ready {
-		return nil, himindjsonrpc.InvalidParams("artifact not found or not ready")
-	}
-	artifactPath, err := workspaceFile(root, item.Path)
+	item, _, err := findArtifactRecord(root, "", in.ArtifactID)
 	if err != nil {
-		return map[string]any{
-			"state":     "blocked",
-			"blockers":  []map[string]any{issue("artifact_outside_workspace", "artifact", err.Error(), "只能打开当前工作区内已登记的产物")},
-			"retryable": false,
-		}, nil
+		return nil, himindjsonrpc.InvalidParams("artifact unavailable: " + err.Error())
 	}
-	if info, statErr := os.Stat(artifactPath); statErr != nil || info.IsDir() {
-		return nil, himindjsonrpc.InvalidParams("artifact file is missing")
+	if !item.Ready {
+		return nil, himindjsonrpc.InvalidParams("artifact not ready")
+	}
+	artifactPath := item.Path
+	if item.SHA256 != "" {
+		if err := verifyArtifactDigest(artifactPath, item.SHA256); err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
 	}
 	mode := strings.ToLower(strings.TrimSpace(in.OpenMode))
 	if mode == "" {
@@ -2447,36 +2604,21 @@ func artifactRead(in requestInput) (any, *himindjsonrpc.Error) {
 	if in.MaxBytes < 0 {
 		return nil, himindjsonrpc.InvalidParams("max_bytes must be positive")
 	}
-	var item artifact
-	entries, readErr := os.ReadDir(filepath.Join(root, metadataDir, artifactDir))
-	if readErr != nil {
-		return nil, himindjsonrpc.InvalidParams("artifact not found")
-	}
-	found := false
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		var candidateItem artifact
-		if readJSON(filepath.Join(root, metadataDir, artifactDir, entry.Name()), &candidateItem) == nil && candidateItem.ID == in.ArtifactID {
-			item = candidateItem
-			found = true
-			break
-		}
-	}
-	if !found || !item.Ready {
-		return nil, himindjsonrpc.InvalidParams("artifact not found or not ready")
-	}
-	artifactPath, err := workspaceFile(root, item.Path)
+	item, _, err := findArtifactRecord(root, "", in.ArtifactID)
 	if err != nil {
-		return map[string]any{
-			"state":     "blocked",
-			"blockers":  []map[string]any{issue("artifact_outside_workspace", "artifact", err.Error(), "只能读取当前工作区内已登记的产物")},
-			"retryable": false,
-		}, nil
+		return nil, himindjsonrpc.InvalidParams("artifact unavailable: " + err.Error())
+	}
+	if !item.Ready {
+		return nil, himindjsonrpc.InvalidParams("artifact not ready")
+	}
+	artifactPath := item.Path
+	if in.Offset == 0 && item.SHA256 != "" {
+		if err := verifyArtifactDigest(artifactPath, item.SHA256); err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
 	}
 	info, statErr := os.Stat(artifactPath)
-	if statErr != nil || info.IsDir() {
+	if statErr != nil || !info.Mode().IsRegular() {
 		return nil, himindjsonrpc.InvalidParams("artifact file is missing")
 	}
 
@@ -2758,6 +2900,17 @@ func makeArtifact(id, kind, path, projectID, renderer string, ready bool) (artif
 }
 
 func makeArtifactWithLineage(id, kind, path, projectID, renderer string, ready bool, lineage *renderLineage) (artifact, error) {
+	item, err := describeArtifact(id, kind, path, projectID, renderer, ready, lineage)
+	if err != nil {
+		return artifact{}, err
+	}
+	if err := writeArtifactRecord(path+".json", item); err != nil {
+		return artifact{}, err
+	}
+	return item, nil
+}
+
+func describeArtifact(id, kind, path, projectID, renderer string, ready bool, lineage *renderLineage) (artifact, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return artifact{}, err
@@ -2779,9 +2932,6 @@ func makeArtifactWithLineage(id, kind, path, projectID, renderer string, ready b
 	if lineage != nil {
 		lineageSnapshot := *lineage
 		item.Lineage = &lineageSnapshot
-	}
-	if err := writeJSON(path+".json", item); err != nil {
-		return artifact{}, err
 	}
 	return item, nil
 }

@@ -23,6 +23,7 @@ type TextBox struct {
 	Y      float64 `json:"y"`
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
+	Color  string  `json:"color,omitempty"`
 }
 
 func parseColor(s string) color.NRGBA {
@@ -92,10 +93,22 @@ func fitText(f *opentype.Font, text string, s TextStyle, width float64) (font.Fa
 		if err != nil {
 			return nil, nil, 0, err
 		}
-		lines := balancedLines(face, text, s.Width*width)
+		effects := s.appearance.effects(size, width)
+		available := s.Width * width
+		lineWidth := available
+		if effects.Outline && effects.OutlineWidth > 0 {
+			lineWidth -= float64(effects.outline * 2)
+		}
+		lines := balancedLines(face, text, lineWidth)
 		fits := len(lines) <= s.MaxLines
 		for _, line := range lines {
-			if textWidth(face, line) > s.Width*width+.1 {
+			extent := textWidth(face, line)
+			if effects.active() {
+				glyph, _ := font.BoundString(face, line)
+				box := effects.bounds(glyph)
+				extent = max(extent, float64(box.Max.X-box.Min.X)/64)
+			}
+			if extent > available+.1 {
 				fits = false
 			}
 		}
@@ -109,9 +122,11 @@ func fitText(f *opentype.Font, text string, s TextStyle, width float64) (font.Fa
 
 func drawLines(canvas *image.RGBA, face font.Face, lines []string, size float64, s TextStyle, top float64, role string, q *Quality) float64 {
 	w := float64(canvas.Bounds().Dx())
+	effects := s.appearance.effects(size, w)
 	cursor := top
 	for i, line := range lines {
-		bounds, _ := font.BoundString(face, line)
+		glyph, _ := font.BoundString(face, line)
+		bounds := effects.bounds(glyph)
 		left := float64(bounds.Min.X) / 64
 		right := float64(bounds.Max.X) / 64
 		x := s.X * w
@@ -119,12 +134,12 @@ func drawLines(canvas *image.RGBA, face font.Face, lines []string, size float64,
 			x -= (right - left) / 2
 		}
 		baseline := cursor - float64(bounds.Min.Y)/64
-		col := parseColor(s.Color)
+		color := s.Color
 		if i > 0 && s.Accent != "" {
-			col = parseColor(s.Accent)
+			color = s.Accent
 		}
-		drawText(canvas, face, x-left, baseline, line, col, 0)
-		box := TextBox{Role: role, Text: line, X: x, Y: cursor, Width: right - left, Height: float64(bounds.Max.Y-bounds.Min.Y) / 64}
+		effects.draw(canvas, face, x-left, baseline, line, parseColor(color), glyph)
+		box := TextBox{Role: role, Text: line, X: x, Y: cursor, Width: right - left, Height: float64(bounds.Max.Y-bounds.Min.Y) / 64, Color: color}
 		q.TextBoxes = append(q.TextBoxes, box)
 		cursor = top + float64(i+1)*size*s.LineHeight
 	}
@@ -147,8 +162,13 @@ func renderStyle(src image.Image, t templateSpec, serif, sans *opentype.Font, fo
 	if typography == nil {
 		typography = &Typography{}
 	}
+	templateAccent := firstNonEmpty(s.Title.Accent, s.Title.Color)
 	var err error
 	s.Title, serif, err = typography.Title.apply(s.Title, serif, fonts)
+	if err != nil {
+		return nil, Quality{}, nil, nil, err
+	}
+	detailStyle, detailFont, err := typography.Detail.apply(s.Detail, sans, fonts)
 	if err != nil {
 		return nil, Quality{}, nil, nil, err
 	}
@@ -174,20 +194,25 @@ func renderStyle(src image.Image, t templateSpec, serif, sans *opentype.Font, fo
 		return nil, q, nil, nil, fmt.Errorf("主标题：%w", err)
 	}
 	defer titleFace.Close()
-	detailFace, details, detailSize, err := fitText(sans, detail, s.Detail, w)
+	detailFace, details, detailSize, err := fitText(detailFont, detail, detailStyle, w)
 	if err != nil {
 		return nil, q, nil, nil, fmt.Errorf("副标题：%w", err)
 	}
 	defer detailFace.Close()
 	q.TitleLines, q.DetailLines = len(lines), len(details)
 	q.TitleFontSize, q.DetailFontSize = titleSize, detailSize
-	end := drawLines(paint.text("title"), titleFace, lines, titleSize, s.Title, s.Title.Y*h, "title", &q)
-	end = drawLines(paint.text("title"), detailFace, details, detailSize, s.Detail, end+s.DetailGap*h, "detail", &q)
+	titleEnd := drawLines(paint.text("title"), titleFace, lines, titleSize, s.Title, s.Title.Y*h, "title", &q)
+	detailTop := titleEnd + s.DetailGap*h
+	detailPositioned := typography.Detail != nil && typography.Detail.Y != nil
+	if detailPositioned {
+		detailTop = detailStyle.Y * h
+	}
+	detailEnd := drawLines(paint.text("detail"), detailFace, details, detailSize, detailStyle, detailTop, "detail", &q)
 	textBottom := s.TextBottom
 	if typography.Title != nil && typography.Title.Y != nil {
 		textBottom = .92
 	}
-	if end > textBottom*h {
+	if titleEnd > textBottom*h || (!detailPositioned && len(details) > 0 && detailEnd > textBottom*h) {
 		return nil, q, nil, nil, fmt.Errorf("主副标题超过文字安全区，请上移主标题或减小字号")
 	}
 	if t.pack != nil && (t.pack.Brand.CN != "" || t.pack.Brand.EN != "") {
@@ -206,12 +231,18 @@ func renderStyle(src image.Image, t templateSpec, serif, sans *opentype.Font, fo
 		} else if t.pack.Brand.EN != "" {
 			signature += " · " + t.pack.Brand.EN
 		}
-		if textWidth(sigFace, signature) > signatureStyle.Width*w {
+		extent := textWidth(sigFace, signature)
+		if signatureStyle.appearance.active() {
+			glyph, _ := font.BoundString(sigFace, signature)
+			box := signatureStyle.appearance.effects(signatureStyle.Size*w, w).bounds(glyph)
+			extent = max(extent, float64(box.Max.X-box.Min.X)/64)
+		}
+		if extent > signatureStyle.Width*w {
 			return nil, q, nil, nil, fmt.Errorf("品牌字超出画面，请减小字号或调整位置")
 		}
 		drawLines(paint.text("brand"), sigFace, []string{signature}, signatureStyle.Size*w, signatureStyle, signatureStyle.Y*h, "brand", &q)
 		if !typography.PlainBackground {
-			accent := parseColor(firstNonEmpty(s.Title.Accent, s.Title.Color))
+			accent := parseColor(templateAccent)
 			x := s.Title.X * w
 			if s.Title.Align == "center" {
 				x -= .018 * w
@@ -235,14 +266,11 @@ func renderStyle(src image.Image, t templateSpec, serif, sans *opentype.Font, fo
 		}
 	}
 	if typography.custom() {
-		for _, brand := range q.TextBoxes {
-			if brand.Role != "brand" {
-				continue
-			}
-			for _, line := range q.TextBoxes {
-				if line.Role != "brand" && brand.X < line.X+line.Width && line.X < brand.X+brand.Width &&
-					brand.Y < line.Y+line.Height && line.Y < brand.Y+brand.Height {
-					return nil, q, nil, nil, fmt.Errorf("品牌字与标题重叠，请调整位置")
+		for i, first := range q.TextBoxes {
+			for _, second := range q.TextBoxes[i+1:] {
+				if first.Role != second.Role && first.X < second.X+second.Width && second.X < first.X+first.Width &&
+					first.Y < second.Y+second.Height && second.Y < first.Y+first.Height {
+					return nil, q, nil, nil, fmt.Errorf("封面文字重叠，请调整位置")
 				}
 			}
 		}

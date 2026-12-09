@@ -1,0 +1,197 @@
+{
+  "schema": "himind.cover-template.v1",
+  "renderer": "fullbleed-v1",
+  "engine_version": "1.0.0",
+  "brand": {
+    "id": "yilu-fanhua",
+    "cn": "艺　　 /　　路　　 /　　繁　　 /　　华"
+  },
+  "fonts": {
+    "serif": "fonts/NotoSerifSC-VF.ttf",
+    "sans": "fonts/NotoSansSC-VF.ttf"
+  },
+  "styles": [
+    {
+      "id": "ink-gold",
+      "name": "墨金宋韵",
+      "title": {
+        "x": 0.0859375,
+        "y": 0.1708984375,
+        "width": 0.828125,
+        "size": 0.08984375,
+        "min_size": 0.052083333333333336,
+        "line_height": 1.29,
+        "max_lines": 2,
+        "color": "#f4ecdc",
+        "align": "left",
+        "accent": "#d6b27c"
+      },
+      "detail": {
+        "x": 0.0859375,
+        "y": 0.2,
+        "width": 0.828125,
+        "size": 0.033854166666666664,
+        "min_size": 0.028645833333333332,
+        "line_height": 1.55,
+        "max_lines": 2,
+        "color": "#e8ddc8",
+        "align": "left"
+      },
+      "signature": {
+        "x": 0.5,
+        "y": 0.042,
+        "width": 0.9,
+        "size": 0.043,
+        "min_size": 0.043,
+        "line_height": 1.29,
+        "max_lines": 1,
+        "color": "#bbad97",
+        "align": "center"
+      },
+      "detail_gap": 0.037109375,
+      "text_bottom": 0.55,
+      "veil_color": "#0c0b0b",
+      "veil_strength": 0.91,
+      "veil_center": 0.44677734375,
+      "veil_spread": 0.09521484375
+    },
+    {
+      "id": "jade-mist",
+      "name": "玉白清韵",
+      "title": {
+        "x": 0.0859375,
+        "y": 0.1708984375,
+        "width": 0.828125,
+        "size": 0.08984375,
+        "min_size": 0.052083333333333336,
+        "line_height": 1.29,
+        "max_lines": 2,
+        "color": "#213c36",
+        "align": "left",
+        "accent": "#5d7766"
+      },
+      "detail": {
+        "x": 0.0859375,
+        "y": 0.2,
+        "width": 0.828125,
+        "size": 0.033854166666666664,
+        "min_size": 0.028645833333333332,
+        "line_height": 1.55,
+        "max_lines": 2,
+        "color": "#344d43",
+        "align": "left"
+      },
+      "signature": {
+        "x": 0.5,
+        "y": 0.042,
+        "width": 0.9,
+        "size": 0.043,
+        "min_size": 0.043,
+        "line_height": 1.29,
+        "max_lines": 1,
+        "color": "#4b6258",
+        "align": "center"
+      },
+      "detail_gap": 0.037109375,
+      "text_bottom": 0.55,
+      "veil_color": "#e9e7d8",
+      "veil_strength": 0.98,
+      "veil_center": 0.47607421875,
+      "veil_spread": 0.11962890625,
+      "grade_black": "#263f36",
+      "grade_white": "#e4d7ae"
+    },
+    {
+      "id": "burgundy-silk",
+      "name": "绛红丝幕",
+      "title": {
+        "x": 0.5,
+        "y": 0.1708984375,
+        "width": 0.828125,
+        "size": 0.08984375,
+        "min_size": 0.052083333333333336,
+        "line_height": 1.29,
+        "max_lines": 2,
+        "color": "#f4e9d9",
+        "align": "center",
+        "accent": "#e0bd9b"
+      },
+      "detail": {
+        "x": 0.5,
+        "y": 0.2,
+        "width": 0.828125,
+        "size": 0.033854166666666664,
+        "min_size": 0.028645833333333332,
+        "line_height": 1.55,
+        "max_lines": 2,
+        "color": "#e7d4c3",
+        "align": "center"
+      },
+      "signature": {
+        "x": 0.5,
+        "y": 0.042,
+        "width": 0.9,
+        "size": 0.043,
+        "min_size": 0.043,
+        "line_height": 1.29,
+        "max_lines": 1,
+        "color": "#ccb09c",
+        "align": "center"
+      },
+      "detail_gap": 0.037109375,
+      "text_bottom": 0.55,
+      "veil_color": "#2b0c19",
+      "veil_strength": 0.91,
+      "veil_center": 0.45166015625,
+      "veil_spread": 0.1123046875,
+      "grade_black": "#220c16",
+      "grade_white": "#c7a082"
+    },
+    {
+      "id": "slate-poetry",
+      "name": "雾蓝留影",
+      "title": {
+        "x": 0.0859375,
+        "y": 0.1708984375,
+        "width": 0.828125,
+        "size": 0.08984375,
+        "min_size": 0.052083333333333336,
+        "line_height": 1.29,
+        "max_lines": 2,
+        "color": "#f0f2ec",
+        "align": "left",
+        "accent": "#add3d5"
+      },
+      "detail": {
+        "x": 0.0859375,
+        "y": 0.2,
+        "width": 0.828125,
+        "size": 0.033854166666666664,
+        "min_size": 0.028645833333333332,
+        "line_height": 1.55,
+        "max_lines": 2,
+        "color": "#d1e0df",
+        "align": "left"
+      },
+      "signature": {
+        "x": 0.5,
+        "y": 0.042,
+        "width": 0.9,
+        "size": 0.043,
+        "min_size": 0.043,
+        "line_height": 1.29,
+        "max_lines": 1,
+        "color": "#afc0c7",
+        "align": "center"
+      },
+      "detail_gap": 0.037109375,
+      "text_bottom": 0.55,
+      "veil_color": "#0c1826",
+      "veil_strength": 0.92,
+      "veil_center": 0.44921875,
+      "veil_spread": 0.1123046875,
+      "grade_black": "#0b1b29",
+      "grade_white": "#a8c9ca"
+    }
+  ]
+}

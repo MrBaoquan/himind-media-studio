@@ -21,7 +21,7 @@ func timelineOutputFrames(doc timelineDoc) int {
 // so an adjacent outgoing picture is held, rather than consuming unselected
 // source frames. A gap blends from black. Standalone outgoing fades stay inside
 // their own clip. The final trim enforces the saved sequence duration.
-func buildVideoSequence(labels []string, clips []timelineClip, num, den, width, height, sequenceFrames int) ([]string, string, int) {
+func buildVideoSequence(labels []string, clips []timelineClip, plan []videoCutTransition, num, den, width, height, sequenceFrames int) ([]string, string, int) {
 	parts := make([]string, 0, len(labels)*4+3)
 	acc := ""
 	end := 0
@@ -49,15 +49,21 @@ func buildVideoSequence(labels []string, clips []timelineClip, num, den, width, 
 	for i, clip := range clips {
 		appendBlack(clip.StartFrame - end)
 		incoming := 0
-		if clip.TransitionIn != nil {
+		if clip.TransitionIn != nil && !isVideoCutTransition(clip.TransitionIn) {
 			incoming = min(max(0, clip.TransitionIn.DurationFrames), clip.DurationFrames)
 		}
-		if incoming > 0 && acc != "" {
+		cut := plan[i]
+		if cut.effect != "" {
+			left, right, out := fmt.Sprintf("[xfl%d]", i), fmt.Sprintf("[xfr%d]", i), fmt.Sprintf("[vx%d]", i)
+			parts = append(parts, fmt.Sprintf("%sfps=%d/%d,settb=AVTB%s", acc, num, den, left), fmt.Sprintf("%sfps=%d/%d,settb=AVTB%s", labels[i], num, den, right))
+			parts = append(parts, videoCrossfadeFilter(left, right, out, cut.effect, cut.before+cut.after, end-cut.before, num, den))
+			acc = out
+		} else if incoming > 0 && acc != "" {
 			left, right, out := fmt.Sprintf("[xfl%d]", i), fmt.Sprintf("[xfr%d]", i), fmt.Sprintf("[vx%d]", i)
 			// Integer-frame padding, then a common timebase for both xfade links.
 			parts = append(parts, fmt.Sprintf("%sfps=%d/%d,tpad=stop_mode=clone:stop=%d,trim=end_frame=%d,settb=AVTB%s", acc, num, den, incoming, end+incoming, left))
 			parts = append(parts, fmt.Sprintf("%sfps=%d/%d,settb=AVTB%s", labels[i], num, den, right))
-			parts = append(parts, fmt.Sprintf("%s%sxfade=transition=fade:duration=%.9f:offset=%.9f%s", left, right, float64(incoming)*float64(den)/float64(num), float64(end)*float64(den)/float64(num), out))
+			parts = append(parts, videoCrossfadeFilter(left, right, out, "fade", incoming, end, num, den))
 			acc = out
 		} else {
 			label := labels[i]

@@ -1,17 +1,35 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
 
+func makeDeliveryTestVideo(t *testing.T, path string, width, height int) {
+	t.Helper()
+	ffmpeg, err := toolPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	if _, err := toolPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	source := fmt.Sprintf("color=c=blue:s=%dx%d:r=30", width, height)
+	command := exec.Command(ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i", source,
+		"-frames:v", "3", "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", path)
+	configureTimelineWorker(command)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("encode delivery sample: %v: %s", err, output)
+	}
+}
+
 func TestDeliveryVideoOnlyDoesNotRequireDouyinCover(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "video.mp4")
-	if err := os.WriteFile(source, []byte("local-video-only"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	makeDeliveryTestVideo(t, source, 1080, 1920)
 	input := requestInput{WorkspaceRoot: root, Path: "video.mp4", OutputDir: filepath.Join(root, "out"), DeliveryPreset: "douyin"}
 	blocked, rpcErr := deliveryPublishCapability(input)
 	if rpcErr != nil || asMap(blocked)["state"] != "blocked" {
@@ -24,6 +42,29 @@ func TestDeliveryVideoOnlyDoesNotRequireDouyinCover(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "out", "video.mp4")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeliveryRejectsResolutionMismatchBeforeCopy(t *testing.T) {
+	root := t.TempDir()
+	makeDeliveryTestVideo(t, filepath.Join(root, "clip.mp4"), 540, 960)
+	in := requestInput{WorkspaceRoot: root, Path: "clip.mp4", OutputDir: filepath.Join(root, "out"), DeliveryPreset: "douyin", VideoOnly: true}
+	result, rpcErr := deliveryQACapability(in)
+	if rpcErr != nil || asMap(result)["passed"] != false {
+		t.Fatalf("incorrect size passed QA: %#v %v", result, rpcErr)
+	}
+	result, rpcErr = deliveryPublishCapability(in)
+	if rpcErr != nil || asMap(result)["state"] != "blocked" {
+		t.Fatalf("incorrect size passed publish: %#v %v", result, rpcErr)
+	}
+	if _, err := os.Stat(in.OutputDir); !os.IsNotExist(err) {
+		t.Fatalf("blocked publish created the destination: %v", err)
+	}
+	in.DeliveryPreset = "web"
+	in.Width, in.Height = 720, 1280
+	result, rpcErr = deliveryPublishCapability(in)
+	if rpcErr != nil || asMap(result)["state"] != "blocked" {
+		t.Fatalf("file below the cap passed despite mismatching requested size: %#v %v", result, rpcErr)
 	}
 }
 

@@ -43,6 +43,17 @@ func TestCaptionPlainTextCannotBecomeASSTags(t *testing.T) {
 	}
 }
 
+func TestCaptionStyleUsesSameNormalizedAnchorAt4K(t *testing.T) {
+	x, y, bold := .3, .82, true
+	style := &timelineTextStyle{CaptionAlign: "right", FontSize: 48, PositionX: &x, PositionY: &y, Bold: &bold, Color: "#E7E6E1"}
+	ass := defaultCaptionASS([]subtitleCue{{Start: 0, End: 1, Text: "前半句，后半句\n下一行", TextStyle: style}}, 2160, 3840)
+	for _, want := range []string{`\an6\q2`, `\pos(2030.400,3028.800)\fs96.000`, `\pos(2030.400,3148.800)\fs96.000`, `\b1\c&HE1E6E7&`, "前半句，后半句", "下一行"} {
+		if !strings.Contains(ass, want) {
+			t.Fatalf("missing %q: %s", want, ass)
+		}
+	}
+}
+
 func TestCaptionDefaultExportActuallyRendersAndKeepsBurnMuteAndCustomStyle(t *testing.T) {
 	if _, err := toolPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")

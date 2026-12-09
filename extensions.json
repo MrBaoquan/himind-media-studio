@@ -11,6 +11,16 @@
   "extensions": [
     {
       "type": "plugin",
+      "id": "com.himind.douyin-review",
+      "path": "plugins/com.himind.douyin-review/douyin-review",
+      "owner": "本地开发者",
+      "ownership": "agent",
+      "reuse_scope": "agent",
+      "lifecycle": "independently_versioned",
+      "disable_safe": true
+    },
+    {
+      "type": "plugin",
       "id": "com.himind.media-inspiration",
       "path": "plugins/com.himind.media-inspiration/media-inspiration",
       "owner": "马宝全",

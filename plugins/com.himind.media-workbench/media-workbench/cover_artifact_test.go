@@ -26,9 +26,7 @@ func TestCoverArtifactRegistrationAndStaleDetection(t *testing.T) {
 	}
 
 	videoPath := filepath.Join(root, "delivery.mp4")
-	if err := os.WriteFile(videoPath, []byte("fake-mp4"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	makeDeliveryTestVideo(t, videoPath, 1080, 1920)
 	videoResult, rpcErr := artifactRegisterCapability(requestInput{
 		WorkspaceRoot: root, ProjectID: projectID, Path: videoPath, ArtifactID: "video-delivery",
 		TypeFilter: "video/mp4", Title: "成片", ArtifactRole: "delivery", Renderer: "timeline-ffmpeg",
@@ -147,6 +145,10 @@ func TestCoverArtifactRegistrationAndStaleDetection(t *testing.T) {
 	if registeredVideo == nil {
 		t.Fatal("registered delivery video missing")
 	}
+	videoBytes, err := os.ReadFile(registeredVideo.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(registeredVideo.Path, []byte("changed-mp4"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +159,7 @@ func TestCoverArtifactRegistrationAndStaleDetection(t *testing.T) {
 	if state := asString(asMap(asMap(changedVideoResult)["delivery_bundle"])["state"]); state != "cover_stale" {
 		t.Fatalf("changed video bytes must stale the cover, got %#v", state)
 	}
-	if err := os.WriteFile(registeredVideo.Path, []byte("fake-mp4"), 0o644); err != nil {
+	if err := os.WriteFile(registeredVideo.Path, videoBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	restoredVideoResult, rpcErr := projectGet(requestInput{WorkspaceRoot: root, ProjectID: projectID})
@@ -224,7 +226,12 @@ func TestCoverDraftSaveAndContext(t *testing.T) {
 	firstFrame := int64(0)
 	focus := 0
 	x := 50
-	typography := &coverTypography{Title: &coverTextOverride{Font: "zcool-xiaowei", FontSize: 108, X: &x}, PlainBackground: true}
+	typography := &coverTypography{Title: &coverTextOverride{Font: "zcool-xiaowei", FontSize: 108, X: &x, Color: "#ffffff", Bold: true}, Detail: &coverTextOverride{Font: "long-cang", FontSize: 48, Color: "#ffeedd", Italic: true, Outline: true, OutlineWidth: 12, OutlineColor: "#642944"}, PlainBackground: true}
+	for _, invalid := range []coverTextOverride{{OutlineWidth: 25}, {OutlineColor: "#123"}} {
+		if _, rpcErr := coverDraftSaveCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID, Title: "封面候选标题", CoverTypography: &coverTypography{Detail: &invalid}}); rpcErr == nil {
+			t.Fatalf("invalid outline saved: %#v", invalid)
+		}
+	}
 	saved, rpcErr := coverDraftSaveCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID, Title: "封面候选标题", Detail: "补充文案", Note: "选第 2 格", CoverTemplate: ref, CoverTypography: typography, CoverAdjustments: &coverAdjustments{Saturation: 40}, CoverRatio: "9:16", CoverFocusY: &focus, SourceTimeMS: &firstFrame})
 	if rpcErr != nil {
 		t.Fatal(rpcErr)
@@ -251,6 +258,8 @@ func TestCoverDraftSaveAndContext(t *testing.T) {
 		t.Fatalf("copy-only update lost the pack reference: %#v, %v", updated, err)
 	}
 	if updated.Typography == nil || updated.Typography.Title == nil || updated.Typography.Title.FontSize != 108 ||
+		updated.Typography.Title.Color != "#ffffff" || !updated.Typography.Title.Bold ||
+		updated.Typography.Detail == nil || *updated.Typography.Detail != *typography.Detail ||
 		updated.Ratio != "9:16" || updated.FocusY == nil || *updated.FocusY != 0 || updated.SourceTimeMS == nil || *updated.SourceTimeMS != 0 ||
 		updated.Adjustments == nil || updated.Adjustments.Saturation != 40 {
 		t.Fatalf("copy-only update lost cover settings: %#v", updated)

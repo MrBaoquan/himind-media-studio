@@ -45,9 +45,12 @@ func TestUIViewEntryIsBuiltAndRelative(t *testing.T) {
 	}
 
 	entryPath := filepath.Join(pluginRoot(), filepath.FromSlash(view.Entry))
+	if staged := os.Getenv("HIMIND_WORKBENCH_STAGED_PLUGIN"); staged != "" {
+		entryPath = filepath.Join(staged, filepath.FromSlash(view.Entry))
+	}
 	content, err := os.ReadFile(entryPath)
 	if err != nil {
-		t.Fatalf("view entry is not built (%s); run `npm run build` in ui/: %v", view.Entry, err)
+		t.Fatalf("view entry is not built (%s); build it with package-workbench.ps1: %v", view.Entry, err)
 	}
 
 	html := string(content)

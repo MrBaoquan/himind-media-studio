@@ -25,6 +25,30 @@ type deliveryPreset struct {
 	LoudnessLUFS float64 `json:"loudness_lufs"`
 }
 
+type deliveryVideoSpec struct {
+	Preset        string           `json:"preset"`
+	Width         int              `json:"width"`
+	Height        int              `json:"height"`
+	Timebase      timelineTimebase `json:"timebase"`
+	BurnSubtitles bool             `json:"burn_subtitles"`
+}
+
+func verifyRenderedVideo(root string, in requestInput) (*deliveryVideoSpec, error) {
+	preset := deliveryPresetByID(in.DeliveryPreset)
+	width, height := deliveryDimensions(preset, in.Timeline.Canvas)
+	probe, err := probeMediaRef(root, "delivery-output", in.OutputPath)
+	if err != nil {
+		return nil, fmt.Errorf("无法读取生成的视频: %w", err)
+	}
+	if probe.Kind != "video" {
+		return nil, fmt.Errorf("生成的文件没有视频轨")
+	}
+	if problem := deliveryOutputSizeProblem(preset, timelineCanvas{Width: probe.Width, Height: probe.Height}, timelineCanvas{Width: width, Height: height}); problem != "" {
+		return nil, fmt.Errorf("%s", problem)
+	}
+	return &deliveryVideoSpec{Preset: preset.ID, Width: probe.Width, Height: probe.Height, Timebase: in.Timeline.Timebase, BurnSubtitles: in.BurnSubtitles}, nil
+}
+
 var deliveryPresets = []deliveryPreset{
 	{ID: "master", Name: "母版", Description: "最高质量存档，不缩放画布", CRF: 16, AudioBitrate: "256k", Container: "mp4", LoudnessLUFS: -16},
 	{ID: "web", Name: "Web 预览", Description: "长边 1280，快速分享", MaxLongSide: 1280, CRF: 21, AudioBitrate: "160k", Container: "mp4", LoudnessLUFS: -16},
@@ -86,6 +110,24 @@ func evenDimension(value int) int {
 		return value - 1
 	}
 	return value
+}
+
+func deliveryOutputSizeProblem(preset deliveryPreset, actual, expected timelineCanvas) string {
+	if preset.Width > 0 && preset.Height > 0 {
+		expected = timelineCanvas{Width: preset.Width, Height: preset.Height}
+	}
+	if actual.Width <= 0 || actual.Height <= 0 {
+		return "无法读取视频的实际分辨率"
+	}
+	if expected.Width > 0 && expected.Height > 0 {
+		if actual != expected {
+			return fmt.Sprintf("视频为 %d×%d，目标为 %d×%d", actual.Width, actual.Height, expected.Width, expected.Height)
+		}
+	}
+	if preset.MaxLongSide > 0 && max(actual.Width, actual.Height) > preset.MaxLongSide {
+		return fmt.Sprintf("视频为 %d×%d，目标长边不超过 %d", actual.Width, actual.Height, preset.MaxLongSide)
+	}
+	return ""
 }
 
 func timelineQAEvaluation(root string, in requestInput) map[string]any {
@@ -499,6 +541,14 @@ func deliveryQACapability(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 		if probe.Kind != "video" {
 			blockers = append(blockers, "OUTPUT_NOT_VIDEO")
+		} else {
+			expected := timelineCanvas{Width: in.Width, Height: in.Height}
+			if problem := deliveryOutputSizeProblem(preset, timelineCanvas{Width: probe.Width, Height: probe.Height}, expected); problem != "" {
+				blockers = append(blockers, "OUTPUT_SIZE_MISMATCH: "+problem)
+				checks = append(checks, map[string]any{"id": "output_size", "status": "failed", "detail": problem})
+			} else {
+				checks = append(checks, map[string]any{"id": "output_size", "status": "passed"})
+			}
 		}
 	}
 	audio, audioErr := analyzeAudio(path, 0)

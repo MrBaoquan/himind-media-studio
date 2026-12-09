@@ -12,12 +12,13 @@ import (
 // Ordinary text shares the existing timed text track, distinguished from captions
 // by role=text. It never enters dialogue search/rough-cut or the caption burn switch.
 type timelineTextStyle struct {
-	FontFamily string   `json:"font_family,omitempty"`
-	FontSize   float64  `json:"font_size,omitempty"`
-	Color      string   `json:"color,omitempty"`
-	Bold       *bool    `json:"bold,omitempty"`
-	PositionX  *float64 `json:"position_x,omitempty"`
-	PositionY  *float64 `json:"position_y,omitempty"`
+	CaptionAlign string   `json:"caption_align,omitempty"`
+	FontFamily   string   `json:"font_family,omitempty"`
+	FontSize     float64  `json:"font_size,omitempty"`
+	Color        string   `json:"color,omitempty"`
+	Bold         *bool    `json:"bold,omitempty"`
+	PositionX    *float64 `json:"position_x,omitempty"`
+	PositionY    *float64 `json:"position_y,omitempty"`
 }
 
 func validateTextStyle(style *timelineTextStyle) bool {
@@ -25,6 +26,11 @@ func validateTextStyle(style *timelineTextStyle) bool {
 		return true
 	}
 	if !validTimelineFont(style.FontFamily) {
+		return false
+	}
+	switch style.CaptionAlign {
+	case "", "left", "center", "right":
+	default:
 		return false
 	}
 	if style.FontSize != 0 && (math.IsNaN(style.FontSize) || math.IsInf(style.FontSize, 0) || style.FontSize < 12 || style.FontSize > 200) {

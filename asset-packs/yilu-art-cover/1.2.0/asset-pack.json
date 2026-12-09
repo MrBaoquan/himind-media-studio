@@ -1,0 +1,18 @@
+{
+  "schema": "himind.asset-pack.v1",
+  "id": "yilu-art-cover",
+  "version": "1.2.0",
+  "name": "艺路繁华 · 中国舞",
+  "description": "3:4 实拍满版封面，白色品牌署名、克莱因蓝手写标题和浅蓝色中国舞副标题。",
+  "license": "LicenseRef-Brand-Assets",
+  "attribution": "采用《很新的拍照方式》已确认的封面排版。Noto 与马善政字体遵循 SIL Open Font License 1.1。",
+  "resources": [
+    {"id":"cover-template","type":"template","path":"cover-template.json","role":"cover-template","runtime":"himind-cover-v1","format":"json","mime":"application/json"},
+    {"id":"fonts","type":"font","path":"fonts","role":"typography"},
+    {"id":"preview","type":"image","path":"preview.png","role":"preview","mime":"image/png"},
+    {"id":"readme","type":"document","path":"README.md","role":"documentation"}
+  ],
+  "consumers": ["com.himind.video-cover"],
+  "permissions": {"network":{"mode":"none","allow":[]}},
+  "tags": ["cover", "brand", "3:4", "yilu-fanhua", "chinese-dance"]
+}

@@ -1,0 +1,4 @@
+# Installed projects pin the exact bytes of these released cover packs.
+wanmei-shiguang-cover-final/1.0.0/** -text
+yilu-art-cover/1.1.0/** -text
+yilu-art-cover/1.2.0/** -text

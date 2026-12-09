@@ -120,6 +120,16 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 	if t.pack != nil {
 		assets = t.assets
 	}
+	if t.style.FixedTypography != nil {
+		if in.Typography.custom() || in.Adjustments != (Adjustments{}) {
+			return RenderResult{}, errors.New("当前封面采用固定版式，可修改标题、副标题和画面焦点")
+		}
+		in.Typography = t.style.FixedTypography
+		fonts = assets.TitleFonts
+	}
+	if strings.TrimSpace(in.Detail) == "" {
+		in.Detail = t.style.DefaultDetail
+	}
 	if strings.TrimSpace(in.WorkspaceRoot) == "" {
 		return RenderResult{}, errors.New("workspace_root 不能为空")
 	}
@@ -147,13 +157,18 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 		return RenderResult{}, err
 	}
 
-	serifFont, err := opentype.Parse(assets.SerifFont)
-	if err != nil {
-		return RenderResult{}, fmt.Errorf("字体加载失败：%w", err)
-	}
-	sansFont, err := opentype.Parse(assets.SansFont)
-	if err != nil {
-		return RenderResult{}, fmt.Errorf("字体加载失败：%w", err)
+	var serifFont, sansFont *opentype.Font
+	if t.original == nil {
+		serifFont, err = opentype.Parse(assets.SerifFont)
+		if err != nil {
+			return RenderResult{}, fmt.Errorf("字体加载失败：%w", err)
+		}
+		sansFont, err = opentype.Parse(assets.SansFont)
+		if err != nil {
+			return RenderResult{}, fmt.Errorf("字体加载失败：%w", err)
+		}
+	} else if err := validateOriginalCoverInput(in); err != nil {
+		return RenderResult{}, err
 	}
 
 	imgFile, err := os.Open(source)
@@ -194,7 +209,7 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 		if spec.Width > 4096 || spec.Height > 4096 {
 			return RenderResult{}, errors.New("封面最长边不能超过 4096 像素")
 		}
-		plainBrand := templateID == "fullbleed-v1" && in.Typography != nil && in.Typography.PlainBackground
+		plainBrand := !t.FixedLayout && templateID == "fullbleed-v1" && in.Typography != nil && in.Typography.PlainBackground
 		if t.AspectRatio == "3:4" && !plainBrand && !sameAspect(spec.Width, spec.Height) {
 			return RenderResult{}, fmt.Errorf("输出尺寸必须是 3:4：%dx%d", spec.Width, spec.Height)
 		}
@@ -206,7 +221,9 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 		var quality Quality
 		var warnings []string
 		var layers []PreviewLayer
-		if templateID == NeutralTemplateID && !in.Typography.custom() {
+		if t.original != nil {
+			canvas, err = t.original.render(src, spec.Width, spec.Height, in)
+		} else if templateID == NeutralTemplateID && !in.Typography.customNeutralLayout() {
 			canvas, quality, layers, err = renderNeutral(src, sansFont, spec.Width, spec.Height, in)
 		} else {
 			canvas, quality, warnings, layers, err = renderStyle(src, t, serifFont, sansFont, fonts, spec.Width, spec.Height, in)
@@ -286,20 +303,28 @@ func renderNeutral(src image.Image, textFont *opentype.Font, width, height int, 
 	defer detailFace.Close()
 	details := wrapText(detailFace, in.Detail, float64(width)*0.84)
 	if len(details) > 2 {
-		return nil, Quality{}, nil, errors.New("补充信息超过两行，请缩短后重试")
+		return nil, Quality{}, nil, errors.New("副标题超过两行，请缩短后重试")
 	}
 	top := float64(height)*0.9 - float64(len(lines))*fontSize*1.3 - float64(len(details))*fontSize*0.8
 	quality := Quality{TitleLines: len(lines), DetailLines: len(details)}
-	for index, line := range lines {
+	var titleOverride, detailOverride *TextOverride
+	if in.Typography != nil {
+		titleOverride, detailOverride = in.Typography.Title, in.Typography.Detail
+	}
+	drawLine := func(role, line string, face font.Face, baseline float64, textColor string) {
 		x := float64(width) * .08
-		baseline := top + float64(index)*fontSize*1.3 + float64(metrics.Ascent)/64
-		drawShadowedText(paint.text("title"), face, x, baseline, line, color.NRGBA{255, 255, 255, 255}, 0)
+		drawShadowedText(paint.text(role), face, x, baseline, line, parseColor(textColor), 0)
 		bounds, _ := font.BoundString(face, line)
-		quality.TextBoxes = append(quality.TextBoxes, TextBox{Role: "title", Text: line, X: x + float64(bounds.Min.X)/64, Y: baseline + float64(bounds.Min.Y)/64, Width: float64(bounds.Max.X-bounds.Min.X) / 64, Height: float64(bounds.Max.Y-bounds.Min.Y) / 64})
+		quality.TextBoxes = append(quality.TextBoxes, TextBox{Role: role, Text: line, X: x + float64(bounds.Min.X)/64, Y: baseline + float64(bounds.Min.Y)/64, Width: float64(bounds.Max.X-bounds.Min.X) / 64, Height: float64(bounds.Max.Y-bounds.Min.Y) / 64, Color: textColor})
+	}
+	for index, line := range lines {
+		baseline := top + float64(index)*fontSize*1.3 + float64(metrics.Ascent)/64
+		drawLine("title", line, face, baseline, firstNonEmpty(titleOverride.colorOverride(), "#ffffff"))
 	}
 	detailTop := top + float64(len(lines))*fontSize*1.3 + fontSize*0.2
 	for index, line := range details {
-		drawShadowedText(canvas, detailFace, float64(width)*0.08, detailTop+float64(index)*fontSize*0.75+float64(detailMetrics.Ascent)/64, line, color.NRGBA{240, 240, 240, 255}, 0)
+		baseline := detailTop + float64(index)*fontSize*.75 + float64(detailMetrics.Ascent)/64
+		drawLine("detail", line, detailFace, baseline, firstNonEmpty(detailOverride.colorOverride(), "#f0f0f0"))
 	}
 	layers, err := paint.finish()
 	return canvas, quality, layers, err

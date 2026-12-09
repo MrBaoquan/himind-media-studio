@@ -4,6 +4,27 @@ export type ReviewPreviewView = {
   emptyTitle: string;
 };
 
+export type ReviewPreviewResult = {
+  state?: string;
+  blockers?: Array<{message?: string; remediation?: string; retryable?: boolean}>;
+  output?: string;
+  retryable?: boolean;
+};
+
+export function reviewPreviewFailure(result: ReviewPreviewResult, hasPreview: boolean) {
+  const blocker = result.blockers?.[0];
+  const failed = result.state === 'blocked' || result.state === 'failed' || result.state === 'error';
+  if (hasPreview && !failed && !blocker) return null;
+  const renderError = result.output?.split(/\r?\n/).map(line => line.trim())
+    .find(line => /^\w*Error:\s+\S/.test(line))?.replace(/^\w*Error:\s+/, '');
+  const reason = renderError || blocker?.message?.trim();
+  const remediation = blocker?.remediation?.trim() || '检查项目素材和渲染配置后重试';
+  return {
+    message: reason ? `${reason.split(/\r?\n/, 1)[0].slice(0, 180)}。${remediation}` : `本次未生成可显示的审片画面。${remediation}`,
+    retryable: result.retryable ?? blocker?.retryable ?? true,
+  };
+}
+
 export function reviewPreviewView(input: {
   selected: boolean;
   imageReady: boolean;

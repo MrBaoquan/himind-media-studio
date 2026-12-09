@@ -7,10 +7,10 @@
     "content-production",
     "visual-design"
   ],
-  "version": "1.0.0",
+  "version": "1.1.0",
   "scope": "user",
   "description": "规划、制作、修改和交付视频，按需加载导演、宣传片、代码视频及素材许可方法；用户要求创作或编辑视频时使用。",
-  "release_notes": "聚合相关创作方法，按任务加载引用章节，移除重复技能入口。",
+  "release_notes": "为地图、时间轴和多镜任务增加分镜与候选的视线、运镜和阅读时长审查。",
   "min_agent_version": "0.3.40",
   "supported_clients": [
     "agent-skills"
@@ -468,6 +468,7 @@
     "agents/openai.yaml",
     "references/methods/code-project/README.md",
     "references/methods/direction/README.md",
+    "references/methods/direction/shot-review.md",
     "references/methods/production/README.md",
     "references/methods/promo/README.md",
     "references/methods/promo/references/校验清单.md",

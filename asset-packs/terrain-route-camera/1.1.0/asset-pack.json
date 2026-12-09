@@ -1,0 +1,171 @@
+{
+  "schema": "himind.asset-pack.v1",
+  "id": "terrain-route-camera",
+  "version": "1.1.0",
+  "name": "地形地图运镜",
+  "description": "地形透视、锚点跟随、路线次序与片尾信息。",
+  "license": "MIT",
+  "attribution": "HiMind original; distilled from the 1938 route camera V2.",
+  "resources": [
+    {
+      "id": "template",
+      "type": "template",
+      "path": "template",
+      "role": "render-template",
+      "runtime": "browser-code",
+      "entry": "render.mjs",
+      "format": "directory"
+    },
+    {
+      "id": "preview",
+      "type": "image",
+      "path": "preview/sheet.jpg",
+      "role": "preview",
+      "mime": "image/jpeg"
+    },
+    {
+      "id": "storyboard",
+      "type": "docs",
+      "path": "template/STORYBOARD.md",
+      "role": "storyboard",
+      "mime": "text/markdown"
+    },
+    {
+      "id": "route-sample",
+      "type": "video",
+      "path": "preview/route.mp4",
+      "role": "creation-sample",
+      "mime": "video/mp4"
+    },
+    {
+      "id": "anqing-sample",
+      "type": "video",
+      "path": "preview/anqing.mp4",
+      "role": "creation-sample",
+      "mime": "video/mp4"
+    }
+  ],
+  "entrypoints": [
+    {
+      "id": "render",
+      "resource": "template",
+      "runtime": "browser-code",
+      "entry": "render.mjs",
+      "inputs": [
+        "scene.json",
+        "terrain.json",
+        "terrain image",
+        "creation-style.json"
+      ],
+      "outputs": [
+        "out/video.mp4"
+      ]
+    }
+  ],
+  "provenance": {
+    "source": "https://github.com/MrBaoquan/himind-media-studio",
+    "commit": "local",
+    "license": "MIT",
+    "adapted_files": [
+      "HiMind 1938 route V2 camera model"
+    ],
+    "changes": [
+      "Parameterized camera and timed anchors; added input and text checks"
+    ]
+  },
+  "permissions": {
+    "filesystem": "workspace",
+    "process": [
+      "node",
+      "chrome",
+      "ffmpeg"
+    ],
+    "network": {
+      "mode": "none",
+      "allow": []
+    }
+  },
+  "quality": {
+    "smoke": "preview/sheet.jpg",
+    "determinism": true
+  },
+  "consumers": [
+    "com.himind.media-workbench"
+  ],
+  "tags": [
+    "video",
+    "style",
+    "map",
+    "route",
+    "terrain"
+  ],
+  "creation_library": {
+    "schema": "himind.creation-library.v1",
+    "entries": [
+      {
+        "id": "terrain-route",
+        "kind": "shot_template",
+        "name": "地形地图运镜",
+        "description": "镜头沿已核对的路线移动，按迁驻次序显示地点。适合交代几处地点之间的移动。",
+        "tasks": [
+          "迁驻顺序"
+        ],
+        "aspects": [
+          "9:16"
+        ],
+        "duration_seconds": 8,
+        "min_duration_seconds": 8,
+        "max_duration_seconds": 8,
+        "styles": [
+          "ink-teal-bronze"
+        ],
+        "inputs": [
+          {
+            "id": "scene",
+            "label": "路线与地点",
+            "type": "json",
+            "required": true
+          },
+          {
+            "id": "terrain",
+            "label": "地形坐标参数",
+            "type": "json",
+            "required": true
+          },
+          {
+            "id": "terrain_image",
+            "label": "地形图的项目内路径",
+            "type": "file",
+            "required": true
+          }
+        ],
+        "runtime": "browser-code",
+        "render_resource": "template",
+        "sample_resource": "route-sample",
+        "sample_mime": "video/mp4",
+        "alternatives": [
+          "事件时间线"
+        ]
+      },
+      {
+        "id": "anqing-178-years",
+        "kind": "shot_template",
+        "name": "安庆 178 年断点",
+        "description": "用首尾跨度和迁治庐州分支交代 178 年间的变化。",
+        "tasks": [
+          "时间跨度"
+        ],
+        "aspects": [
+          "9:16"
+        ],
+        "duration_seconds": 7,
+        "sample_only": true,
+        "sample_resource": "anqing-sample",
+        "sample_mime": "video/mp4",
+        "alternatives": [
+          "事件时间线"
+        ]
+      }
+    ]
+  }
+}

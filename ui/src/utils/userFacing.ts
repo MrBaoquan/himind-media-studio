@@ -192,8 +192,8 @@ export function friendlyMediaLabel(input: {id?: string; kind?: string; title?: s
   if (kind.startsWith('preview/player')) return '动效预览';
   if (kind.startsWith('preview/')) return input.index === undefined ? '审查图' : `审查图 ${input.index + 1}`;
   if (kind.startsWith('video/')) return input.index === undefined ? '成片片段' : `成片片段 ${input.index + 1}`;
-  if (kind.startsWith('audio/')) return input.index === undefined ? '音频片段' : `音频片段 ${input.index + 1}`;
-  if (kind.startsWith('image/')) return input.index === undefined ? '图片素材' : `图片素材 ${input.index + 1}`;
+  if (kind === 'audio' || kind.startsWith('audio/')) return input.index === undefined ? '音频片段' : `音频片段 ${input.index + 1}`;
+  if (kind === 'image' || kind.startsWith('image/')) return input.index === undefined ? '图片素材' : `图片素材 ${input.index + 1}`;
   if (input.id?.startsWith('auto-')) return input.index === undefined ? '镜头片段' : `镜头片段 ${input.index + 1}`;
   if (input.id?.includes('video-artifact')) return input.index === undefined ? '成片片段' : `成片片段 ${input.index + 1}`;
   return input.index === undefined ? '媒体片段' : `媒体片段 ${input.index + 1}`;
@@ -201,8 +201,8 @@ export function friendlyMediaLabel(input: {id?: string; kind?: string; title?: s
 
 export function friendlyClipName(clipId: string, kind: string | undefined, index: number, title?: string): string {
   if (title?.trim()) return title.trim();
-  if (kind?.startsWith('audio/')) return `音频片段 ${index + 1}`;
-  if (kind?.startsWith('image/')) return `图片片段 ${index + 1}`;
+  if (kind === 'audio' || kind?.startsWith('audio/')) return `音频片段 ${index + 1}`;
+  if (kind === 'image' || kind?.startsWith('image/')) return `图片片段 ${index + 1}`;
   if (clipId.startsWith('auto-')) return `镜头片段 ${index + 1}`;
   return `画面片段 ${index + 1}`;
 }
@@ -214,6 +214,23 @@ export function friendlyError(raw?: string, fallback = '操作没有完成，请
   // Preserve the known recovery message without exposing that wrapper or
   // arbitrary FFmpeg output to the user.
   for (const message of [
+    '请选择扩展开发目录之外的文件夹',
+    '请选择 HiMind Agent 安装和数据目录之外的项目文件夹',
+    '项目已变动，请刷新项目库后重试',
+    '项目目录已变动，请刷新项目库后重试',
+    '项目链接已变动，请刷新项目库后重试',
+    '只有项目库中的独立工程目录支持整项删除',
+    '请先移除指向这个目录的原位链接',
+    '目录或文件已变动，或经过文件系统链接',
+    '目录包含账号或专辑数据',
+    '目录包含其他工程或元数据不可读',
+    '目录含文件系统链接，请先检查工程目录',
+    '目录内另有工程或创作空间',
+    '项目还有未结束的任务，请在任务中心处理后重试',
+    '无法创建清理目录，请检查文件夹权限后重试',
+    '无法移出工程目录，请关闭占用文件的应用后重试',
+    '无法移出工程记录，请关闭占用文件的应用后重试',
+    '无法移除项目链接，请刷新后重试',
     '请选择序列范围内的帧。',
     '已有画面正在生成，请稍后重试。',
     '当前帧超出导出画面范围；请检查片段空隙与转场后的成片长度。',
@@ -221,6 +238,7 @@ export function friendlyError(raw?: string, fallback = '操作没有完成，请
     '当前帧生成超过45秒，请减少效果或缩短工程后重试。',
     '没有可用字体，请安装微软雅黑、黑体或宋体后重试。',
   ]) if (text.includes(message)) return message;
+  if (text.includes('部分文件恢复失败，请检查清理暂存目录')) return text.slice(text.indexOf('部分文件恢复失败，请检查清理暂存目录'));
   if (text.includes('当前帧生成失败：')) return '当前帧生成失败，请检查素材能否打开，或减少效果后重试。';
   if (/subtitle text contains a blank line that SRT cannot preserve/i.test(text)) {
     return '字幕中有空行，SRT 无法保留。请删除空行后重新导出。';

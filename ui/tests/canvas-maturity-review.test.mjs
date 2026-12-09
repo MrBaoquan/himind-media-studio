@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 const review = fs.readFileSync(new URL('../../docs/canvas-beef-parity-maturity.md', import.meta.url), 'utf8');
-const evidence = fs.readFileSync(new URL('../../../.himind/long-tasks/20261106-canvas-execution-plane/evidence/r8-beef-parity-review.md', import.meta.url), 'utf8');
 
 test('canvas maturity review records the production score and evidence boundary', () => {
   assert.match(review, /综合成熟度 4\.0\/5/);
@@ -15,11 +14,9 @@ test('canvas maturity review records the production score and evidence boundary'
 });
 
 test('BeefTV gap review stays honest about remaining breadth', () => {
-  assert.match(evidence, /综合 4\.0\/5/);
-  assert.match(evidence, /C3 仍只有 3\.4/);
-  assert.match(evidence, /1000\+ 节点/);
-  assert.match(evidence, /外部 Renderer/);
-  assert.match(evidence, /不宣称对其运行时质量做过独立实测/);
-  assert.match(evidence, /AI 短剧/);
+  assert.match(review, /尚未覆盖 1000\+ 节点/);
+  assert.match(review, /外部 Provider\/Renderer\/Asset Pack/);
+  assert.match(review, /BeefTV 仍未做桌面端独立实测/);
+  assert.match(review, /AI 短剧/);
 });
 

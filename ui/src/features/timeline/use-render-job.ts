@@ -3,6 +3,7 @@ import {callCapability} from '../../api/capability';
 import {checkedRenderJob, readRenderReference, renderJobTerminal, type RenderReference, type TimelineRenderJob} from './render-job';
 
 export class ExportDetached extends Error {}
+export class ExportCancelled extends Error {}
 export function useTimelineRenderJob(workspace: string, projectId: string) {
   const key = `himind.render.v1:${workspace}:${projectId}`;
   const scope = useRef(key), mounted = useRef(true), inFlight = useRef(false);
@@ -38,7 +39,8 @@ export function useTimelineRenderJob(workspace: string, projectId: string) {
           return {...response, state: 'completed'};
         }
         forget();
-        throw new Error(latest.message || (latest.status === 'cancelled' ? '导出已取消，未登记成片。' : '导出失败，请检查素材后重试。'));
+        if (latest.status === 'cancelled') throw new ExportCancelled(latest.message || '未完成的文件未登记为成片。');
+        throw new Error(latest.message || '导出失败，请检查素材后重试。');
       }
       await new Promise(resolve => setTimeout(resolve, 750)); next = undefined;
     }

@@ -1,7 +1,8 @@
-import {timelineFps, timelineTimecode as timecode} from './playback-clock';
+import {timelineFps, timelineFrameFromTimecode, timelineTimecode as timecode} from './playback-clock';
+import {snapTimelineDelta, timelineViewportCoordinates} from './viewport-coordinates';
 import {fixedOverlayPoint} from '../../utils/plugin-viewport';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {AudioLines, ChevronDown, Eye, EyeOff, Film, GripVertical, Link2, Lock, Magnet, MousePointer2, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, Unlock, Volume2, VolumeX, ZoomIn, ZoomOut} from 'lucide-react';
+import {AudioLines, Eye, EyeOff, Film, Focus, GripVertical, Link2, Lock, Magnet, Maximize2, MousePointer2, Plus, Scissors, SlidersHorizontal, Sparkles, Trash2, Unlock, Volume2, VolumeX, ZoomIn, ZoomOut} from 'lucide-react';
 import type {Artifact, Timeline, TimelineClip, TimelineDiff, TimelineTool, TimelineTrack} from './types';
 import {useArtifactBlob, useAudioPeaks} from './hooks';
 import {friendlyClipName} from '../../utils/userFacing';
@@ -11,6 +12,7 @@ import {previewClipBounds} from './clip-drag';
 import type {ClipDrag} from './clip-drag';
 import {bindPointerGesture} from './pointer-gesture';
 import {timelineShortcutFocus} from './shortcut-focus';
+import {transitionCutPairs, transitionEffect, transitionWindow} from './cut-transitions';
 
 type DragState = ClipDrag & {startX: number};
 type Marquee = {x: number; y: number; width: number; height: number};
@@ -31,6 +33,7 @@ type CanvasProps = {
   onRippleFollow: (value: boolean) => void;
   onApply: (commands: Array<Record<string, unknown>>) => Promise<void> | void;
   onSplitCaption?: (clipId: string, frame: number) => void;
+  onEditTransition?: (clipId: string) => void;
   onInsertAt?: (trackId: string, frame: number, artifactId?: string) => void;
   diff?: TimelineDiff | null;
   onToast?: (message: string) => void;
@@ -154,8 +157,11 @@ function ClipView({clip, track, timeline, artifacts, workspace, pxPerFrame, sele
   const width = Math.max(12, duration * pxPerFrame);
   const left = start * pxPerFrame;
   const artifact = artifacts.find((item) => item.artifact_id === clip.media_id);
-const clipIndex = Math.max(0, timeline.tracks.flatMap((item) => item.clips).findIndex((item) => item.id === clip.id));
-  const displayName = track.role === 'text' ? `文本 · ${clip.text || '未命名'}` : friendlyClipName(clip.id, artifact?.kind, clipIndex, artifact?.title);
+
+  const media = timeline.media?.find(item => item.id === clip.media_id);
+  const clipIndex = Math.max(0, timeline.tracks.flatMap(item => item.clips).findIndex(item => item.id === clip.id));
+  const displayName = track.kind === 'subtitle' ? clip.text?.trim() || (track.role === 'text' ? '未命名文本' : '空字幕') :
+    friendlyClipName(clip.id, artifact?.kind ?? media?.kind ?? track.kind, clipIndex, artifact?.title);
   const state = diffState(diff, clip.id);
   const isAudio = track.kind === 'audio' || artifact?.kind?.startsWith('audio/');
   const isSubtitle = track.kind === 'subtitle';
@@ -212,9 +218,9 @@ const clipIndex = Math.max(0, timeline.tracks.flatMap((item) => item.clips).find
     </div>
     {isPip ? <span className="timeline-clip-badge">画中画</span> : null}
     {clip.color?.keyframes?.length ? <span className="timeline-clip-badge timeline-clip-badge-kf">关键帧 {clip.color.keyframes.length}</span> : null}
-    {transitionIn > 0 ? <span className="timeline-transition-band timeline-transition-band-in" style={{width: Math.min(width, transitionIn * pxPerFrame)}} aria-hidden="true" /> : null}
+    {transitionIn > 0 && !clip.transition_in?.alignment ? <span className="timeline-transition-band timeline-transition-band-in" style={{width: Math.min(width, transitionIn * pxPerFrame)}} aria-hidden="true" /> : null}
     {transitionOut > 0 ? <span className="timeline-transition-band timeline-transition-band-out" style={{width: Math.min(width, transitionOut * pxPerFrame)}} aria-hidden="true" /> : null}
-    <span className="timeline-transition-handle timeline-transition-in" data-testid={`timeline-transition-in-${clip.id}`} title={clip.locked || track.locked ? '解锁片段或轨道后调整转场' : `转场入 ${transitionIn} 帧`} aria-label="转场入手柄" aria-disabled={clip.locked || track.locked || undefined} onPointerDown={beginTransition('in')} />
+    {!clip.transition_in?.alignment && <span className="timeline-transition-handle timeline-transition-in" data-testid={`timeline-transition-in-${clip.id}`} title={clip.locked || track.locked ? '解锁片段或轨道后调整转场' : `转场入 ${transitionIn} 帧`} aria-label="转场入手柄" aria-disabled={clip.locked || track.locked || undefined} onPointerDown={beginTransition('in')} />}
     <span className="timeline-transition-handle timeline-transition-out" data-testid={`timeline-transition-out-${clip.id}`} title={clip.locked || track.locked ? '解锁片段或轨道后调整转场' : `转场出 ${transitionOut} 帧`} aria-label="转场出手柄" aria-disabled={clip.locked || track.locked || undefined} onPointerDown={beginTransition('out')} />
     <span className="timeline-trim-handle timeline-trim-left" aria-hidden="true" onPointerDown={(event) => { event.stopPropagation(); onPointerDown(event, clip, 'trim-left'); }} />
     <span className="timeline-trim-handle timeline-trim-right" aria-hidden="true" onPointerDown={(event) => { event.stopPropagation(); onPointerDown(event, clip, 'trim-right'); }} />
@@ -230,11 +236,15 @@ function KeyframeLane({clip, timeline, pxPerFrame, onSeek}: {clip: TimelineClip;
   </div>;
 }
 
-export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlayhead, selectedIds, onSelect, tool, onTool, snap, onSnap, rippleFollow, onRippleFollow, onApply, onSplitCaption, onInsertAt, diff, onToast, audioLevels = {}}: CanvasProps) {
+export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlayhead, selectedIds, onSelect, tool, onTool, snap, onSnap, rippleFollow, onRippleFollow, onApply, onSplitCaption, onEditTransition, onInsertAt, diff, onToast, audioLevels = {}}: CanvasProps) {
+  const cutPairs = useMemo(() => transitionCutPairs(timeline), [timeline]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({width: 900, scrollLeft: 0});
-  const [zoom, setZoom] = useState(1);
+  const [view, setView] = useState<{scale: number | null}>({scale: null});
+  const pendingAnchor = useRef<{frame: number; pixel: number} | null>(null);
+  const [timecodeDraft, setTimecodeDraft] = useState<string | null>(null);
+  const [timecodeError, setTimecodeError] = useState(false);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -252,20 +262,44 @@ export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlay
   useEffect(() => () => { dragCleanupRef.current?.(); trackResizeCleanup.current?.(); dragRef.current = null; }, []);
   const marqueeRef = useRef<{startX: number; startY: number; additive: boolean} | null>(null);
   const fps = timelineFps(timeline.timebase);
-  const duration = Math.max(1, timeline.duration_frames, ...timeline.tracks.flatMap((track) => track.clips.map(clipEnd)));
-  useEffect(() => {
+  const duration = useMemo(() => timeline.tracks.reduce((end, track) => track.clips.reduce((latest, clip) => Math.max(latest, clipEnd(clip)), end), Math.max(1, timeline.duration_frames)), [timeline]);
+  useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
-    const measure = () => setViewport((current) => ({...current, width: element.clientWidth}));
+    const measure = () => setViewport((current) => current.width === element.clientWidth ? current : {width: element.clientWidth, scrollLeft: element.scrollLeft});
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const basePxPerFrame = Math.max(0.22, (viewport.width - GUTTER - 24) / duration);
-  const pxPerFrame = basePxPerFrame * zoom;
-  const windowStart = Math.max(0, Math.floor((viewport.scrollLeft - GUTTER) / pxPerFrame) - 40);
-  const windowEnd = Math.min(duration, Math.ceil((viewport.scrollLeft + viewport.width) / pxPerFrame) + 40);
+  const geometry = useMemo(() => timelineViewportCoordinates(viewport.width, GUTTER, duration, view.scale), [viewport.width, duration, view]);
+  const {pxPerFrame, laneWidth, viewportWidth} = geometry;
+  const windowStart = Math.max(0, Math.floor(geometry.frameAt(viewport.scrollLeft - 32)));
+  const windowEnd = Math.min(duration, Math.ceil(geometry.frameAt(viewport.scrollLeft + viewportWidth + 32)));
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    const inner = innerRef.current;
+    const anchor = pendingAnchor.current;
+    if (!element || !inner || !anchor) return;
+    const targetScroll = geometry.scrollFor(anchor.frame, anchor.pixel);
+    let retries = 0;
+    let animationFrame = requestAnimationFrame(applyAnchor);
+    function applyAnchor() {
+      if (pendingAnchor.current !== anchor) return;
+      // WebView can still report the previous scroll range when the first zoom creates overflow.
+      const maxScroll = element!.scrollWidth - element!.clientWidth;
+      if (retries < 4 && (Math.abs(inner!.offsetWidth - geometry.contentWidth) > 1 || targetScroll > maxScroll + 1)) {
+        retries += 1;
+        animationFrame = requestAnimationFrame(applyAnchor);
+        return;
+      }
+      pendingAnchor.current = null;
+      element!.scrollLeft = targetScroll;
+      const scrollLeft = element!.scrollLeft;
+      setViewport(current => current.scrollLeft === scrollLeft ? current : {...current, scrollLeft});
+    }
+    return () => cancelAnimationFrame(animationFrame);
+  }, [geometry]);
   const tickFrames = chooseTick(pxPerFrame, fps);
   const ticks = useMemo(() => {
     const result: number[] = [];
@@ -278,6 +312,55 @@ export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlay
     .sort((left, right) => (left.frame ?? 0) - (right.frame ?? 0)), [timeline.markers, windowEnd, windowStart]);
   const primaryId = selectedIds[0] || '';
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedBounds = useMemo(() => {
+    if (!selectedSet.size) return null;
+    let start = Infinity, end = 0;
+    for (const track of timeline.tracks) for (const clip of track.clips) {
+      if (!selectedSet.has(clip.id)) continue;
+      start = Math.min(start, clip.start_frame);
+      end = Math.max(end, clipEnd(clip));
+    }
+    return start < end ? {start, end} : null;
+  }, [selectedSet, timeline.tracks]);
+
+  function setViewScale(scale: number | null, frame: number, pixel: number) {
+    pendingAnchor.current = {frame, pixel};
+    setView({scale});
+  }
+  function zoomBy(factor: number, pointerPixel?: number) {
+    const scrollLeft = scrollRef.current?.scrollLeft ?? viewport.scrollLeft;
+    const playheadPixel = playhead * pxPerFrame - scrollLeft;
+    const pixel = pointerPixel ?? (playheadPixel >= 0 && playheadPixel <= viewportWidth ? playheadPixel : viewportWidth / 2);
+    const frame = pointerPixel === undefined ? playhead : geometry.frameAt(scrollLeft + pixel);
+    const next = timelineViewportCoordinates(viewport.width, GUTTER, duration, pxPerFrame * factor).pxPerFrame;
+    if (next !== pxPerFrame) setViewScale(next === geometry.fitScale ? null : next, frame, pixel);
+  }
+  function fitSelection() {
+    if (!selectedBounds) return;
+    const {start, end} = selectedBounds;
+    setViewScale(Math.max(1, viewportWidth - 24) / (end - start), (start + end) / 2, viewportWidth / 2);
+  }
+  function seekAndReveal(frame: number) {
+    const element = scrollRef.current;
+    if (element) {
+      const pixel = frame * pxPerFrame - element.scrollLeft;
+      if (pixel < 0 || pixel > viewportWidth - 8) element.scrollLeft = geometry.scrollFor(frame, viewportWidth / 2);
+    }
+    onPlayhead(frame);
+  }
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    function zoomAtPointer(event: WheelEvent) {
+      if (!event.ctrlKey || !event.deltaY || dragRef.current) return;
+      const pixel = event.clientX - element!.getBoundingClientRect().left - element!.clientLeft - GUTTER;
+      if (pixel < 0 || pixel > viewportWidth) return;
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? 1.25 : 0.8, pixel);
+    }
+    element.addEventListener('wheel', zoomAtPointer, {passive: false});
+    return () => element.removeEventListener('wheel', zoomAtPointer);
+  }, [geometry, playhead, viewport.scrollLeft]);
 
   function nextTrackID(kind: 'video' | 'audio' | 'subtitle') {
     const prefix = kind === 'video' ? 'V' : kind === 'audio' ? 'A' : 'S';
@@ -348,21 +431,28 @@ export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlay
     const sizes = density === 'compact' ? {video: 44, audio: 46, subtitle: 38} : density === 'high' ? {video: 72, audio: 72, subtitle: 58} : {video: 54, audio: 56, subtitle: 46};
     void onApply(timeline.tracks.map((track) => ({op: 'set_track_height', track_id: track.id, height: sizes[track.kind as keyof typeof sizes] ?? 48})));
   }
-  function frameAtClientX(clientX: number) {
+  function positionAtClientX(clientX: number) {
     const rect = innerRef.current?.getBoundingClientRect();
     if (!rect) return 0;
-    return clamp(Math.round((clientX - rect.left - GUTTER) / pxPerFrame), 0, duration);
+    return geometry.frameAt(clientX - rect.left - GUTTER);
   }
-  function snapFrame(frame: number, ignoreId?: string) {
-    if (!snap) return frame;
-    let best = frame;
-    let bestDistance = 8;
-    const candidates = [0, playhead, ...timeline.tracks.flatMap((track) => track.clips.filter((clip) => clip.id !== ignoreId).flatMap((clip) => [clip.start_frame, clipEnd(clip)]))];
-    for (const candidate of candidates) {
-      const distance = Math.abs(candidate - frame);
-      if (distance < bestDistance) { best = candidate; bestDistance = distance; }
+  function frameAtClientX(clientX: number) {
+    return Math.round(positionAtClientX(clientX));
+  }
+  function snapTargets(ignored?: ReadonlySet<string>) {
+    const targets = [0, playhead];
+    for (const track of timeline.tracks) for (const clip of track.clips) {
+      if (!ignored?.has(clip.id)) targets.push(clip.start_frame, clipEnd(clip));
     }
-    return best;
+    return targets;
+  }
+  function dropMedia(event: React.DragEvent, trackId: string) {
+    event.preventDefault();
+    const artifactId = event.dataTransfer.getData('application/x-himind-artifact');
+    if (!artifactId) return;
+    const position = positionAtClientX(event.clientX);
+    const frame = snap ? snapTimelineDelta(position, pxPerFrame, [0], snapTargets(), 0) : Math.round(position);
+    onInsertAt?.(trackId, frame, artifactId);
   }
   function splitClipAtFrame(clip: TimelineClip, frame: number) {
     const plan = planClipSplit(timeline, clip.id, frame);
@@ -382,25 +472,46 @@ export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlay
     if ((tool === 'trim' || tool === 'ripple') && mode === 'move') mode = 'trim-right';
     if (event.shiftKey || event.metaKey || event.ctrlKey) {
       const next = selectedSet.has(clip.id) ? selectedIds.filter((id) => id !== clip.id) : [...selectedIds, clip.id];
-      onSelect(next, clip.id);
+      onSelect(next, next.includes(clip.id) ? clip.id : next[0]);
       return;
     }
-    onSelect([clip.id], clip.id);
+    const keepSelection = mode === 'move' && selectedSet.has(clip.id) && selectedIds.length > 1;
+    if (!keepSelection) onSelect([clip.id], clip.id);
     const track = timeline.tracks.find((item) => item.id === clip.track_id);
-    if (clip.locked || track?.locked || (tool === 'ripple' && track?.clips.some((item) => item.id !== clip.id && item.start_frame >= clipEnd(clip) && item.locked))) {
-      onToast?.('操作会影响已锁定片段，请先解锁。');
-      return;
+    const moveIds = new Set(keepSelection ? selectedIds : [clip.id]);
+    let earliest = clip.start_frame;
+    let locked = clip.locked || track?.locked || (tool === 'ripple' && track?.clips.some((item) => item.id !== clip.id && item.start_frame >= clipEnd(clip) && item.locked));
+    if (mode === 'move') {
+      const groups = new Set<string>();
+      for (const lane of timeline.tracks) for (const item of lane.clips) {
+        if (moveIds.has(item.id) && item.linked_group) groups.add(item.linked_group);
+      }
+      for (const lane of timeline.tracks) for (const item of lane.clips) {
+        if (!moveIds.has(item.id) && !(item.linked_group && groups.has(item.linked_group))) continue;
+        moveIds.add(item.id);
+        earliest = Math.min(earliest, item.start_frame);
+        locked ||= lane.locked || item.locked;
+      }
     }
+    const moveEdges = [clip.start_frame, clipEnd(clip)];
+    const moveTargets = snap && mode === 'move' && !locked ? snapTargets(moveIds) : [];
     dragCleanupRef.current?.();
-    const state: DragState = {clipId: clip.id, trackId: clip.track_id, mode, startX: event.clientX, originalStart: clip.start_frame, originalDuration: clip.duration_frames, delta: 0, ripple: tool === 'ripple'};
+    const state: DragState = {clipId: clip.id, trackId: clip.track_id, mode, startX: event.clientX, originalStart: clip.start_frame, originalDuration: clip.duration_frames, delta: 0, ripple: tool === 'ripple', moveIds};
+    const startScroll = scrollRef.current?.scrollLeft ?? 0;
+    let started = false;
     dragRef.current = state;
-    setDragPreview({...state});
     const clear = () => { dragCleanupRef.current = null; dragRef.current = null; setDragPreview(null); };
     dragCleanupRef.current = bindPointerGesture({target: event.currentTarget as HTMLElement, pointerId: event.pointerId, kind: 'clip-drag', move: moveEvent => {
       const current = dragRef.current;
       if (!current) return;
-      let delta = Math.round((moveEvent.clientX - current.startX) / pxPerFrame);
-      if (current.mode === 'move') delta = Math.max(-current.originalStart, snapFrame(current.originalStart + delta, current.clipId) - current.originalStart);
+      const movement = moveEvent.clientX - current.startX + (scrollRef.current?.scrollLeft ?? startScroll) - startScroll;
+      if (!started && Math.abs(movement) < 4) return;
+      if (!started && locked) onToast?.('操作会影响已锁定片段，请先解锁。');
+      started = true;
+      if (locked) return;
+      const rawDelta = movement / pxPerFrame;
+      let delta = Math.round(rawDelta);
+      if (current.mode === 'move') delta = snapTimelineDelta(rawDelta, pxPerFrame, moveEdges, moveTargets, -earliest);
       if (current.mode === 'trim-left') delta = clamp(delta, -current.originalStart, current.originalDuration - 1);
       if (current.mode === 'trim-right') delta = clamp(delta, 1 - current.originalDuration, Math.max(1, duration - clipEnd(clip)));
       current.delta = delta;
@@ -408,8 +519,9 @@ export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlay
     }, cancel: clear, commit: () => {
       const current = dragRef.current;
       clear();
+      if (!started && keepSelection) onSelect([clip.id], clip.id);
       if (!current || current.delta === 0) return;
-      if (current.mode === 'move') void onApply([{op: 'move', track_id: current.trackId, clip_id: current.clipId, at_frame: Math.max(0, current.originalStart + current.delta)}]);
+      if (current.mode === 'move') void onApply([{op: 'move', track_id: current.trackId, clip_id: current.clipId, clip_ids: [...moveIds], at_frame: current.originalStart + current.delta}]);
       else void onApply([{op: 'trim_edge', track_id: current.trackId, clip_id: current.clipId, edge: current.mode === 'trim-left' ? 'left' : 'right', delta_frames: current.delta, ripple: current.ripple}]);
     }});
   }
@@ -480,15 +592,16 @@ export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlay
       else if (key === 'c') { event.preventDefault(); onTool('blade'); }
       else if (key === 't') { event.preventDefault(); onTool('trim'); }
       else if (key === 'r') { event.preventDefault(); onTool('ripple'); }
-      else if (key === '+' || key === '=') { event.preventDefault(); setZoom((value) => clamp(value * 1.25, 0.5, 12)); }
-      else if (key === '-') { event.preventDefault(); setZoom((value) => clamp(value / 1.25, 0.5, 12)); }
-      else if (key === 'f') { event.preventDefault(); setZoom(1); }
+      else if (key === '+' || key === '=') { event.preventDefault(); zoomBy(1.25); }
+      else if (key === '-') { event.preventDefault(); zoomBy(0.8); }
+      else if (key === 'f') { event.preventDefault(); if (event.shiftKey) fitSelection(); else setViewScale(null, 0, 0); }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onTool]);
+  }, [onTool, geometry, playhead, selectedBounds, viewport.scrollLeft]);
   const topLine = GUTTER + playhead * pxPerFrame;
   const menuClip = menu?.clip;
+  const menuCut = cutPairs.find(pair => pair.right.id === menuClip?.id);
   const menuIds = menuClip ? selectedIds.includes(menuClip.id) ? selectedIds : [menuClip.id] : [];
   const menuDelete = planClipDelete(timeline, menuIds);
   const menuRippleDelete = planClipDelete(timeline, menuIds, true, rippleFollow);
@@ -505,17 +618,33 @@ export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlay
       <div className="timeline-tool-spacer" />
       <button type="button" className="timeline-tool" data-active={snap} aria-pressed={snap} onClick={() => onSnap(!snap)} title="吸附 (N)"><Magnet size={13} /><span>吸附</span></button>
       <button type="button" className="timeline-tool" data-testid="timeline-ripple-follow" data-active={rippleFollow} aria-pressed={rippleFollow} aria-label="字幕和音效跟随波纹删除" onClick={() => onRippleFollow(!rippleFollow)} title={rippleFollowScope}><Link2 size={13} /><span>字幕和音效跟随</span></button>
-      <button type="button" className="timeline-tool" onClick={() => setZoom((value) => clamp(value / 1.25, 0.5, 12))} title="缩小" aria-label="缩小"><ZoomOut size={13} /></button>
-      <span className="timeline-zoom-label">{Math.round(zoom * 100)}%</span>
-      <button type="button" className="timeline-tool" onClick={() => setZoom((value) => clamp(value * 1.25, 0.5, 12))} title="放大" aria-label="放大"><ZoomIn size={13} /></button>
-      <button type="button" className="timeline-tool" onClick={() => setZoom(1)} title="适应" aria-label="适应时间轴"><ChevronDown size={13} /></button>
-      <span className="timeline-canvas-stats">{visibleClips.length}/{timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0)} 个片段 · {timecode(playhead, fps)}</span>
+      <button type="button" className="timeline-tool" onClick={() => zoomBy(0.8)} title="缩小 (-)" aria-label="缩小" disabled={pxPerFrame === geometry.fitScale}><ZoomOut size={13} /></button>
+      <button type="button" className="timeline-tool" onClick={() => zoomBy(1.25)} title="放大 (+)" aria-label="放大"><ZoomIn size={13} /></button>
+      <button type="button" className="timeline-tool" onClick={() => setViewScale(null, 0, 0)} title="适应全片 (F)" aria-label="适应全片"><Maximize2 size={13} /></button>
+      <button type="button" className="timeline-tool" onClick={fitSelection} title="适应选区 (Shift+F)" aria-label="适应选区" disabled={!selectedBounds}><Focus size={13} /></button>
+      <input className="timeline-jump-timecode" data-testid="timeline-jump-timecode" aria-label="跳转到时码" aria-invalid={timecodeError || undefined} title="跳转到时码（小时:分钟:秒:帧）" spellCheck={false} value={timecodeDraft ?? timecode(playhead, fps)} onFocus={event => event.currentTarget.select()} onChange={event => {setTimecodeError(false); setTimecodeDraft(event.target.value);}} onBlur={() => {setTimecodeDraft(null); setTimecodeError(false);}} onKeyDown={event => {
+        if (event.key === 'Escape') { event.currentTarget.blur(); return; }
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        const frame = timelineFrameFromTimecode(event.currentTarget.value, fps);
+        if (frame === null || frame > duration) {setTimecodeError(true); onToast?.(`请输入有效时码（00:00:00:00 至 ${timecode(duration, fps)}）。`); return;}
+        seekAndReveal(frame);
+        event.currentTarget.blur();
+      }} />
+      <span className="timeline-canvas-stats">{visibleClips.length}/{timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0)} 个片段</span>
     </div>
     <div className="timeline-canvas-scroll" ref={scrollRef} onScroll={(event) => { const scrollLeft = event.currentTarget.scrollLeft; setViewport((current) => ({...current, scrollLeft})); }}>
-      <div className="timeline-canvas-inner" ref={innerRef} style={{width: GUTTER + duration * pxPerFrame + 24, minHeight: '100%'}} onPointerDown={(event) => { if (event.target === event.currentTarget) beginMarquee(event); }}>
+      <div className="timeline-canvas-inner" ref={innerRef} style={{width: geometry.contentWidth, minHeight: '100%'}} onPointerDown={(event) => { if (event.target === event.currentTarget) beginMarquee(event); }}>
         <div className="timeline-canvas-ruler-row" data-testid="timeline-ruler-row">
           <div className="timeline-canvas-gutter"><span>轨道</span><button type="button" className="timeline-track-add" data-testid="timeline-track-add" title="添加轨道" aria-label="添加轨道" onClick={() => setTrackMenuOpen((value) => !value)}><Plus size={11} /></button></div>
-          <div className="timeline-canvas-ruler" style={{width: duration * pxPerFrame}} onPointerDown={beginRuler} role="slider" aria-label="播放头" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={playhead} tabIndex={0}>
+          <div className="timeline-canvas-ruler" style={{width: laneWidth}} onPointerDown={beginRuler} role="slider" aria-label="播放头" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={playhead} aria-valuetext={timecode(playhead, fps)} tabIndex={0} onKeyDown={event => {
+            if (event.target !== event.currentTarget) return;
+            const frame = {Home: 0, End: duration, ArrowLeft: playhead - 1, ArrowRight: playhead + 1}[event.key];
+            if (frame === undefined) return;
+            event.preventDefault();
+            event.stopPropagation();
+            seekAndReveal(clamp(frame, 0, duration));
+          }}>
             {ticks.map((frame) => <span key={frame} className="timeline-canvas-tick" style={{left: frame * pxPerFrame}}>{rulerLabel(frame, fps)}</span>)}
             {lyricMarkers.map((marker, index) => <button key={marker.id || `lyric-${index}`} type="button" className="timeline-lyric-marker" style={{left: (marker.frame ?? 0) * pxPerFrame}} title={`歌词 ${timecode(marker.frame ?? 0, fps)} · ${marker.label || ''}`} aria-label={`跳到歌词 ${marker.label || index + 1}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onPlayhead(marker.frame ?? 0); }}><span>{marker.label || `歌词 ${index + 1}`}</span></button>)}
             <span className="timeline-canvas-playhead-handle" data-testid="timeline-playhead-handle" style={{left: playhead * pxPerFrame}} title={timecode(playhead, fps)} />
@@ -531,23 +660,38 @@ export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlay
                 <input type="color" value={track.color || defaultTrackColor(track.kind)} onChange={(event) => setTrackState(track, {color: event.target.value})} aria-label="轨道颜色" />
               </label>
               <div className="timeline-track-main">
-                {editingTrackId === track.id ? <input className="timeline-track-name-input" autoFocus value={editingName} onChange={(event) => setEditingName(event.target.value)} onBlur={() => commitTrackName(track)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitTrackName(track); } else if (event.key === 'Escape') { setEditingTrackId(''); } }} /> : <span className="timeline-track-name" title="双击重命名" onDoubleClick={() => { setEditingTrackId(track.id); setEditingName(track.name || track.id); }}>{track.name || (track.role === 'text' ? '文本轨道' : track.id)}</span>}
+                {editingTrackId === track.id ? <input className="timeline-track-name-input" aria-label="轨道名称" autoFocus value={editingName} onChange={(event) => setEditingName(event.target.value)} onBlur={() => commitTrackName(track)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitTrackName(track); } else if (event.key === 'Escape') { setEditingTrackId(''); } }} /> : <span className="timeline-track-name" title={`${track.name || track.id}（双击重命名）`} onDoubleClick={() => { setEditingTrackId(track.id); setEditingName(track.name || track.id); }}>{track.name || (track.role === 'text' ? '文本轨道' : track.id)}</span>}
                 {track.kind === 'audio' ? <div className="timeline-track-volume-row" title={`轨道音量 ${volumeDraft[track.id] ?? track.volume_db ?? 0} dB`}>
                   <input type="range" min={-60} max={12} step={1} value={volumeDraft[track.id] ?? track.volume_db ?? 0} onChange={(event) => setVolumeDraft((current) => ({...current, [track.id]: Number(event.target.value)}))} onPointerUp={() => commitVolume(track)} onBlur={() => commitVolume(track)} onKeyUp={() => commitVolume(track)} aria-label="轨道音量" />
                   <span>{volumeDraft[track.id] ?? track.volume_db ?? 0}</span>
                 </div> : null}
-                <span className="timeline-track-kind" title={`${track.name || roleLabel(track.role)} · ${roleLabel(track.role)}`}>{track.name ? `${track.name} · ` : ''}{roleLabel(track.role)}{track.kind === 'audio' && track.volume_db ? <em className="timeline-track-gain">{track.volume_db > 0 ? '+' : ''}{track.volume_db}dB</em> : null}</span>
+                <span className="timeline-track-kind">{roleLabel(track.role)}{track.kind === 'audio' && track.volume_db ? <em className="timeline-track-gain">{track.volume_db > 0 ? '+' : ''}{track.volume_db}dB</em> : null}</span>
               </div>
               {track.kind === 'audio' ? <span className="timeline-track-meter" title={`电平 ${Math.round((audioLevels[track.id] ?? 0) * 100)}%`}><span style={{height: `${Math.max(2, Math.round((audioLevels[track.id] ?? 0) * 100))}%`}} /></span> : null}
-              <div className="timeline-track-controls">
+              <div className="timeline-track-controls" role="group" aria-label={(track.name || track.id) + '轨道操作'}>
                 <button type="button" className="timeline-track-btn" data-active={track.muted} title={track.kind === 'audio' ? (track.muted ? '取消静音' : '静音轨道') : (track.muted ? '显示轨道' : '隐藏轨道')} aria-label={track.kind === 'audio' ? '静音轨道' : '隐藏轨道'} aria-pressed={Boolean(track.muted)} onClick={() => setTrackState(track, {muted: !track.muted})}>{track.kind === 'audio' ? (track.muted ? <VolumeX size={11} /> : <Volume2 size={11} />) : (track.muted ? <EyeOff size={11} /> : <Eye size={11} />)}</button>
-                {track.kind === 'audio' ? <button type="button" className="timeline-track-btn timeline-track-btn-solo" data-active={track.solo} title={track.solo ? '取消独奏（独奏覆盖静音）' : '独奏（覆盖静音）'} aria-label="Solo" aria-pressed={Boolean(track.solo)} onClick={() => setTrackState(track, {solo: !track.solo})}>S</button> : null}
-                <button type="button" className="timeline-track-btn" data-active={track.locked} title={track.locked ? '解锁轨道' : '锁定轨道'} aria-label="锁定轨道" onClick={() => setTrackState(track, {locked: !track.locked})}>{track.locked ? <Lock size={11} /> : <Unlock size={11} />}</button>
+                {track.kind === 'audio' ? <button type="button" className="timeline-track-btn timeline-track-btn-solo" data-active={track.solo} title={track.solo ? '取消独奏（独奏覆盖静音）' : '独奏（覆盖静音）'} aria-label="独奏轨道" aria-pressed={Boolean(track.solo)} onClick={() => setTrackState(track, {solo: !track.solo})}>S</button> : null}
+                <button type="button" className="timeline-track-btn" data-active={track.locked} title={track.locked ? '解锁轨道' : '锁定轨道'} aria-label="锁定轨道" aria-pressed={Boolean(track.locked)} onClick={() => setTrackState(track, {locked: !track.locked})}>{track.locked ? <Lock size={11} /> : <Unlock size={11} />}</button>
               </div>
               <span className="timeline-track-resize" title="拖动调整轨道高度" onPointerDown={(event) => beginTrackResize(event, track, rowHeight)} />
             </div>
-            <div className="timeline-canvas-lane" style={{left: GUTTER, width: duration * pxPerFrame}} onPointerDown={beginMarquee} onContextMenu={(event) => { event.preventDefault(); setMenu({x: event.clientX, y: event.clientY, track, frame: frameAtClientX(event.clientX)}); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }} onDrop={(event) => { event.preventDefault(); const artifactId = event.dataTransfer.getData('application/x-himind-artifact'); if (artifactId) onInsertAt?.(track.id, frameAtClientX(event.clientX), artifactId); }}>
-              {track.clips.filter((clip) => clipEnd(clip) >= windowStart && clip.start_frame <= windowEnd).map((clip) => <ClipView key={clip.id} clip={clip} track={track} timeline={timeline} artifacts={artifacts} workspace={workspace} pxPerFrame={pxPerFrame} selected={selectedSet.has(clip.id)} primary={primaryId === clip.id} diff={diff} dragPreview={dragPreview} onPointerDown={beginClipPointer} onSelect={onSelect} onContextMenu={(event, target) => { if (!selectedIds.includes(target.id)) onSelect([target.id], target.id); setMenu({x: event.clientX, y: event.clientY, clip: target, track, frame: frameAtClientX(event.clientX)}); }} onTransition={(edge, frames) => { const transition = frames > 0 ? {type: 'fade', duration_frames: frames} : undefined; const patch = edge === 'in' ? {transition_in: transition} : {transition_out: transition}; void onApply([{op: 'update_clip', track_id: clip.track_id, clip_id: clip.id, clip: {...clip, ...patch}}]); }} onSeek={onPlayhead} />)}
+            <div className="timeline-canvas-lane" style={{left: GUTTER, width: laneWidth}} onPointerDown={beginMarquee} onContextMenu={(event) => { event.preventDefault(); setMenu({x: event.clientX, y: event.clientY, track, frame: frameAtClientX(event.clientX)}); }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }} onDrop={(event) => dropMedia(event, track.id)}>
+              {track.clips.filter((clip) => clipEnd(clip) >= windowStart && clip.start_frame <= windowEnd).map((clip) => <ClipView key={clip.id} clip={clip} track={track} timeline={timeline} artifacts={artifacts} workspace={workspace} pxPerFrame={pxPerFrame} selected={selectedSet.has(clip.id)} primary={primaryId === clip.id} diff={diff} dragPreview={dragPreview} onPointerDown={beginClipPointer} onSelect={onSelect} onContextMenu={(event, target) => { if (!selectedIds.includes(target.id)) onSelect([target.id], target.id); setMenu({x: event.clientX, y: event.clientY, clip: target, track, frame: frameAtClientX(event.clientX)}); }} onTransition={(edge, frames) => {
+                const transition = frames > 0 ? {type: 'fade', duration_frames: frames} : undefined;
+                const patch = edge === 'in' ? {transition_in: transition} : {transition_out: transition};
+                void onApply([{op: 'update_clip', track_id: clip.track_id, clip_id: clip.id, clip: {...clip, ...patch}}]);
+              }} onSeek={onPlayhead} />)}
+              {onEditTransition && cutPairs.filter(pair => pair.track.id === track.id && pair.right.start_frame >= windowStart && pair.right.start_frame <= windowEnd).map(({left, right}) => {
+                const edge = right.transition_in;
+                const active = Boolean(edge && (!edge.alignment || edge.from_clip_id === left.id));
+                if (!active && !selectedSet.has(right.id) && !selectedSet.has(left.id)) return null;
+                const {before, after} = transitionWindow(active ? edge?.duration_frames ?? 0 : 0, edge?.alignment);
+                const label = `${active ? transitionEffect(edge?.type ?? '').label : '添加转场'} · ${timecode(right.start_frame, fps)}`;
+                return <div className="timeline-cut-transition-marker" key={right.id} style={{left: right.start_frame * pxPerFrame}} data-active={active}>
+                  {active && <span aria-hidden="true" style={{left: -before * pxPerFrame, width: (before + after) * pxPerFrame}} />}
+                  <button type="button" title={label} aria-label={label} disabled={track.locked || left.locked || right.locked} onPointerDown={event => event.stopPropagation()} onClick={() => onEditTransition(right.id)} onContextMenu={event => {event.preventDefault(); event.stopPropagation(); setMenu({x: event.clientX, y: event.clientY, clip: right, track, frame: right.start_frame});}}><Sparkles size={13} /></button>
+                </div>;
+              })}
               {selectedIds.map((id) => { const clip = track.clips.find((item) => item.id === id); return clip ? <KeyframeLane key={`kf-${id}`} clip={clip} timeline={timeline} pxPerFrame={pxPerFrame} onSeek={onPlayhead} /> : null; })}
               {selectedIds.length === 1 ? track.clips.filter((clip) => clip.id === selectedIds[0]).map((clip) => { const bounds = previewClipBounds(clip, dragPreview); return <span key={clip.id} className="timeline-selection-band" style={{left: bounds.start * pxPerFrame, width: Math.max(12, bounds.duration * pxPerFrame)}} />; }) : null}
             </div>
@@ -569,6 +713,7 @@ export function TimelineCanvas({timeline, artifacts, workspace, playhead, onPlay
     {menu ? <div ref={menuRef} className="timeline-context-menu" data-testid="timeline-context-menu" style={{left: menu.x, top: menu.y}} onPointerDown={(event) => event.stopPropagation()} role="menu" aria-label="时间轴操作">
       <div className="timeline-context-title">{menuClip ? friendlyClipName(menuClip.id, artifacts.find((item) => item.artifact_id === menuClip.media_id)?.kind, Math.max(0, timeline.tracks.flatMap((item) => item.clips).findIndex((item) => item.id === menuClip.id)), artifacts.find((item) => item.artifact_id === menuClip.media_id)?.title) : menu.track ? `${menu.track.name || roleLabel(menu.track.role)} · ${timecode(menu.frame, fps)}` : '时间轴'}</div>
       {menuClip ? <>
+        {menuCut && onEditTransition && <button type="button" role="menuitem" disabled={menuCut.track.locked || menuCut.left.locked || menuCut.right.locked} onClick={() => {setMenu(null); onEditTransition(menuCut.right.id);}}>编辑转场…</button>}
         <button type="button" role="menuitem" disabled={!planClipSplit(timeline, menuClip.id, playhead).command} title={planClipSplit(timeline, menuClip.id, playhead).reason || '在播放头分割当前片段'} onClick={() => { setMenu(null); splitClipAtFrame(menuClip, playhead); }}>在播放头分割</button>
         <button type="button" role="menuitem" disabled={!menuDelete.commands.length} title={menuDelete.reason || '删除所选片段，保留空隙（Delete）'} onClick={() => deleteFromMenu()}>删除（留空）</button>
         <button type="button" role="menuitem" disabled={!menuRippleDelete.commands.length} title={menuRippleDelete.reason || `波纹删除（Shift+Delete）：${menuRippleDelete.commands[0]?.ripple_follow ? rippleFollowScope : rippleDeleteScope}`} onClick={() => deleteFromMenu(true)}>波纹删除</button>

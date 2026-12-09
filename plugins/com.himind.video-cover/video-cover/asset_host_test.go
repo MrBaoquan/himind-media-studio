@@ -16,8 +16,8 @@ func setupCoverAssetHost(t *testing.T) {
 	t.Helper()
 	cwd, _ := os.Getwd()
 	packs := []map[string]any{}
-	for _, id := range []string{"wanmei-shiguang-cover", "yilu-art-cover"} {
-		dir := filepath.Clean(filepath.Join(cwd, "../../..", "asset-packs", id, "1.0.0"))
+	for _, version := range []string{"1.1.0", "1.2.0"} {
+		dir := filepath.Clean(filepath.Join(cwd, "../../..", "asset-packs", "yilu-art-cover", version))
 		data, err := os.ReadFile(filepath.Join(dir, "asset-pack.json"))
 		if err != nil {
 			t.Fatal(err)

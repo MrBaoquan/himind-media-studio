@@ -11,6 +11,7 @@ export function WorkspaceRail({
   creatives,
   artifacts,
   selectedId,
+  selectedWorkspace,
   selectedCreativeId,
   selectedArtifactId,
   query,
@@ -26,12 +27,13 @@ export function WorkspaceRail({
   creatives: CreativeSummary[];
   artifacts: Artifact[];
   selectedId: string | null;
+  selectedWorkspace?: string;
   selectedCreativeId: string | null;
   selectedArtifactId: string | null;
   query: string;
   onQuery: (value: string) => void;
   loading: boolean;
-  onSelectProject: (id: string) => void;
+  onSelectProject: (id: string, workspaceRoot?: string) => void;
   onOpenCreative: (creative: CreativeSummary) => void;
   onSelectArtifact: (artifact: Artifact) => void;
   onOpenStyleLibrary: () => void;
@@ -61,7 +63,7 @@ export function WorkspaceRail({
       <div className="min-h-0 flex-1 overflow-auto px-2 pb-3">
         <RailSection title="项目" icon={<FolderKanban size={11} />} count={visibleProjects.length}>
           {loading ? <div className="px-2 py-3 text-[10.5px]" style={{color: 'var(--fg-dim)'}}>正在读取项目…</div> : visibleProjects.length ? visibleProjects.map((project) => (
-            <button key={project.id} type="button" className="nav-item" data-active={project.id === selectedId} onClick={() => onSelectProject(project.id)} title={friendlyProjectName(project.name, project.id, project.template_id)}>
+            <button key={JSON.stringify([project.workspace_root, project.id])} type="button" className="nav-item" data-active={project.id === selectedId && (!selectedWorkspace || !project.workspace_root || project.workspace_root === selectedWorkspace)} onClick={() => onSelectProject(project.id, project.workspace_root)} title={friendlyProjectName(project.name, project.id, project.template_id)}>
               <Film size={12} className="shrink-0 opacity-70" />
               <span className="min-w-0 flex-1 truncate">{friendlyProjectName(project.name, project.id, project.template_id)}</span>
               {project.mode === 'code' ? <span className="badge shrink-0">代码</span> : null}

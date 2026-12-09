@@ -22,9 +22,10 @@ func timelineReframeCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams("fit_mode must be cover or contain")
 	}
 	doc.Canvas = timelineCanvas{Width: width, Height: height}
+	primary := primaryVideoTrack(doc)
 	changed := 0
 	for trackIndex := range doc.Tracks {
-		if doc.Tracks[trackIndex].Kind != "video" {
+		if primary == nil || doc.Tracks[trackIndex].ID != primary.ID {
 			continue
 		}
 		for clipIndex := range doc.Tracks[trackIndex].Clips {
@@ -33,8 +34,10 @@ func timelineReframeCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			if clip.Transform != nil {
 				transform = *clip.Transform
 			}
+			if transform.Fit == fit {
+				continue
+			}
 			transform.Fit = fit
-			transform.Scale = 1
 			clip.Transform = &transform
 			changed++
 		}

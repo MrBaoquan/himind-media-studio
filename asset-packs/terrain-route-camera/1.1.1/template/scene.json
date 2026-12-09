@@ -1,0 +1,18 @@
+{
+  "schema": "himind.video.terrain-route.v1",
+  "era": "示意",
+  "title": "山间路线",
+  "note": "模板示意 · 使用项目核对后的地点与地形",
+  "camera": {
+    "from": {"lon": 0, "lat": -0.25, "span": 1350},
+    "to": {"lon": 0.22, "lat": 0.2, "span": 900},
+    "move": [0.55, 6.4],
+    "tilt": {"pitch": 22, "roll": -2.8, "enter": [0.8, 3.4], "exit": [4.3, 6.4]}
+  },
+  "sites": [
+    {"id": "start", "label": "河谷", "lon": -0.4, "lat": -0.55, "arrive": 0, "hide": 4.6},
+    {"id": "turn", "label": "山口", "lon": 0, "lat": 0.08, "depart": 0.85, "arrive": 2.9},
+    {"id": "end", "label": "山间营地", "lon": 0.5, "lat": 0.55, "depart": 3.2, "arrive": 5.6, "approximate": true}
+  ],
+  "hold": {"value": "3", "unit": "处", "detail": "在这里放一条经过核对的尾帧信息", "at": 5.8}
+}

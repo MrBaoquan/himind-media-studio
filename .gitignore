@@ -55,6 +55,8 @@ r213-ui-verification-project/
 # Local Agent acceptance state and run logs
 .himind/
 .himind-artifacts/
+.himind-temp/
+/output/
 *.log
 candidate-*.json
 candidate-*.png

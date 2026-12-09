@@ -19,15 +19,17 @@ type PreviewLayer struct {
 }
 
 type coverLayers struct {
-	base  *image.RGBA
-	title *image.RGBA
-	brand *image.RGBA
+	base   *image.RGBA
+	title  *image.RGBA
+	detail *image.RGBA
+	brand  *image.RGBA
 }
 
 func newCoverLayers(canvas *image.RGBA, preview bool) coverLayers {
 	layers := coverLayers{base: canvas}
 	if preview {
 		layers.title = image.NewRGBA(canvas.Bounds())
+		layers.detail = image.NewRGBA(canvas.Bounds())
 		layers.brand = image.NewRGBA(canvas.Bounds())
 	}
 	return layers
@@ -40,6 +42,9 @@ func (p coverLayers) text(role string) *image.RGBA {
 	if role == "brand" {
 		return p.brand
 	}
+	if role == "detail" {
+		return p.detail
+	}
 	return p.title
 }
 
@@ -51,7 +56,7 @@ func (p coverLayers) finish() ([]PreviewLayer, error) {
 	for _, layer := range []struct {
 		role string
 		img  *image.RGBA
-	}{{"title", p.title}, {"brand", p.brand}} {
+	}{{"title", p.title}, {"detail", p.detail}, {"brand", p.brand}} {
 		data, err := imageDataURL(layer.img, "png")
 		if err != nil {
 			return nil, err

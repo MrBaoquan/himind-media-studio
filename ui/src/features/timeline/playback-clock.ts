@@ -22,9 +22,22 @@ export function syncPreviewMedia(media: Pick<HTMLMediaElement, 'currentTime' | '
 }
 
 /** Non-drop-frame labels use an integer nominal frame count; seconds use num / den. */
+function nominalFramesPerSecond(fps: number) {
+  return Math.max(1, Math.round(Number.isFinite(fps) && fps > 0 ? fps : 30));
+}
+
 export function timelineTimecode(frame: number, fps: number) {
-  const nominal = Math.max(1, Math.round(Number.isFinite(fps) && fps > 0 ? fps : 30));
+  const nominal = nominalFramesPerSecond(fps);
   const total = Math.max(0, Math.round(Number.isFinite(frame) ? frame : 0));
   const seconds = Math.floor(total / nominal), ff = total % nominal;
   return `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}:${String(ff).padStart(2, '0')}`;
+}
+
+export function timelineFrameFromTimecode(input: string, fps: number) {
+  const parts = input.trim().split(/[:：]/);
+  if (parts.length < 2 || parts.length > 4 || parts.some(part => !/^\d+$/.test(part))) return null;
+  const [hours, minutes, seconds, frames = 0] = (parts.length === 2 ? ['0', ...parts] : parts).map(Number);
+  const nominal = nominalFramesPerSecond(fps);
+  const total = ((hours * 60 + minutes) * 60 + seconds) * nominal + frames;
+  return minutes < 60 && seconds < 60 && frames < nominal && Number.isSafeInteger(total) ? total : null;
 }

@@ -1,0 +1,14 @@
+{
+  "title": "一座小镇的变化",
+  "duration_seconds": 5,
+  "canvas": {"width": 540, "height": 960, "fps": 30},
+  "style_id": "culture-ink",
+  "data": {
+    "source": "虚构事件 · 样片示例",
+    "events": [
+      {"year": 2004, "title": "渡口启用"},
+      {"year": 2012, "title": "新桥通行"},
+      {"year": 2024, "title": "滨水步道开放"}
+    ]
+  }
+}

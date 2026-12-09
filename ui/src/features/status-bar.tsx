@@ -1,24 +1,23 @@
-import {Activity, Boxes, Flag, ShieldCheck} from 'lucide-react';
+import {Activity, Boxes, Film, ShieldCheck} from 'lucide-react';
 import type {ProjectDetail} from '../types';
 import {humanizeJobStatus} from '../utils/userFacing';
-import {activeProductionJob, completedStageCount, qaStatusView, videoArtifacts} from '../utils/project-status';
+import {activeProductionJob, qaStatusView, videoArtifacts} from '../utils/project-status';
 
 export function StatusBar({
   detail,
   hosted,
-  stageDone,
+  timelineRevision,
   contextLabel,
 }: {
   detail: ProjectDetail | null;
   hosted: boolean;
-  stageDone: Record<string, boolean>;
+  timelineRevision?: number;
   contextLabel?: string;
 }) {
   const job = activeProductionJob(detail?.jobs ?? []);
   const videos = videoArtifacts(detail?.artifacts ?? []);
   const qa = qaStatusView(videos);
   const qaColor = qa.tone === 'ok' ? 'var(--ok)' : qa.tone === 'warn' ? 'var(--warn)' : qa.tone === 'err' ? 'var(--err)' : 'var(--fg-dim)';
-  const doneStages = completedStageCount(stageDone);
 
   return (
     <footer
@@ -31,16 +30,16 @@ export function StatusBar({
       </span>
       <span className="flex items-center gap-1.5">
         <Boxes size={11} />
-        成片 {videos.length}
+        成片记录 {videos.length}
       </span>
       <span className="flex items-center gap-1.5" style={{color: qaColor}}>
         <ShieldCheck size={11} />
-        成片检查 {qa.label}
+        最近成片检查 {qa.label}
       </span>
-      <span className="flex items-center gap-1.5">
-        <Flag size={11} />
-        已就绪 {detail ? `${doneStages}/6` : '—'}
-      </span>
+      {timelineRevision !== undefined && <span className="flex items-center gap-1.5">
+        <Film size={11} />
+        时间线第 {timelineRevision} 版
+      </span>}
       </>}
       <span className="ml-auto flex items-center gap-1.5">
         <span

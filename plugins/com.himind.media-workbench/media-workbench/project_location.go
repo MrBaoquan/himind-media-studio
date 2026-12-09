@@ -78,17 +78,34 @@ func validateProjectLocation(folder string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("无法解析项目文件夹，请重新选择")
 	}
+	if err := checkProjectRoot(folder); err != nil {
+		return "", err
+	}
+	return folder, nil
+}
+
+// folder must be absolute with any existing symlinks already resolved.
+func checkProjectRoot(folder string) error {
+	var agentHome string
+	if dataRoot := os.Getenv("HIMIND_PLUGIN_DATA_ROOT"); dataRoot != "" {
+		pluginData := filepath.Dir(dataRoot)
+		if strings.EqualFold(filepath.Base(pluginData), "plugin-data") {
+			agentHome, _ = filepath.EvalSymlinks(filepath.Dir(pluginData))
+		}
+	}
 	for parent := folder; ; parent = filepath.Dir(parent) {
-		for _, manifest := range []string{"plugin.json", "extensions.json"} {
-			if info, statErr := os.Stat(filepath.Join(parent, manifest)); statErr == nil && !info.IsDir() {
-				return "", fmt.Errorf("请选择扩展开发目录之外的文件夹")
+		if agentHome != "" && (parent == agentHome || (runtime.GOOS == "windows" && strings.EqualFold(parent, agentHome))) {
+			return fmt.Errorf("请选择 HiMind Agent 安装和数据目录之外的项目文件夹")
+		}
+		for _, marker := range []string{"plugin.json", "extensions.json", filepath.Join("src", "extension_toolchain.rs")} {
+			if info, err := os.Stat(filepath.Join(parent, marker)); err == nil && !info.IsDir() {
+				return fmt.Errorf("请选择扩展开发目录之外的文件夹")
 			}
 		}
 		if filepath.Dir(parent) == parent {
-			break
+			return nil
 		}
 	}
-	return folder, nil
 }
 
 func setProjectLocationCapability(in requestInput) (any, *himindjsonrpc.Error) {
@@ -136,8 +153,14 @@ func projectWorkspace(input string, create bool) (string, error) {
 		}
 		input = folder
 	}
+	if create && !filepath.IsAbs(input) {
+		return "", fmt.Errorf("请选择本机项目文件夹")
+	}
 	root, err := workspace(input)
 	if err == nil {
+		if create {
+			return validateProjectLocation(root)
+		}
 		return root, nil
 	}
 	if !filepath.IsAbs(input) {
@@ -152,9 +175,18 @@ func projectWorkspace(input string, create bool) (string, error) {
 		return "", err
 	}
 	if create {
+		for parent := filepath.Dir(root); ; parent = filepath.Dir(parent) {
+			if _, statErr := os.Stat(parent); !os.IsNotExist(statErr) || filepath.Dir(parent) == parent {
+				if _, validationErr := validateProjectLocation(parent); validationErr != nil {
+					return "", validationErr
+				}
+				break
+			}
+		}
 		if mkdirErr := os.MkdirAll(root, 0755); mkdirErr != nil {
 			return "", fmt.Errorf("无法创建默认项目文件夹：%w", mkdirErr)
 		}
+		return validateProjectLocation(root)
 	}
 	return root, nil
 }

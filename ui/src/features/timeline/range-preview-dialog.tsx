@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {bytesToBlob, callCapability, readPreviewFile} from '../../api/capability';
 import {exportBlockersText} from '../../utils/export-blockers';
+import {timelineCommandBlockers} from './command-blockers';
 import {timelineFps, timelineTimecode} from './playback-clock';
 import {TimelineToolDialog} from './tool-dialog';
 import type {Artifact, Timeline} from './types';
@@ -13,17 +14,19 @@ type RangeResult = {
   blockers?: unknown;
 };
 
-export function RangePreviewDialog({workspace, timeline, artifacts, frame, preset, captions, onClose}: {
+export function RangePreviewDialog({workspace, timeline, artifacts, frame, preset, captions, seconds = 8, loop = false, onClose}: {
   workspace: string;
   timeline: Timeline;
   artifacts: Artifact[];
   frame: number;
   preset: string;
   captions: boolean;
+  seconds?: number;
+  loop?: boolean;
   onClose: () => void;
 }) {
   const fps = timelineFps(timeline.timebase);
-  const count = Math.min(timeline.duration_frames, Math.max(1, Math.floor(8 * fps)));
+  const count = Math.min(timeline.duration_frames, Math.max(1, Math.floor(seconds * fps)));
   const start = Math.max(0, Math.min(Math.floor(frame - count / 2), timeline.duration_frames - count));
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{timeline: Timeline; start: number; count: number; preset: string; captions: boolean; url: string} | null>(null);
@@ -47,7 +50,8 @@ export function RangePreviewDialog({workspace, timeline, artifacts, frame, prese
         });
         if (!active) return;
         if (preview.state !== 'ready' || !preview.path) {
-          throw new Error(exportBlockersText(preview.blockers) || '预览未生成，请检查素材后重试。');
+          const blockers = preview.blockers;
+          throw new Error((Array.isArray(blockers) && blockers.every(value => typeof value === 'string') ? timelineCommandBlockers(blockers) : exportBlockersText(blockers)) || '预览未生成，请检查素材后重试。');
         }
         if (preview.start_frame !== start || preview.duration_frames !== count) {
           throw new Error('预览区间与请求不一致，请重试。');
@@ -82,7 +86,7 @@ export function RangePreviewDialog({workspace, timeline, artifacts, frame, prese
           setResult(null);
           setAttempt(attempt + 1);
         }}>重试预览</button>
-      </div> : current ? <video controls preload="auto" src={current.url} aria-label="区间预览视频" data-testid="timeline-range-video"
+      </div> : current ? <video controls loop={loop} preload="auto" src={current.url} aria-label="区间预览视频" data-testid="timeline-range-video"
         onError={() => setError('区间视频无法播放，请重试。')} /> : <p role="status">正在生成区间预览…</p>}
     </div>
   </TimelineToolDialog>;

@@ -210,7 +210,7 @@ func assetMaterialize(in requestInput) (any, *himindjsonrpc.Error) {
 }
 
 func stylePackScaffold(in requestInput) (any, *himindjsonrpc.Error) {
-	root, err := workspace(in.WorkspaceRoot)
+	root, err := validateProjectLocation(in.WorkspaceRoot)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}

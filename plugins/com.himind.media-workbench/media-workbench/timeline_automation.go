@@ -324,6 +324,7 @@ func subtitleCuesFromTimeline(doc timelineDoc) []subtitleCue {
 			}
 			cues = append(cues, subtitleCue{
 				FontFamily: captionFontFamily(clip, track),
+				TextStyle:  clip.TextStyle,
 				Start:      float64(clip.StartFrame) * float64(den) / float64(fps),
 				End:        float64(clip.StartFrame+clip.DurationFrames) * float64(den) / float64(fps),
 				Text:       text,

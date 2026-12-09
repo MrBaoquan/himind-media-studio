@@ -10,8 +10,8 @@
     "content-production"
   ],
   "description": "从视频帧生成封面，提供无品牌标题与品牌模板，支持多比例预览和本地导出。",
-  "release_notes": "支持封面底图调色与可拖动的分层预览。",
-  "version": "0.2.3",
+  "release_notes": "品牌素材包可定义固定排版、专用字体与默认副标题，支持艺路繁华中国舞版式。",
+  "version": "0.2.7",
   "entry": "bin/video-cover.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [
@@ -116,6 +116,93 @@
                     "type": "integer",
                     "minimum": 3,
                     "maximum": 90
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[A-Fa-f0-9]{6}$"
+                  },
+                  "bold": {
+                    "type": "boolean"
+                  },
+                  "italic": {
+                    "type": "boolean"
+                  },
+                  "underline": {
+                    "type": "boolean"
+                  },
+                  "outline": {
+                    "type": "boolean"
+                  },
+                  "outline_width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24,
+                    "description": "描边粗细，以 1080 px 宽封面为基准"
+                  },
+                  "outline_color": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "shadow": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "detail": {
+                "type": "object",
+                "properties": {
+                  "font": {
+                    "enum": [
+                      "",
+                      "zcool-xiaowei",
+                      "ma-shan-zheng",
+                      "long-cang"
+                    ]
+                  },
+                  "font_size": {
+                    "type": "integer",
+                    "minimum": 16,
+                    "maximum": 240
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 90
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 90
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[A-Fa-f0-9]{6}$"
+                  },
+                  "bold": {
+                    "type": "boolean"
+                  },
+                  "italic": {
+                    "type": "boolean"
+                  },
+                  "underline": {
+                    "type": "boolean"
+                  },
+                  "outline": {
+                    "type": "boolean"
+                  },
+                  "outline_width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24,
+                    "description": "描边粗细，以 1080 px 宽封面为基准"
+                  },
+                  "outline_color": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "shadow": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -145,6 +232,35 @@
                     "type": "integer",
                     "minimum": 3,
                     "maximum": 90
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[A-Fa-f0-9]{6}$"
+                  },
+                  "bold": {
+                    "type": "boolean"
+                  },
+                  "italic": {
+                    "type": "boolean"
+                  },
+                  "underline": {
+                    "type": "boolean"
+                  },
+                  "outline": {
+                    "type": "boolean"
+                  },
+                  "outline_width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24,
+                    "description": "描边粗细，以 1080 px 宽封面为基准"
+                  },
+                  "outline_color": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "shadow": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false

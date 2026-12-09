@@ -654,7 +654,7 @@ func hashCodeSource(sourceRoot string) (string, error) {
 }
 
 func projectImport(in requestInput) (any, *himindjsonrpc.Error) {
-	root, err := workspace(in.WorkspaceRoot)
+	root, err := validateProjectLocation(in.WorkspaceRoot)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
@@ -1310,11 +1310,11 @@ func runCodeWorker(specPath string) error {
 	}
 	artifactItem.QualityStatus = jobItem.QualityStatus
 	artifactItem.QualityReport = jobItem.QualityReport
-	_ = writeJSON(spec.ArtifactPath+".json", artifactItem)
+	_ = writeArtifactRecord(spec.ArtifactPath+".json", artifactItem)
 	jobItem.Status = "completed"
 	jobItem.Progress = 100
 	jobItem.ArtifactID = artifactItem.ID
-	jobItem.ArtifactPath = artifactItem.Path
+	jobItem.ArtifactPath = workspaceRelativePath(spec.WorkspaceRoot, artifactItem.Path)
 	jobItem.Message = message
 	jobItem.UpdatedAt = now()
 	return writeJSON(spec.JobPath, jobItem)

@@ -2,7 +2,9 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {Check, Clock3, Film, Sparkles, X} from 'lucide-react';
 import {callCapability, hostInvoke} from '../api/capability';
 import {UserError} from '../components/ui';
-import type {CatalogOption} from '../types';
+import type {CatalogOption, ProjectAccountSpace} from '../types';
+import type {CoverTemplate} from '../utils/cover-template';
+import {coverReferenceLabel} from './workbench-settings';
 import {humanizeStyle, humanizeTemplate} from '../utils/userFacing';
 
 
@@ -32,24 +34,39 @@ function TemplateCover({template, active}: {template: CatalogOption; active: boo
   );
 }
 
-export function CreateDialog({open, projectFolder, systemProjectFolder, templates, styles, onClose, onCreated, onCreativeCreated, onChangeProjectFolder}: {
+export function CreateDialog({open, libraryRoot, accounts, initialAccount, initialAlbum, templates, styles, onClose, onCreated, onCreativeCreated}: {
   open: boolean;
-  projectFolder: string;
-  systemProjectFolder: string;
+  libraryRoot: string;
+  accounts: ProjectAccountSpace[];
+  initialAccount: string;
+  initialAlbum: string;
   templates: CatalogOption[];
   styles: CatalogOption[];
   onClose: () => void;
-  onChangeProjectFolder: (folder: string) => Promise<void>;
   onCreated: (projectId: string, folder: string, stage?: 'cut' | 'brief') => void;
   onCreativeCreated: (creativeId: string, folder: string) => void;
 }) {
   const [name,setName]=useState(''), [idea,setIdea]=useState('');
   const [intent,setIntent]=useState('source_cut');
+  const [directoryToken, setDirectoryToken] = useState('');
+  const [coverTemplates, setCoverTemplates] = useState<CoverTemplate[]>([]);
   const [templateId,setTemplateId]=useState(''),[styleId,setStyleId]=useState('');
   const [busy,setBusy]=useState(false),[nameError,setNameError]=useState(''),[error,setError]=useState<string|null>(null);
   const dialogRef=useRef<HTMLDivElement>(null),nameRef=useRef<HTMLInputElement>(null),busyRef=useRef(false),createdRef=useRef(false);
   const [choosingFolder, setChoosingFolder] = useState(false);
+  const [accountId, setAccountId] = useState('');
+  const [albumId, setAlbumId] = useState('');
+  const [customFolder, setCustomFolder] = useState('');
+  const account = accounts.find(item => item.id === accountId);
+  const album = account?.albums.find(item => item.id === albumId);
+  const projectFolder = album?.workspace_root || account?.workspace_root || customFolder || libraryRoot;
+  const defaultCover = album?.default_cover || account?.default_cover;
   const locked = busy || choosingFolder;
+  const namePrefix = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34).replace(/-+$/g, '') || 'project';
+  const projectId = namePrefix + '-' + directoryToken;
+  const isDraft = intent === 'drama' || intent === 'code_animation';
+  const separator = projectFolder.includes('\\') ? '\\' : '/';
+  const location = isDraft || !projectFolder ? projectFolder : projectFolder.replace(/[\\/]+$/, '') + separator + projectId;
   const closeRef=useRef(onClose); closeRef.current=onClose;busyRef.current=locked;
   const readyTemplates=useMemo(()=>templates.filter(item=>item.status==='ready'),[templates]);
   const availableStyles=useMemo(()=>styles.filter(item=>!item.status||item.status==='ready'),[styles]);
@@ -65,6 +82,8 @@ export function CreateDialog({open, projectFolder, systemProjectFolder, template
       if(branch.parentElement===document.body)break;
     }
     setName('');setIdea('');setIntent('source_cut');setNameError('');setError(null);setBusy(false);
+    setAccountId(initialAccount);setAlbumId(initialAlbum);setCustomFolder('');
+    setDirectoryToken(Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join(''));
     setTemplateId(readyTemplates[0]?.id||'');setStyleId(availableStyles[0]?.id||'');
     const timer=requestAnimationFrame(()=>nameRef.current?.focus());
     const keys=(event:KeyboardEvent)=>{
@@ -78,7 +97,6 @@ export function CreateDialog({open, projectFolder, systemProjectFolder, template
     document.addEventListener('keydown',keys,true);
     return()=>{cancelAnimationFrame(timer);document.removeEventListener('keydown',keys,true);for(const {element,inert} of background)element.inert=inert;requestAnimationFrame(()=>{if(!createdRef.current&&trigger?.isConnected)trigger.focus();});};
   },[open]);
-  if(!open)return null;
   async function chooseProjectFolder() {
     if (locked) return;
     setChoosingFolder(true);
@@ -86,7 +104,7 @@ export function CreateDialog({open, projectFolder, systemProjectFolder, template
     try {
       const choice = await hostInvoke<{path?: string}>('pick_workspace_directory');
       if (!choice?.path) return;
-      await onChangeProjectFolder(choice.path);
+      setCustomFolder(choice.path);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -94,17 +112,16 @@ export function CreateDialog({open, projectFolder, systemProjectFolder, template
     }
   }
 
-  async function resetProjectFolder() {
-    setChoosingFolder(true);
-    setError(null);
-    try {
-      await onChangeProjectFolder('');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setChoosingFolder(false);
-    }
-  }
+  useEffect(() => {
+    if (!open || !defaultCover || !projectFolder) return;
+    let active = true;
+    void callCapability<{templates: CoverTemplate[]}>('media.cover.template.list', {workspace_root: projectFolder})
+      .then(result => {if (active) setCoverTemplates(result.templates || []);})
+      .catch(() => {if (active) setCoverTemplates([]);});
+    return () => { active = false; };
+  }, [open, defaultCover, projectFolder]);
+
+  if(!open)return null;
 
   async function submit(){
     if(locked || !projectFolder)return;
@@ -118,10 +135,10 @@ export function CreateDialog({open, projectFolder, systemProjectFolder, template
         createdRef.current=true;
         onCreativeCreated(result.creative.id, projectFolder);
       }else{
-        const result=await callCapability<{project:{id:string}}>('media.workbench.project.create',{workspace_root:projectFolder,name:name.trim(),creative_brief:idea.trim(),...(intent==='template'?{template_id:templateId,style_id:styleId}:{mode:intent})});
-        if(!result.project?.id)throw new Error('项目未创建，请重试。');
+        const result=await callCapability<{project:{id:string};workspace_root:string}>('media.workbench.project.create',{workspace_root:projectFolder,isolated_project:true,project_id:projectId,name:name.trim(),creative_brief:idea.trim(),...(intent==='template'?{template_id:templateId,style_id:styleId}:{mode:intent})});
+        if(!result.project?.id||!result.workspace_root)throw new Error('项目未创建，请重试。');
         createdRef.current=true;
-        onCreated(result.project.id,projectFolder,intent==='source_cut'?'cut':'brief');
+        onCreated(result.project.id,result.workspace_root,intent==='source_cut'?'cut':'brief');
       }
       onClose();
     }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}finally{setBusy(false);}
@@ -132,20 +149,33 @@ export function CreateDialog({open, projectFolder, systemProjectFolder, template
       <div className="create-project-body">
         <label>项目名称<input ref={nameRef} className="field" value={name} disabled={busy} aria-label="项目名称" aria-invalid={Boolean(nameError)} aria-describedby={nameError?'create-name-error':undefined} onChange={event=>{setName(event.target.value);if(event.target.value.trim())setNameError('');}} onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)void submit();}} placeholder="给这次创作命名"/></label>
         {nameError?<p id="create-name-error" role="alert" className="create-field-error">{nameError}</p>:null}
-        <fieldset disabled={locked}>
-          <legend>默认项目保存位置</legend>
-          <p className="m-0 break-all text-sm text-[var(--text-primary)]" aria-live="polite">{projectFolder || '请选择保存文件夹'}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className="btn" onClick={() => void chooseProjectFolder()}>更改保存位置</button>
-            {systemProjectFolder && projectFolder !== systemProjectFolder ? <button type="button" className="btn btn-ghost" onClick={() => void resetProjectFolder()}>恢复默认位置</button> : null}
-          </div>
-        </fieldset>
         <fieldset disabled={busy}><legend>创作起点</legend><div className="create-intent-options">{[{id:'source_cut',label:'素材剪辑',hint:'导入已有视频，开始剪辑'},{id:'drama',label:'AI 短剧',hint:'从故事想法生成可审阅草稿'},{id:'code_animation',label:'代码动画',hint:'从主题和数据规划动画'},{id:'blank',label:'空白项目',hint:'先保留目标，稍后组织内容'}].map(item=><button type="button" key={item.id} className="create-intent-option" aria-pressed={intent===item.id} onClick={()=>setIntent(item.id)}><strong>{item.label}</strong><span>{item.hint}</span></button>)}</div></fieldset>
-        <label>创作想法（可选）<textarea className="field" rows={3} value={idea} disabled={busy} onChange={event=>setIdea(event.target.value)} placeholder="想讲什么、给谁看、希望多长"/></label>
+        <fieldset disabled={locked} className="create-project-placement">
+          <legend>{isDraft ? '创作稿归属' : '项目归属'}</legend>
+          <div className="create-project-placement-fields">
+            <label>所属账号<select className="field" value={accountId} onChange={event => {setAccountId(event.target.value); setAlbumId(''); setError(null);}}>
+              <option value="">未指定账号</option>
+              {accounts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></label>
+            <label>所属专辑<select className="field" value={albumId} disabled={!account?.albums.length} onChange={event => {setAlbumId(event.target.value); setError(null);}}>
+              <option value="">未归入专辑</option>
+              {account?.albums.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></label>
+          </div>
+          <dl className="create-project-placement-summary">
+            <div className="project-library-meta"><dt>默认封面</dt><dd>{coverReferenceLabel(defaultCover, coverTemplates)}{defaultCover && !album?.default_cover && account ? ' · 继承自账号' : ''}</dd></div>
+            <div className="project-library-meta"><dt>保存路径</dt><dd><code>{(name.trim() ? location : projectFolder) || '请选择保存文件夹'}</code></dd></div>
+          </dl>
+          {!account && <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn btn-ghost" onClick={() => void chooseProjectFolder()}>选择保存目录</button>
+            {customFolder ? <button type="button" className="btn btn-ghost" onClick={() => {setCustomFolder('');setError(null);}}>使用项目库目录</button> : null}
+          </div>}
+        </fieldset>
+        <details><summary>创作想法（可选）</summary><label className="create-project-notes"><textarea aria-label="创作想法" className="field" rows={3} value={idea} disabled={busy} onChange={event=>setIdea(event.target.value)} placeholder="想讲什么、给谁看、希望多长"/></label></details>
         <details><summary>使用已有模板与风格</summary><label><input type="checkbox" checked={intent==='template'} disabled={busy} onChange={event=>setIntent(event.target.checked?'template':'blank')}/>使用模板创建</label>{intent==='template'?<div className="create-template-fields"><label>模板<select className="field" value={templateId} onChange={event=>setTemplateId(event.target.value)}>{readyTemplates.map(item=><option key={item.id} value={item.id}>{humanizeTemplate(item.id)}</option>)}</select></label><label>风格<select className="field" value={styleId} onChange={event=>setStyleId(event.target.value)}>{availableStyles.map(item=><option key={item.id} value={item.id}>{humanizeStyle(item.id)}</option>)}</select></label></div>:null}</details>
         {error?<UserError error={error} context="新建项目" compact/>:null}
       </div>
-      <footer><span/><button type="button" className="btn" disabled={locked} onClick={onClose}>取消</button><button type="button" className="btn btn-primary" disabled={locked || !projectFolder} onClick={()=>void submit()}>{busy?'创建中…':'创建项目'}</button></footer>
+      <footer><span>{isDraft ? '创作稿' : '独立项目'}</span><button type="button" className="btn" disabled={locked} onClick={onClose}>取消</button><button type="button" className="btn btn-primary" disabled={locked || !projectFolder} onClick={()=>void submit()}>{busy?'创建中…':isDraft?'创建创作稿':'创建项目'}</button></footer>
     </div>
   </div>;
 }

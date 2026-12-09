@@ -181,7 +181,7 @@ func runRemotionWorker(specPath string) error {
 	jobItem.Status = "completed"
 	jobItem.Progress = 100
 	jobItem.ArtifactID = artifactItem.ID
-	jobItem.ArtifactPath = artifactItem.Path
+	jobItem.ArtifactPath = workspaceRelativePath(spec.WorkspaceRoot, artifactItem.Path)
 	jobItem.Message = "Remotion 视频已生成"
 	jobItem.UpdatedAt = now()
 	return writeJSON(spec.JobPath, jobItem)

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"image"
 	"image/png"
 	"os"
@@ -30,7 +29,7 @@ func TestBrandPacksRenderCompleteLongCopy(t *testing.T) {
 	title := "从一间练习室出发看见热爱的力量让每一次认真练习都能在舞台绽放"
 	detail := "记录艺术学习里的认真练习看见每一份热爱如何在日常积累中慢慢生长并走向更辽阔的未来"
 	for _, template := range catalog.Templates {
-		if template.PackID == "" {
+		if template.PackID == "" || template.FixedLayout {
 			continue
 		}
 		t.Run(template.PackID+"/"+template.StyleID, func(t *testing.T) {
@@ -39,7 +38,7 @@ func TestBrandPacksRenderCompleteLongCopy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if result.PackContentSHA256 == "" || result.PackContentSHA256 != template.PackContentSHA256 || result.PackVersion != "1.0.0" || result.TemplateSHA256 != template.TemplateSHA256 || result.BrandID != template.BrandID {
+			if result.PackContentSHA256 == "" || result.PackContentSHA256 != template.PackContentSHA256 || result.PackVersion != template.PackVersion || result.TemplateSHA256 != template.TemplateSHA256 || result.BrandID != template.BrandID {
 				t.Fatal("missing template lineage")
 			}
 			gotTitle, gotDetail := "", ""
@@ -70,16 +69,35 @@ func TestBrandPacksRenderCompleteLongCopy(t *testing.T) {
 	}
 }
 
-func TestLegacyTemplateResolvesToIndependentBrandPack(t *testing.T) {
+func TestChineseDanceRendersPackTypographyByDefault(t *testing.T) {
 	setupCoverAssetHost(t)
-	data, _ := json.Marshal(cover.RenderInput{TemplateID: cover.TemplateID})
-	_ = data
-	for _, item := range cover.Discover("").Templates {
-		for _, alias := range item.Aliases {
-			if alias == cover.TemplateID && item.PackID == "wanmei-shiguang-cover" && item.BrandID == "wanmei-shiguang" {
-				return
-			}
-		}
+	root := t.TempDir()
+	source, err := os.Create(filepath.Join(root, "source.png"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("legacy alias missing from independent pack")
+	err = png.Encode(source, image.NewRGBA(image.Rect(0, 0, 540, 720)))
+	closeErr := source.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("could not prepare frame: %v / %v", err, closeErr)
+	}
+	for _, item := range cover.Discover("").Templates {
+		if item.PackID != "yilu-art-cover" || item.PackVersion != "1.2.0" || item.StyleID != "chinese-dance" {
+			continue
+		}
+		if !item.FixedLayout || item.AspectRatio != "3:4" {
+			t.Fatal("Chinese dance cover must use a fixed 3:4 layout")
+		}
+		in := cover.RenderInput{WorkspaceRoot: root, SourceImage: "source.png", TemplateID: item.ID, PackID: item.PackID, PackVersion: item.PackVersion, StyleID: item.StyleID, TemplateSHA256: item.TemplateSHA256, PackContentSHA256: item.PackContentSHA256, Title: "中国舞练习", Outputs: []cover.OutputSpec{{Width: 540, Height: 720}}}
+		result, err := cover.Render(cover.Assets{}, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		boxes := result.Quality.TextBoxes
+		if len(boxes) != 3 || boxes[0].Color != "#002FA7" || boxes[0].Y != 108 || boxes[1].Text != "— 中国舞 —" || boxes[1].Y != 626.4 || boxes[2].Color != "#FFFFFF" {
+			t.Fatalf("unexpected Chinese dance layout: %+v", boxes)
+		}
+		return
+	}
+	t.Fatal("Chinese dance style missing from the cover pack")
 }

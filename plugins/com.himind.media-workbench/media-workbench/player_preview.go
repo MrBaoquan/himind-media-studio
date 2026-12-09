@@ -52,7 +52,9 @@ func startPlayerPreview(root string, item *project, recipe map[string]any) (any,
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	jobItem := job{ID: jobID, ProjectID: item.ID, Stage: "preview", Status: "completed", Progress: 100, ArtifactID: artifactItem.ID, ArtifactPath: artifactPath, Message: "动效预览已生成，可在工作台直接播放", CreatedAt: now(), UpdatedAt: now()}
-	if err := writeJSON(filepath.Join(jobRoot, jobID+".json"), jobItem); err != nil {
+	jobRecord := jobItem
+	jobRecord.ArtifactPath = workspaceRelativePath(root, artifactPath)
+	if err := writeJSON(filepath.Join(jobRoot, jobID+".json"), jobRecord); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	adapter := "remotion-player"

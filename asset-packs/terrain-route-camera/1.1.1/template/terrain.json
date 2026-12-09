@@ -1,0 +1,8 @@
+{
+  "width": 3600,
+  "height": 4600,
+  "side": 262144,
+  "origin": [129272, 128772],
+  "unit": 1,
+  "image": "terrain.svg"
+}

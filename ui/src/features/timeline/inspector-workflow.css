@@ -42,10 +42,3 @@
 .lut-card-selected { position: absolute; right: 4px; top: 4px; padding: 2px 6px; border-radius: 4px; background: var(--accent); color: var(--ink-950) !important; font-weight: 600; }
 .lut-reference-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; color: var(--fg-muted); }
 .lut-reference-toolbar .btn { padding-inline: 4px; font-size: 11px; }
-@media (min-width: 1000px) {
-  .timeline-inspector-panel .timeline-panel-head > button[aria-label="关闭属性"] { display: none; }
-  .timeline-panel-backdrop { display: none; }
-  .timeline-editor[data-inspector-open="true"] { --editor-pad-right: var(--inspector-panel-width); }
-  .timeline-editor[data-media-open="true"], .timeline-editor[data-text-open="true"] { --editor-pad-left: var(--media-panel-width); }
-  .panel-resize-handle { display: block; }
-}

@@ -15,12 +15,13 @@ test('canvas exposes one unified editing surface instead of standard/professiona
   assert.match(canvas, /扩展节点/);
 });
 
-test('timeline uses contextual tools with a separate AI dock and delivery stage', () => {
+test('timeline uses contextual tools with a toolbar AI dialog and delivery stage', () => {
   assert.doesNotMatch(timeline, /timeline-mode-switch/);
   assert.doesNotMatch(timeline, /timeline-mode-easy/);
   assert.doesNotMatch(timeline, /timeline-quick-tools/);
   assert.doesNotMatch(timeline, /快捷成片工具/);
-  assert.match(timeline, /timeline-ai-dock/);
+  assert.match(timeline, /aiDialogOpen && <TimelineToolDialog title="AI 修改"/);
+  assert.doesNotMatch(timeline, /timeline-ai-dock/);
   assert.match(timeline, /timeline-auto-edit-open/);
   assert.match(timeline, /返回剪辑/);
   assert.match(timeline, /进入导出与交付/);
@@ -38,7 +39,8 @@ test('timeline low-frequency tools use an unclipped portal menu with keyboard na
 });
 test('missing source media is explicit instead of an endless loading state', () => {
   assert.match(timeline, /这个片段没有可用的媒体文件，请重新链接素材后重试。/);
-  assert.match(timeline, /setMediaUrl\(''\); setMediaError\(selectedClip/);
+  assert.match(timeline, /const mediaError = registeredSource\.error/);
+  assert.match(timeline, /showSource && !selectedSource && !selectedArtifact/);
 });
 test('editing keeps the timeline reachable when error cards increase height', () => {
   assert.match(styles, /\.timeline-editor \{[^}]*overflow-y: auto;/);
@@ -46,7 +48,8 @@ test('editing keeps the timeline reachable when error cards increase height', ()
 });
 test('shell separates project tools from creation stages and keeps the dark editing island', () => {
   assert.match(app, /className="workbench-topbar"/);
-  assert.match(app, /gridTemplateRows: '96px 1fr 28px'/);
+  assert.match(app, /gridTemplateRows: libraryOpen \? '48px minmax\(0, 1fr\) 28px' : '96px minmax\(0, 1fr\) 28px'/);
+  assert.match(app, /<ProjectLibrary active=\{libraryOpen\}[\s\S]*!libraryOpen \?[\s\S]*workbench-main-grid/);
   assert.match(app, /workbench-topbar[\s\S]*workbench-stagebar[\s\S]*workbench-main-grid/);
   assert.match(styles, /R34 \/ A17/);
   assert.match(styles, /\.timeline-editor {[\s\S]*--ink-950: var\(--editor-bg\)/);

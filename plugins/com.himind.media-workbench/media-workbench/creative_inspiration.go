@@ -33,7 +33,7 @@ func validateCreativeCopy(copy map[string]any) error {
 }
 
 func creativeImportSeed(in requestInput) (any, *himindjsonrpc.Error) {
-	root, err := workspace(in.WorkspaceRoot)
+	root, err := validateProjectLocation(in.WorkspaceRoot)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}

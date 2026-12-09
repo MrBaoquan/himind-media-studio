@@ -1,6 +1,6 @@
 import type {Timeline, TimelineClip, TimelineTextStyle} from './types';
 
-export function textDefaults(style?: TimelineTextStyle): Required<TimelineTextStyle> {
+export function textDefaults(style?: TimelineTextStyle): Required<Omit<TimelineTextStyle, 'caption_align'>> {
   return {font_family: style?.font_family ?? '', font_size: style?.font_size ?? 64, color: style?.color ?? '#FFFFFF', bold: style?.bold ?? true, position_x: style?.position_x ?? 0.5, position_y: style?.position_y ?? 0.5};
 }
 export function activeTextClips(timeline: Timeline, frame: number) {

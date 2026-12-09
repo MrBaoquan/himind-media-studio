@@ -1,20 +1,25 @@
-import {previewAudioGain, audioFadeEnvelope, registerPreviewGain, updatePreviewGain} from './audio-gain';
+import {previewAudioGain, audioFadeEnvelope, musicDuckGain, registerPreviewGain, updatePreviewGain} from './audio-gain';
 import {timelineFps, clipPlaybackRate, clipSourceTime, syncPreviewMedia} from './playback-clock';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import type {Timeline, TimelineClip, TimelineTrack} from './types';
-import {useArtifactBlob} from './hooks';
-import {audibleAudioTracks} from './audio-audibility';
+import type {Timeline, TimelineClip, TimelineMediaRef, TimelineTrack} from './types';
+import {useArtifactBlob, usePreviewBlob} from './hooks';
+import {audibleAudioTracks, isMusicTrack, narrationWindows} from './audio-audibility';
 
 
 type RegisterAnalyser = (clipId: string, trackId: string, analyser: AnalyserNode | null) => void;
 
-function AudioClipPlayer({workspace, clip, track, playhead, playing, fps, active, audible, preload, ensureContext, registerAnalyser}: {
+function AudioClipPlayer({workspace, clip, track, mediaRef, playhead, playing, fps, active, audible, preload, duckGain, ensureContext, registerAnalyser}: {
   workspace: string; clip: TimelineClip; track: TimelineTrack; playhead: number; playing: boolean;
-  fps: number; active: boolean; audible: boolean; preload: boolean;
+  mediaRef?: TimelineMediaRef;
+  fps: number; active: boolean; audible: boolean; preload: boolean; duckGain: number;
   ensureContext: () => AudioContext; registerAnalyser: RegisterAnalyser;
 }) {
   const inClip = playhead >= clip.start_frame && playhead < clip.start_frame + clip.duration_frames;
-  const {url} = useArtifactBlob(workspace, clip.media_id, audible && (inClip || preload));
+  const enabled = audible && (inClip || preload);
+  const path = mediaRef?.uri || '';
+  const localMedia = usePreviewBlob(workspace, path, enabled);
+  const artifact = useArtifactBlob(workspace, clip.media_id, enabled && (!path || Boolean(localMedia.error)));
+  const url = localMedia.url || artifact.url;
   const ref = useRef<HTMLAudioElement>(null);
   const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const gainRef = useRef<GainNode | null>(null);
@@ -23,7 +28,7 @@ function AudioClipPlayer({workspace, clip, track, playhead, playing, fps, active
   const analyserRef = useRef<AnalyserNode | null>(null);
   const target = clipSourceTime(clip, playhead, fps);
   const rate = clipPlaybackRate(clip.speed);
-  const gain = previewAudioGain(track.volume_db, clip.volume_db) * audioFadeEnvelope(clip, playhead);
+  const gain = previewAudioGain(track.volume_db, clip.volume_db) * audioFadeEnvelope(clip, playhead) * duckGain;
 
   useEffect(() => {
     const audio = ref.current;
@@ -85,7 +90,7 @@ function AudioClipPlayer({workspace, clip, track, playhead, playing, fps, active
     return () => audio.removeEventListener('loadedmetadata', sync);
   }, [url, playhead, playing, active, audible, inClip, preload, fps, clip.source_in_frame, clip.start_frame, clip.speed, target, rate, ensureContext]);
 
-  return <audio ref={ref} src={url} preload="auto" data-source-time={inClip ? target : clipSourceTime(clip, playhead, fps, false)} data-timeline-rate={rate} data-track-id={track.id} data-clip-id={clip.id} data-audible={audible ? 'true' : 'false'} data-preload={preload ? 'true' : 'false'} style={{display: 'none'}} />;
+  return <audio ref={ref} src={url} preload="auto" data-source-time={inClip ? target : clipSourceTime(clip, playhead, fps, false)} data-timeline-rate={rate} data-track-id={track.id} data-clip-id={clip.id} data-audible={audible ? 'true' : 'false'} data-preload={preload ? 'true' : 'false'} data-duck-gain={duckGain} style={{display: 'none'}} />;
 }
 
 export function TimelineAudioMixer({timeline, workspace, playhead, playing, active = true, onLevels}: {
@@ -144,9 +149,15 @@ export function TimelineAudioMixer({timeline, workspace, playhead, playing, acti
     return () => cancelAnimationFrame(frame);
   }, [playing, onLevels]);
 
-  const audioTracks = timeline?.tracks.filter((track) => track.kind === 'audio') ?? [];
-  const audibleTracks = new Set(audibleAudioTracks(audioTracks).map(track => track.id));
+  const tracks = timeline?.tracks;
+  const audioTracks = useMemo(() => tracks?.filter(track => track.kind === 'audio') ?? [], [tracks]);
+  const audibleTracks = useMemo(() => audibleAudioTracks(audioTracks), [audioTracks]);
+  const audibleIds = useMemo(() => new Set(audibleTracks.map(track => track.id)), [audibleTracks]);
+  const mediaRefs = timeline?.media;
+  const mediaById = useMemo(() => new Map(mediaRefs?.map(media => [media.id, media])), [mediaRefs]);
   const fps = timelineFps(timeline?.timebase);
+  const voiceWindows = useMemo(() => narrationWindows(audibleTracks, fps), [audibleTracks, fps]);
+  const duckGain = musicDuckGain(voiceWindows, playhead / fps, timeline?.music_ducking);
   const running = active && pageVisible;
   const windowed = useMemo(() => {
     return audioTracks.flatMap((track) => {
@@ -159,8 +170,9 @@ export function TimelineAudioMixer({timeline, workspace, playhead, playing, acti
   }, [audioTracks, playhead]);
   return <div className="timeline-audio-mixer" aria-hidden="true">
     {windowed.map(({track, clip, preload}) => {
-      const audible = audibleTracks.has(track.id);
-      return <AudioClipPlayer key={`${track.id}-${clip.id}`} workspace={workspace} clip={clip} track={track} playhead={playhead} playing={playing} fps={fps} active={running} audible={audible} preload={preload} ensureContext={ensureContext} registerAnalyser={registerAnalyser} />;
+      const audible = audibleIds.has(track.id);
+      const mediaRef = clip.media_id ? mediaById.get(clip.media_id) : undefined;
+      return <AudioClipPlayer key={JSON.stringify([track.id, clip.id, clip.media_id, mediaRef?.uri])} workspace={workspace} clip={clip} track={track} mediaRef={mediaRef} playhead={playhead} playing={playing} fps={fps} active={running} audible={audible} preload={preload} duckGain={audible && isMusicTrack(track) ? duckGain : 1} ensureContext={ensureContext} registerAnalyser={registerAnalyser} />;
     })}
   </div>;
 }

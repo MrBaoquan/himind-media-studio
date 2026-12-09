@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeCaptionClips, captionLines, captionLayout, hasTimelineCaptions} from '../src/features/timeline/caption-layout.ts';
+import {activeCaptionClips, captionLines, captionLayout, captionRows, hasTimelineCaptions} from '../src/features/timeline/caption-layout.ts';
 
 const fixture = () => ({tracks: [
   {kind: 'subtitle', role: 'caption', clips: [{id: 'a', start_frame: 38, duration_frames: 80, text: '第一条'}, {id: 'b', start_frame: 118, duration_frames: 40, text: '第二条'}]},
@@ -32,4 +32,17 @@ test('caption availability is independent of playhead and titles; default layout
   assert.equal(hasTimelineCaptions(fixture()), true);
   assert.equal(captionLayout.font_size * 2160 / captionLayout.reference_width, 112);
   assert.equal(captionLayout.bottom_margin, .08);
+});
+
+test('caption styling uses canvas anchors and scaled line spacing', () => {
+  const doc = fixture();
+  const clip = doc.tracks[0].clips[0];
+  clip.text = '前半句，后半句\n下一行';
+  clip.text_style = {caption_align: 'right', position_x: 0.3, position_y: 0.82, font_size: 48};
+  const rows = captionRows(doc, 38);
+  assert.deepEqual(rows.map(({text, align, x, y, size, centerY, offset}) => ({text, align, x, y, size, centerY, offset})), [
+    {text: '前半句，后半句', align: 'right', x: 0.94, y: 0.82, size: 48, centerY: true, offset: 60},
+    {text: '下一行', align: 'right', x: 0.94, y: 0.82, size: 48, centerY: true, offset: 0},
+  ]);
+  assert.equal(captionRows(doc, 118)[0].centerY, false);
 });

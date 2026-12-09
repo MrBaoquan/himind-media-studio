@@ -55,11 +55,35 @@ func timelineSaveCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	path := timelineStorePath(root, item.ID)
 	existing := timelineDoc{}
-	_ = readJSON(path, &existing)
+	existingErr := readJSON(path, &existing)
+	if existingErr != nil && !os.IsNotExist(existingErr) {
+		return nil, himindjsonrpc.InternalError(existingErr.Error())
+	}
+	if in.ExpectEmptyTimeline && existingErr == nil {
+		return map[string]any{"state": "blocked", "ok": false, "blockers": []string{"REVISION_CONFLICT: timeline already exists"}}, nil
+	}
 	if in.ExpectedRevision > 0 && existing.Revision != in.ExpectedRevision {
 		return map[string]any{"state": "blocked", "ok": false, "blockers": []string{"REVISION_CONFLICT: expected " + strconv.Itoa(in.ExpectedRevision) + ", current " + strconv.Itoa(existing.Revision)}}, nil
 	}
 	doc := in.Timeline
+	doc.Media = append([]timelineMediaRef(nil), doc.Media...)
+	for i := range doc.Media {
+		ref := &doc.Media[i]
+		for _, uri := range []*string{&ref.URI, &ref.ProxyURI} {
+			if *uri == "" {
+				continue
+			}
+			path, err := workspaceFile(root, *uri)
+			if err != nil {
+				return nil, himindjsonrpc.InvalidParams("timeline media " + ref.ID + ": " + err.Error())
+			}
+			relative, err := filepath.Rel(root, path)
+			if err != nil {
+				return nil, himindjsonrpc.InvalidParams(err.Error())
+			}
+			*uri = filepath.ToSlash(relative)
+		}
+	}
 	if doc.Revision <= existing.Revision {
 		doc.Revision = existing.Revision + 1
 	}

@@ -11,7 +11,10 @@ function isPreviewResource(resource: AssetResource): boolean {
 }
 
 export function assetPackCategory(pack: AssetPack): AssetPackCategory {
-  if ((pack.resources ?? []).some((resource) => resource.type === 'template' && resource.role === 'cover-template' && resource.runtime === 'himind-cover-v1')) return 'cover';
+  if ((pack.resources ?? []).some((resource) => resource.type === 'template' && (
+    (resource.role === 'cover-template' && resource.runtime === 'himind-cover-v1') ||
+    (resource.role === 'cover-layout' && resource.runtime === 'browser-html')
+  ))) return 'cover';
   if ((pack.resources ?? []).some(isTemplateResource)) return 'style';
   if ((pack.resources ?? []).some((resource) => !isPreviewResource(resource) && ['video', 'audio', 'image'].includes(resource.type))) return 'media';
   return 'other';

@@ -74,7 +74,8 @@ func artifactRegisterCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 	} else {
 		for _, existing := range projectArtifacts(root, projectID) {
-			if existing.SHA256 == sourceHash && existing.Role == desiredRole && existing.ExternalAssetRef == nil {
+			if existing.SHA256 == sourceHash && existing.Role == desiredRole && existing.ExternalAssetRef == nil &&
+				sameCoverBinding(existing.Cover, normalizedCover) {
 				return map[string]any{
 					"state": "registered", "artifact": existing,
 					"path": workspaceRelativePath(root, existing.Path), "deduplicated": true,
@@ -176,8 +177,17 @@ func artifactRegisterCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		ref.Fingerprint = firstNonEmpty(strings.TrimSpace(ref.Fingerprint), fmt.Sprintf("source:%s:%s:%s:sha256:%s", ref.Source, ref.SourceLibraryID, ref.SourceAssetID, item.SHA256))
 		item.ExternalAssetRef = &ref
 	}
-	if writeErr := writeJSON(target+".json", item); writeErr != nil {
+	if writeErr := writeArtifactRecord(target+".json", item); writeErr != nil {
 		return nil, himindjsonrpc.InternalError(writeErr.Error())
 	}
 	return map[string]any{"state": "registered", "artifact": item, "path": workspaceRelativePath(root, target)}, nil
+}
+
+func sameCoverBinding(existing, requested *coverMetadata) bool {
+	if existing == nil || requested == nil {
+		return existing == requested
+	}
+	return existing.VideoArtifactID == requested.VideoArtifactID &&
+		existing.TimelineRevision == requested.TimelineRevision &&
+		strings.EqualFold(existing.TimelineSHA256, requested.TimelineSHA256)
 }

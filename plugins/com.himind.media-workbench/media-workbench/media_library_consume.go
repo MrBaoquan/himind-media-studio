@@ -103,7 +103,7 @@ func registerMediaLibraryArtifact(root, projectID string, in requestInput) (any,
 	item.ExternalAssetRef = &externalAssetRef{Schema: "himind.video.external-asset-ref.v1", Source: "media-library", SourceLibraryID: asString(fixed["library_id"]), SourceAssetID: firstNonEmpty(asString(record["entry_id"]), external.SourceAssetID), SourceKind: asString(record["kind"]), SHA256: actual, Title: item.Title, FixedRef: fixed, MaterializationReceipt: receipt, MaterializedPath: relative, MaterializationMode: "copy", LicenseName: asString(rights["name"]), LicenseURL: asString(rights["url"]), RightsSnapshotAt: now(), Fingerprint: fmt.Sprintf("%s:%s:%s", asString(fixed["catalog_id"]), asString(fixed["asset_id"]), asString(fixed["version_id"])), UsageState: "pending"}
 	// The artifact sidecar is the durable usage outbox. Register it before sending
 	// the receipt; a retry only replays usage, never reimports or calls a model.
-	if err = writeJSON(target+".json", item); err != nil {
+	if err = writeArtifactRecord(target+".json", item); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	flushMediaLibraryUsage(root, &item)
@@ -123,7 +123,7 @@ func flushMediaLibraryUsage(root string, item *artifact) {
 		ref.UsageState = "recorded"
 		ref.UsageError = ""
 	}
-	if err = writeJSON(item.Path+".json", item); err != nil {
+	if err = writeArtifactRecord(item.Path+".json", *item); err != nil {
 		ref.UsageState = "pending"
 		ref.UsageError = err.Error()
 	}

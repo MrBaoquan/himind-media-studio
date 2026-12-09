@@ -9,8 +9,8 @@
     "testing-quality"
   ],
   "description": "从创意、脚本、分镜到素材、剪辑与导出的多类型视频创作工作台，支持风格资产复用。",
-  "release_notes": "选帧后直接预览，支持封面调色与拖动主标题和品牌字。",
-  "version": "0.97.30",
+  "release_notes": "新增代码动画工程中间帧清理；清理计划只在最终视频存在且无活动任务时提供，并保留当前主版本、源素材与交付。",
+  "version": "0.97.65",
   "entry": "bin/media-workbench.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [
@@ -73,6 +73,7 @@
     "asset.pack.describe",
     "asset.pack.versions",
     "asset.pack.read",
+    "asset.pack.resolve",
     "asset.pack.validate",
     "asset.pack.package",
     "asset.pack.install",
@@ -1081,6 +1082,228 @@
       "availability": "local"
     },
     {
+      "id": "media.workbench.library.list",
+      "description": "查询创作库，返回条目的安装与项目可用状态。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creation_asset": {
+            "type": "object",
+            "description": "当前镜头固定引用，用于回读其历史模板版本。",
+            "properties": {
+              "id": {"type": "string"},
+              "pack_id": {"type": "string"},
+              "version": {"type": "string"},
+              "content_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+            },
+            "required": ["id", "pack_id", "version", "content_sha256"],
+            "additionalProperties": false
+          },
+          "creation_query": {
+            "type": "object",
+            "description": "按观众在这一镜需要理解的任务、画幅、时长、风格和现有素材筛选。",
+            "properties": {
+              "task": {
+                "type": "string"
+              },
+              "aspect": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "style_id": {
+                "type": "string"
+              },
+              "inputs": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.library.sample",
+      "description": "读取指定版本的创作库关键帧或样片。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["poster"]
+          },
+          "workspace_root": {
+            "type": "string"
+          },
+          "creation_asset": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "pack_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "content_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "id",
+              "pack_id",
+              "version",
+              "content_sha256"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "creation_asset"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.library.apply",
+      "description": "为创作稿保存固定版本的风格、镜头模板或镜头输入。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "reset_style"
+            ]
+          },
+          "creation_asset": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "pack_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "content_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "id",
+              "pack_id",
+              "version",
+              "content_sha256"
+            ],
+            "additionalProperties": false
+          },
+          "creation_query": {
+            "type": "object",
+            "description": "按观众在这一镜需要理解的任务、画幅、时长、风格和现有素材筛选。",
+            "properties": {
+              "task": {
+                "type": "string"
+              },
+              "aspect": {
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "style_id": {
+                "type": "string"
+              },
+              "inputs": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "expected_updated_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.library.render",
+      "description": "按已保存的模板和输入生成镜头候选，或归档已完成的渲染任务。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "attach"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "shot_id",
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "id": "media.workbench.template.schema",
       "description": "读取镜头的数据契约与最小示例数据。",
       "input_schema": {
@@ -1199,6 +1422,15 @@
         "properties": {
           "workspace_root": {
             "type": "string"
+          },
+          "isolated_project": {
+            "type": "boolean",
+            "description": "在保存位置下创建独立项目目录，读取所属账号或专辑的默认封面。"
+          },
+          "project_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$",
+            "description": "可选，仅用于独立目录，指定新工程预览的目录标识。"
           },
           "name": {
             "type": "string"
@@ -1347,6 +1579,146 @@
       "availability": "local"
     },
     {
+      "id": "media.workbench.project.preview",
+      "description": "读取单个工程的成片、已保存封面及时间线版本摘要。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "project_id": {"type": "string"},
+          "thumbnail_only": {"type": "boolean"}
+        },
+        "required": ["workspace_root", "project_id"],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local"
+    },
+    {
+      "id": "media.workbench.project.space.save",
+      "description": "创建或保存项目库内的账号或专辑及默认项。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "space": {
+            "type": "object",
+            "properties": {
+              "kind": {"enum": ["account", "album"]},
+              "name": {"type": "string", "minLength": 1, "maxLength": 60},
+              "account_id": {"type": "string"},
+              "album_id": {"type": "string"},
+              "default_cover": {
+                "type": ["object", "null"],
+                "properties": {
+                  "template_id": {"type": "string"},
+                  "pack_id": {"type": "string"},
+                  "pack_version": {"type": "string"},
+                  "pack_content_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                  "style_id": {"type": "string"},
+                  "brand_id": {"type": "string"},
+                  "template_sha256": {"type": "string"},
+                  "engine_version": {"type": "string"}
+                },
+                "required": ["template_id"],
+                "additionalProperties": false
+              },
+              "default_delivery_preset": {"enum": ["", "master", "web", "douyin", "bilibili", "youtube", "xigua"]}
+            },
+            "required": ["kind", "name"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["workspace_root", "space"],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local"
+    },
+    {
+      "id": "media.workbench.project.link.save",
+      "description": "将未归入的原位项目登记到专辑，或重连同一项目 ID。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "link": {
+            "type": "object",
+            "properties": {
+              "project_id": {"type": "string"},
+              "source_workspace_root": {"type": "string"},
+              "account_id": {"type": "string"},
+              "album_id": {"type": "string"}
+            },
+            "required": ["project_id", "source_workspace_root", "account_id", "album_id"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["workspace_root", "link"],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local"
+    },
+    {
+      "id": "media.workbench.project.remove",
+      "description": "经项目库确认，永久删除一个项目的独立目录或专属记录，或移除指定专辑的原位链接。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "project_id": {"type": "string"},
+          "removal": {
+            "type": "object",
+            "properties": {
+              "kind": {"type": "string", "enum": ["folder", "records", "link"]},
+              "project_workspace_root": {"type": "string"},
+              "created_at": {"type": "string"},
+              "account_id": {"type": "string"},
+              "album_id": {"type": "string"},
+              "confirmed": {"type": "boolean"}
+            },
+            "required": ["kind", "project_workspace_root", "confirmed"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["workspace_root", "project_id", "removal"],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local"
+    },
+    {
+      "id": "media.workbench.project.cleanup.plan",
+      "description": "读取项目可清理的旧工作稿、区间预览、时间线缩略图、代理视频和封面预览缓存，不删除文件。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "project_id": {"type": "string"}
+        },
+        "required": ["workspace_root", "project_id"],
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local"
+    },
+    {
+      "id": "media.workbench.project.cleanup.apply",
+      "description": "经用户确认后清理当前主版本之外的旧工作稿和可重建缓存；保留当前主版本、源素材和已交付记录。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "project_id": {"type": "string"},
+          "confirmed": {"type": "boolean"}
+        },
+        "required": ["workspace_root", "project_id", "confirmed"],
+        "additionalProperties": false
+      },
+      "risk_level": "local_write",
+      "availability": "local"
+    },    {
       "id": "media.workbench.project.list",
       "description": "列出短视频项目。省略 workspace_root 时使用创作台的默认保存位置。",
       "input_schema": {
@@ -1354,6 +1726,9 @@
         "properties": {
           "workspace_root": {
             "type": "string"
+          },
+          "include_library_details": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -2688,6 +3063,10 @@
           "reuse_completed": {
             "type": "boolean"
           },
+          "render_retention": {
+            "type": "string",
+            "enum": ["working_draft", "independent"]
+          },
           "workspace_root": {
             "type": "string"
           },
@@ -3822,6 +4201,20 @@
           "package_path": {
             "type": "string"
           },
+          "pack_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "package_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
           "force": {
             "type": "boolean"
           }
@@ -3892,6 +4285,10 @@
           },
           "version": {
             "type": "string"
+          },
+          "package_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           },
           "force": {
             "type": "boolean"
@@ -4074,6 +4471,31 @@
           },
           "creative_brief": {
             "type": "string"
+          },
+          "creation_asset": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "pack_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "content_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "id",
+              "pack_id",
+              "version",
+              "content_sha256"
+            ],
+            "additionalProperties": false
           },
           "brief": {
             "type": "object"
@@ -7020,6 +7442,14 @@
             "type": "string",
             "maxLength": 120
           },
+          "width": {
+            "type": "integer",
+            "minimum": 2
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 2
+          },
           "delivery_preset": {
             "type": "string",
             "maxLength": 40
@@ -7093,6 +7523,38 @@
       "timeout_seconds": 600
     },
     {
+      "id": "media.workbench.sound.get",
+      "description": "读取项目分镜的声音编排与旁白版本。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "project_id": {"type": "string"}
+        },
+        "required": ["workspace_root", "project_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.sound.save",
+      "description": "按版本保存项目分镜的声音编排。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "project_id": {"type": "string"},
+          "expected_revision": {"type": "integer", "minimum": 0},
+          "plan": {"type": "object"}
+        },
+        "required": ["workspace_root", "project_id", "expected_revision", "plan"],
+        "additionalProperties": false
+      }
+    },
+    {
       "id": "media.workbench.timeline.get",
       "description": "读取项目持久化的 Timeline。",
       "risk_level": "read_only",
@@ -7135,6 +7597,9 @@
           },
           "expected_revision": {
             "type": "integer"
+          },
+          "expect_empty_timeline": {
+            "type": "boolean"
           },
           "commands": {
             "type": "array",
@@ -7552,6 +8017,14 @@
           },
           "output_path": {
             "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 2
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 2
           },
           "delivery_preset": {
             "type": "string"
@@ -8586,6 +9059,93 @@
                     "type": "integer",
                     "minimum": 3,
                     "maximum": 90
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[A-Fa-f0-9]{6}$"
+                  },
+                  "bold": {
+                    "type": "boolean"
+                  },
+                  "italic": {
+                    "type": "boolean"
+                  },
+                  "underline": {
+                    "type": "boolean"
+                  },
+                  "outline": {
+                    "type": "boolean"
+                  },
+                  "outline_width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24,
+                    "description": "描边粗细，以 1080 px 宽封面为基准"
+                  },
+                  "outline_color": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "shadow": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "detail": {
+                "type": "object",
+                "properties": {
+                  "font": {
+                    "enum": [
+                      "",
+                      "zcool-xiaowei",
+                      "ma-shan-zheng",
+                      "long-cang"
+                    ]
+                  },
+                  "font_size": {
+                    "type": "integer",
+                    "minimum": 16,
+                    "maximum": 240
+                  },
+                  "x": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 90
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 90
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[A-Fa-f0-9]{6}$"
+                  },
+                  "bold": {
+                    "type": "boolean"
+                  },
+                  "italic": {
+                    "type": "boolean"
+                  },
+                  "underline": {
+                    "type": "boolean"
+                  },
+                  "outline": {
+                    "type": "boolean"
+                  },
+                  "outline_width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24,
+                    "description": "描边粗细，以 1080 px 宽封面为基准"
+                  },
+                  "outline_color": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "shadow": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -8615,6 +9175,35 @@
                     "type": "integer",
                     "minimum": 3,
                     "maximum": 90
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[A-Fa-f0-9]{6}$"
+                  },
+                  "bold": {
+                    "type": "boolean"
+                  },
+                  "italic": {
+                    "type": "boolean"
+                  },
+                  "underline": {
+                    "type": "boolean"
+                  },
+                  "outline": {
+                    "type": "boolean"
+                  },
+                  "outline_width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24,
+                    "description": "描边粗细，以 1080 px 宽封面为基准"
+                  },
+                  "outline_color": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "shadow": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -9008,6 +9597,93 @@
                         "type": "integer",
                         "minimum": 3,
                         "maximum": 90
+                      },
+                      "color": {
+                        "type": "string",
+                        "pattern": "^#[A-Fa-f0-9]{6}$"
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "italic": {
+                        "type": "boolean"
+                      },
+                      "underline": {
+                        "type": "boolean"
+                      },
+                      "outline": {
+                        "type": "boolean"
+                      },
+                      "outline_width": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 24,
+                        "description": "描边粗细，以 1080 px 宽封面为基准"
+                      },
+                      "outline_color": {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      },
+                      "shadow": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "detail": {
+                    "type": "object",
+                    "properties": {
+                      "font": {
+                        "enum": [
+                          "",
+                          "zcool-xiaowei",
+                          "ma-shan-zheng",
+                          "long-cang"
+                        ]
+                      },
+                      "font_size": {
+                        "type": "integer",
+                        "minimum": 16,
+                        "maximum": 240
+                      },
+                      "x": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 90
+                      },
+                      "y": {
+                        "type": "integer",
+                        "minimum": 3,
+                        "maximum": 90
+                      },
+                      "color": {
+                        "type": "string",
+                        "pattern": "^#[A-Fa-f0-9]{6}$"
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "italic": {
+                        "type": "boolean"
+                      },
+                      "underline": {
+                        "type": "boolean"
+                      },
+                      "outline": {
+                        "type": "boolean"
+                      },
+                      "outline_width": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 24,
+                        "description": "描边粗细，以 1080 px 宽封面为基准"
+                      },
+                      "outline_color": {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      },
+                      "shadow": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -9037,6 +9713,35 @@
                         "type": "integer",
                         "minimum": 3,
                         "maximum": 90
+                      },
+                      "color": {
+                        "type": "string",
+                        "pattern": "^#[A-Fa-f0-9]{6}$"
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "italic": {
+                        "type": "boolean"
+                      },
+                      "underline": {
+                        "type": "boolean"
+                      },
+                      "outline": {
+                        "type": "boolean"
+                      },
+                      "outline_width": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 24,
+                        "description": "描边粗细，以 1080 px 宽封面为基准"
+                      },
+                      "outline_color": {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      },
+                      "shadow": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -9840,6 +10545,8 @@
         "entry": "ui/app/index.html",
         "external_capabilities": [
           "media.provider.catalog",
+          "media.audio.voice.list",
+          "media.audio.speech",
           "media.audio.transcribe",
           "audio.*",
           "media-library.repository.list",

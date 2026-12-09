@@ -79,6 +79,9 @@ func TestTimelinePIPAndReframe(t *testing.T) {
 	if reframed.Canvas.Width != 1080 || reframed.Canvas.Height != 1080 || reframed.Tracks[0].Clips[0].Transform == nil {
 		t.Fatalf("reframe=%+v", reframed)
 	}
+	if reframed.Tracks[1].Clips[0].Transform.Scale != pipDoc.Tracks[1].Clips[0].Transform.Scale || reframed.Tracks[1].Clips[0].Transform.Scale >= 1 {
+		t.Fatalf("reframe resized the picture-in-picture: %#v", reframed.Tracks[1].Clips[0].Transform)
+	}
 }
 
 func TestTimelineSpeedCurveSegments(t *testing.T) {

@@ -102,6 +102,7 @@ func isCreativeSnapshotError(err error) bool {
 func creativeMutationCapability(method string) bool {
 	switch method {
 	case "media.workbench.creative.code-plan",
+		"media.workbench.library.apply",
 		"media.workbench.creative.ai-draft.plan",
 		"media.workbench.creative.ai-draft.apply",
 		"media.workbench.creative.ai-draft.undo",

@@ -8,20 +8,38 @@ import (
 )
 
 type TextOverride struct {
+	TextAppearance
 	Font     string `json:"font,omitempty"`
 	FontSize int    `json:"font_size,omitempty"`
 	X        *int   `json:"x,omitempty"`
 	Y        *int   `json:"y,omitempty"`
+	Color    string `json:"color,omitempty"`
 }
 
 type Typography struct {
 	Title           *TextOverride `json:"title,omitempty"`
+	Detail          *TextOverride `json:"detail,omitempty"`
 	Brand           *TextOverride `json:"brand,omitempty"`
 	PlainBackground bool          `json:"plain_background,omitempty"`
 }
 
 func (t *Typography) custom() bool {
-	return t != nil && (t.Title != nil || t.Brand != nil || t.PlainBackground)
+	return t != nil && (t.Title != nil || t.Detail != nil || t.Brand != nil || t.PlainBackground)
+}
+
+func (t *Typography) customNeutralLayout() bool {
+	if t == nil {
+		return false
+	}
+	if t.PlainBackground {
+		return true
+	}
+	for _, layer := range []*TextOverride{t.Title, t.Detail} {
+		if layer != nil && (layer.Font != "" || layer.FontSize != 0 || layer.X != nil || layer.Y != nil || layer.TextAppearance.active()) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *Typography) validate(fonts map[string][]byte, hasBrand bool) error {
@@ -31,12 +49,21 @@ func (t *Typography) validate(fonts map[string][]byte, hasBrand bool) error {
 	if t.Brand != nil && !hasBrand {
 		return fmt.Errorf("当前模板没有品牌文字")
 	}
-	for _, item := range []*TextOverride{t.Title, t.Brand} {
+	for _, item := range []*TextOverride{t.Title, t.Detail, t.Brand} {
 		if item == nil {
 			continue
 		}
 		if item.Font != "" && len(fonts[item.Font]) == 0 {
 			return fmt.Errorf("所选封面字体不可用，请重新选择")
+		}
+		if item.Color != "" && !colorPattern.MatchString(item.Color) {
+			return fmt.Errorf("文字颜色须为 #RRGGBB")
+		}
+		if item.OutlineColor != "" && !colorPattern.MatchString(item.OutlineColor) {
+			return fmt.Errorf("描边颜色须为 #RRGGBB")
+		}
+		if item.OutlineWidth < 0 || item.OutlineWidth > 24 {
+			return fmt.Errorf("描边粗细须在 1–24 px 之间")
 		}
 		if item.FontSize != 0 && (item.FontSize < 16 || item.FontSize > 240) {
 			return fmt.Errorf("字号须在 16–240 px 之间")
@@ -64,6 +91,10 @@ func (o *TextOverride) apply(style TextStyle, face *opentype.Font, fonts map[str
 		style.Size = float64(o.FontSize) / 1080
 		style.MinSize = style.Size
 	}
+	if o.Color != "" {
+		style.Color, style.Accent = o.Color, o.Color
+	}
+	style.appearance = o.TextAppearance
 	if o.Font != "" {
 		loaded, err := opentype.Parse(fonts[o.Font])
 		if err != nil {
@@ -72,6 +103,13 @@ func (o *TextOverride) apply(style TextStyle, face *opentype.Font, fonts map[str
 		face = loaded
 	}
 	return style, face, nil
+}
+
+func (o *TextOverride) colorOverride() string {
+	if o == nil {
+		return ""
+	}
+	return o.Color
 }
 
 func neutralTypographyStyle() Style {

@@ -44,6 +44,72 @@ func TestTimelineMoveLinkedGroupTogether(t *testing.T) {
 	}
 }
 
+func TestTimelineMoveSelectionCommitsOnceAndPreservesOffsets(t *testing.T) {
+	doc := timelineEditFixture()
+	a, b := doc.Tracks[0].Clips[0], doc.Tracks[0].Clips[1]
+	doc.Tracks[0].Clips[0].LinkedGroup = "av-1"
+	doc.Tracks = append(doc.Tracks, timelineTrack{ID: "A1", Kind: "audio", Clips: []timelineClip{{
+		ID: "linked-audio", TrackID: "A1", StartFrame: a.StartFrame + 7, DurationFrames: a.DurationFrames, LinkedGroup: "av-1",
+	}}})
+	const delta = 20
+	command := timelineCommand{Op: "move", TrackID: "V1", ClipID: a.ID, AtFrame: a.StartFrame + delta, ClipIDs: []string{a.ID, b.ID}}
+	next, blockers := applyTimelineCommands(doc, []timelineCommand{command})
+	if len(blockers) > 0 || next.Revision != doc.Revision+1 {
+		t.Fatalf("expected one applied command, revision=%d blockers=%v", next.Revision, blockers)
+	}
+	want := map[string]int{a.ID: a.StartFrame + delta, b.ID: b.StartFrame + delta, "linked-audio": a.StartFrame + 7 + delta}
+	for _, track := range next.Tracks {
+		for _, clip := range track.Clips {
+			if frame, ok := want[clip.ID]; ok {
+				if clip.StartFrame != frame {
+					t.Fatalf("%s starts at %d, want %d", clip.ID, clip.StartFrame, frame)
+				}
+				delete(want, clip.ID)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing moved clips: %v", want)
+	}
+}
+
+func TestTimelineMoveSelectionRejectsWholeCommand(t *testing.T) {
+	for _, name := range []string{"locked track", "destination overlap", "before start"} {
+		t.Run(name, func(t *testing.T) {
+			doc := timelineEditFixture()
+			a, b := doc.Tracks[0].Clips[0], doc.Tracks[0].Clips[1]
+			command := timelineCommand{Op: "move", TrackID: "V1", ClipID: b.ID, AtFrame: b.StartFrame + 20, ClipIDs: []string{a.ID, b.ID}}
+			var blocker string
+			switch name {
+			case "locked track":
+				doc.Tracks[0].Clips[0].LinkedGroup = "av-1"
+				doc.Tracks = append(doc.Tracks, timelineTrack{ID: "A1", Kind: "audio", Locked: true, Clips: []timelineClip{{
+					ID: "linked-audio", TrackID: "A1", StartFrame: 7, DurationFrames: a.DurationFrames, LinkedGroup: "av-1",
+				}}})
+				blocker = "CLIP_LOCKED: linked-audio"
+			case "destination overlap":
+				doc.Tracks[0].Clips = append(doc.Tracks[0].Clips, timelineClip{ID: "stationary", TrackID: "V1", StartFrame: clipEnd(b), DurationFrames: 30})
+				blocker = "CLIP_OVERLAP: stationary / " + b.ID
+			case "before start":
+				command.AtFrame = b.StartFrame - a.StartFrame - 1
+				blocker = "MOVE_BEFORE_START: " + a.ID
+			}
+			before, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next, blockers := applyTimelineCommands(doc, []timelineCommand{command})
+			after, err := json.Marshal(next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(blockers) != 1 || blockers[0] != blocker || string(after) != string(before) {
+				t.Fatalf("want %q with the entire timeline unchanged, got blockers=%v", blocker, blockers)
+			}
+		})
+	}
+}
+
 func TestOTIORoundTripPreservesClipTiming(t *testing.T) {
 	doc := timelineEditFixture()
 	doc.Tracks[0].Clips[0].TransitionIn = &timelineTransition{Type: "fade", DurationFrames: 8}

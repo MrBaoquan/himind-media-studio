@@ -1,0 +1,9 @@
+{
+  "target": {"label": "目标地点", "position": [0.45, 0.41]},
+  "references": [
+    {"label": "北侧参照", "position": [-0.6, 1.75]},
+    {"label": "西侧参照", "position": [-1.5, -0.35]},
+    {"label": "南侧参照", "position": [0.15, -1.4]}
+  ],
+  "source_label": "虚构区域与地点 · 仅用于演示"
+}

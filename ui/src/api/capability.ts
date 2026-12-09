@@ -28,7 +28,7 @@ type ArtifactReadChunk = {
 // Keep each JSON-RPC response below the host's 16 MiB limit after base64 growth.
 const ARTIFACT_READ_CHUNK_BYTES = 8 * 1024 * 1024;
 
-function decodeBase64Bytes(base64: string): Uint8Array {
+export function decodeBase64Bytes(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);

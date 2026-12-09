@@ -1,13 +1,14 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useId, useMemo, useState} from 'react';
 import {CheckCircle2, ExternalLink, Film, Grid3X3, Image as ImageIcon, Loader2, MessageSquare, Play, RefreshCw, Rows3, Send, ShieldCheck} from 'lucide-react';
 import {callCapability} from '../api/capability';
 import {useArtifactBlob} from './timeline/hooks';
 import {UserError} from '../components/ui';
 import {friendlyError, humanizeJobStatus, humanizeQualityStatus, humanizeStyle} from '../utils/userFacing';
-import {reviewPreviewView} from '../utils/review-preview-state';
+import {reviewPreviewFailure, reviewPreviewView, type ReviewPreviewResult} from '../utils/review-preview-state';
 import type {Artifact, FeedbackEntry, ProjectSummary} from '../types';
 import {CoverDraftCard} from './cover-dock';
 import {CandidateReview} from './candidate-review';
+import {timedStoryboardRow} from './sound-plan';
 
 
 
@@ -21,6 +22,8 @@ type RenderJob = {
   artifact_id?: string;
   artifact_path?: string;
 };
+
+type PreviewKind = 'sheet' | 'strip' | 'stills';
 
 function previewArtifacts(items: Artifact[]): Artifact[] {
   return items.filter((item) => item.ready && item.kind.startsWith('preview/')).sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -45,10 +48,10 @@ function PreviewThumb({workspace, artifact, enabled}: {workspace: string; artifa
     : <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md" style={{background: 'var(--ink-850)', border: '1px solid var(--line)'}}><ImageIcon size={12} style={{color: 'var(--fg-dim)'}} /></span>;
 }
 
-export function ReviewPane(props: Parameters<typeof LegacyReviewPane>[0]) {
+export function ReviewPane(props: Parameters<typeof LegacyReviewPane>[0] & {onExport?: () => void; initialCandidate?: {artifactId: string; seconds: number}}) {
   const [advanced, setAdvanced] = useState(false);
   if (!props.project) return <p className="p-4">选择一个项目开始审片</p>;
-  return <div className="review-workspace"><CandidateReview project={props.project} workspace={props.workspace} artifacts={props.artifacts} onRefresh={props.onRefresh} /><details className="review-auxiliary" onToggle={(event) => setAdvanced(event.currentTarget.open)}><summary>辅助检查：关键帧与代码渲染</summary>{advanced ? <LegacyReviewPane {...props} /> : null}</details></div>;
+  return <div className="review-workspace"><CandidateReview key={`${props.workspace}:${props.project.id}`} project={props.project} workspace={props.workspace} artifacts={props.artifacts} onRefresh={props.onRefresh} onExport={props.onExport} initialCandidate={props.initialCandidate} /><details className="review-auxiliary" onToggle={(event) => setAdvanced(event.currentTarget.open)}><summary>辅助检查：关键帧与代码渲染</summary>{advanced ? <LegacyReviewPane {...props} /> : null}</details></div>;
 }
 
 function LegacyReviewPane({
@@ -71,6 +74,7 @@ function LegacyReviewPane({
   const [previewRetryKey, setPreviewRetryKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [generationFailure, setGenerationFailure] = useState<{kind: PreviewKind; message: string; retryable: boolean} | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [feedbackText, setFeedbackText] = useState('');
   const [category, setCategory] = useState('motion');
@@ -158,11 +162,12 @@ function LegacyReviewPane({
     return fractions.map((fraction) => Math.max(0.1, Math.round(duration * fraction * 10) / 10).toFixed(1)).join(',');
   }
 
-  async function generate(kind: 'sheet' | 'strip' | 'stills') {
+  async function generate(kind: PreviewKind) {
     if (!project) return;
     setBusy(true);
     setError(null);
     setNotice(null);
+    setGenerationFailure(null);
     try {
       const params: Record<string, unknown> = {
         workspace_root: workspace,
@@ -181,16 +186,19 @@ function LegacyReviewPane({
       } else {
         params.times = sampleTimes([0.2, 0.5, 0.8]);
       }
-      const result = await callCapability<{artifacts?: Artifact[]}>('media.workbench.preview.review', params);
+      const result = await callCapability<ReviewPreviewResult & {artifacts?: Artifact[]}>('media.workbench.preview.review', params);
       const next = previewArtifacts(result.artifacts ?? []);
-      if (next.length) {
-        setItems((current) => [...next, ...current]);
-        setSelectedId(next[0].artifact_id);
+      const failure = reviewPreviewFailure(result, next.length > 0);
+      if (failure) {
+        setGenerationFailure({kind, ...failure});
+        return;
       }
+      setItems((current) => [...next, ...current]);
+      setSelectedId(next[0].artifact_id);
       setNotice(kind === 'sheet' ? '关键帧总览已生成' : kind === 'strip' ? '连续帧检查条已生成' : '静帧已生成');
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setGenerationFailure({kind, message: err instanceof Error ? err.message : String(err), retryable: true});
     } finally {
       setBusy(false);
     }
@@ -391,6 +399,10 @@ function LegacyReviewPane({
         </button>
       </div>
 
+      {generationFailure ? <div className="px-3 py-2">
+        <UserError error={generationFailure.message} context="生成审片画面"
+          onRetry={generationFailure.retryable ? () => void generate(generationFailure.kind) : undefined} />
+      </div> : null}
       <CoverDraftCard workspace={workspace} projectId={project.id} />
 
       <div className="grid min-h-0 flex-1" style={{gridTemplateColumns: '1fr 230px'}}>
@@ -546,7 +558,7 @@ function LegacyReviewPane({
   );
 }
 
-type StoryboardScene = {time: string; scene: string; description: string};
+type StoryboardScene = {time: string; scene: string; description: string; cueId?: string};
 type StoryboardSection = {title: string; body: string};
 
 function parseStoryboard(markdown: string): {scenes: StoryboardScene[]; sections: StoryboardSection[]} {
@@ -557,9 +569,14 @@ function parseStoryboard(markdown: string): {scenes: StoryboardScene[]; sections
   for (const line of markdown.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (trimmed.startsWith('|')) {
-      const cells = trimmed.split('|').slice(1, -1).map((cell) => cell.trim());
-      if (cells.length >= 3 && cells[0].toLowerCase().includes('time')) { tableSeen = true; continue; }
+      const cells = trimmed.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim());
+      if (cells.length >= 2 && (cells[0].toLowerCase().includes('time') || /^(时间|时段)$/.test(cells[0]))) { tableSeen = true; continue; }
       if (tableSeen && cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue;
+      const cue = timedStoryboardRow(trimmed);
+      if (cue) {
+        scenes.push({time: cue.time, scene: cue.label, description: cue.description, cueId: cue.id});
+        continue;
+      }
       if (tableSeen && cells.length >= 3) {
         scenes.push({time: cells[0], scene: cells[1], description: cells.slice(2).join(' ')});
         continue;
@@ -578,8 +595,13 @@ function parseStoryboard(markdown: string): {scenes: StoryboardScene[]; sections
   return {scenes, sections};
 }
 
-export function CodeStoryboardPane({storyboard}: {storyboard?: string}) {
-  const [selected, setSelected] = useState(0);
+export function CodeStoryboardPane({storyboard, selectedCueId, onCueChange}: {
+  storyboard?: string;
+  selectedCueId?: string;
+  onCueChange: (id: string) => void;
+}) {
+  const [legacyIndex, setLegacyIndex] = useState<number | null>(null);
+  const listId = useId();
   if (!storyboard) {
     return <div className="flex h-full items-center justify-center text-[12px]" style={{color: 'var(--fg-dim)'}}>还没有分镜稿</div>;
   }
@@ -591,22 +613,35 @@ export function CodeStoryboardPane({storyboard}: {storyboard?: string}) {
       </div>
     );
   }
-  const active = scenes[Math.min(selected, scenes.length - 1)];
+  const cueIndex = scenes.findIndex(scene => scene.cueId && scene.cueId === selectedCueId);
+  const selected = legacyIndex !== null ? Math.min(legacyIndex, scenes.length - 1) : Math.max(cueIndex, 0);
+  const active = scenes[selected];
+  const optionId = (index: number) => listId + '-' + index;
+  function select(index: number) {
+    const cueId = scenes[index].cueId;
+    setLegacyIndex(cueId ? null : index);
+    if (cueId) onCueChange(cueId);
+  }
   return (
-    <div className="grid h-full min-h-0" style={{gridTemplateColumns: '280px 1fr'}}>
+    <div className="grid h-full min-h-0" style={{gridTemplateColumns: 'minmax(124px, min(42%, 280px)) minmax(0, 1fr)'}}>
       <aside className="flex min-h-0 flex-col" style={{borderRight: '1px solid var(--line)', background: 'var(--ink-900)'}}>
-        <div className="px-3 py-2 text-[9.5px]" style={{color: 'var(--fg-dim)'}}>↑/↓ 切换场景 · Enter 定位</div>
+        <div className="px-3 py-2 text-[11px]" style={{color: 'var(--fg-muted)'}}>分镜</div>
         <div
           role="listbox"
-          aria-label="场景列表"
+          aria-label="画面分镜"
+          aria-activedescendant={optionId(selected)}
           tabIndex={0}
           className="min-h-0 flex-1 overflow-auto px-2 pb-2"
           onKeyDown={(event) => {
-            if (!scenes.length) return;
-            if (event.key === 'ArrowDown') { event.preventDefault(); setSelected((value) => Math.min(scenes.length - 1, value + 1)); }
-            else if (event.key === 'ArrowUp') { event.preventDefault(); setSelected((value) => Math.max(0, value - 1)); }
-            else if (event.key === 'Home') { event.preventDefault(); setSelected(0); }
-            else if (event.key === 'End') { event.preventDefault(); setSelected(scenes.length - 1); }
+            let next = selected;
+            if (event.key === 'ArrowDown') next = Math.min(scenes.length - 1, selected + 1);
+            else if (event.key === 'ArrowUp') next = Math.max(0, selected - 1);
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = scenes.length - 1;
+            else return;
+            event.preventDefault();
+            select(next);
+            document.getElementById(optionId(next))?.scrollIntoView({block: 'nearest'});
           }}
         >
           {scenes.map((scene, index) => (
@@ -614,28 +649,33 @@ export function CodeStoryboardPane({storyboard}: {storyboard?: string}) {
               key={`${scene.time}-${index}`}
               type="button"
               role="option"
+              id={optionId(index)}
+              tabIndex={-1}
               aria-selected={selected === index}
               data-active={selected === index}
               className="mb-1 w-full rounded-md border px-2 py-2 text-left"
               style={{borderColor: selected === index ? 'var(--accent-line)' : 'transparent', background: selected === index ? 'var(--accent-soft)' : 'transparent', contentVisibility: 'auto', containIntrinsicSize: '52px'}}
-              onClick={() => setSelected(index)}
+              onClick={(event) => {
+                event.currentTarget.parentElement?.focus({preventScroll: true});
+                select(index);
+              }}
             >
-              <span className="flex items-center gap-2">
+              <span className="flex flex-wrap items-center gap-2">
                 <span className="badge">{scene.time}</span>
-                <span className="truncate text-[11.5px] font-medium">{scene.scene}</span>
+                <span className="min-w-0 break-words text-[11.5px] font-medium">{scene.scene}</span>
               </span>
-              <span className="mt-1 block truncate text-[10px]" style={{color: 'var(--fg-dim)'}}>{scene.description}</span>
+              {scene.description && <span className="mt-1 block truncate text-[10px]" style={{color: 'var(--fg-dim)'}}>{scene.description}</span>}
             </button>
           ))}
         </div>
       </aside>
       <section className="min-h-0 overflow-auto p-5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="badge badge-accent">{active.time}</span>
-          <strong className="text-[15px]">{active.scene}</strong>
+          <strong className="min-w-0 break-words text-[15px]">{active.scene}</strong>
           <span className="ml-auto text-[10px]" style={{color: 'var(--fg-dim)'}}>{selected + 1}/{scenes.length}</span>
         </div>
-        <p className="mt-3 text-[12.5px] leading-6" style={{color: 'var(--fg-muted)'}}>{active.description}</p>
+        {active.description && <p className="mt-3 text-[12.5px] leading-6" style={{color: 'var(--fg-muted)'}}>{active.description}</p>}
         {sections.map((section) => (
           <div key={section.title} className="mt-5 border-t pt-3" style={{borderColor: 'var(--line)'}}>
             <div className="text-[10px] uppercase tracking-wide" style={{color: 'var(--fg-dim)'}}>{section.title}</div>

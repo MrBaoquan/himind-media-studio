@@ -165,6 +165,51 @@ func TestTimelineBackgroundReusesVerifiedCompletedArtifact(t *testing.T) {
 	}
 }
 
+func TestTimelineBackgroundCompletionPrunesSupersededDraft(t *testing.T) {
+	spec, path, jobPath := timelineWorkerFixture(t)
+	spec.Input.RenderRetention = renderWorkingDraft
+	if err := writeJSON(path, spec); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := fileSHA256(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var queued job
+	if err := readJSON(jobPath, &queued); err != nil {
+		t.Fatal(err)
+	}
+	queued.RecipeSHA256 = digest
+	if err := writeTimelineRenderJob(jobPath, queued); err != nil {
+		t.Fatal(err)
+	}
+	artifactRoot := filepath.Join(spec.Workspace, metadataDir, artifactDir)
+	if err := os.MkdirAll(artifactRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	oldPath := filepath.Join(artifactRoot, "video-old-draft.mp4")
+	if err := os.WriteFile(oldPath, []byte("old-draft"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := artifact{ID: "video-old-draft", Kind: "video/mp4", Role: "delivery", ProjectID: spec.Input.ProjectID, Ready: true,
+		Path: workspaceRelativePath(spec.Workspace, oldPath), Size: int64(len("old-draft")), RenderDraftJob: "timeline-render-old"}
+	if err := writeArtifactRecord(oldPath+".json", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTimelineWorker(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Fatal("superseded working draft was not removed")
+	}
+	var receipt job
+	if err := readJSON(jobPath, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Status != "completed" || receipt.Cleanup == nil || receipt.Cleanup.RemovedArtifacts != 1 || receipt.Cleanup.RemovedBytes != int64(len("old-draft")) {
+		t.Fatalf("cleanup receipt mismatch: %+v", receipt)
+	}
+}
 func timelineWorkerFixture(t *testing.T) (timelineWorkerSpec, string, string) {
 	t.Helper()
 	root, item, doc, paths := setupTimelineExportProject(t)

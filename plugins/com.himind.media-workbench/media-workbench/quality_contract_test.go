@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,23 +16,18 @@ import (
 // explicitly opts into JPEG for a quick test.
 func TestStylePacksUseLosslessFinalFrames(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	patterns := []string{
-		filepath.Join(root, "style-packs", "*", "template", "render.mjs"),
-		filepath.Join(root, "examples", "code-project-demo", "render.mjs"),
+	// Check the renderer sources versioned with this repository. Local draft
+	// directories can coexist with them and have their own validation lifecycle.
+	output, err := exec.Command("git", "-C", root, "ls-files", "-z", "--",
+		"style-packs/*/template/render.mjs", "examples/code-project-demo/render.mjs").Output()
+	if err != nil {
+		t.Fatalf("list versioned renderers: %v", err)
 	}
-	var files []string
-	for _, pattern := range patterns {
-		matches, err := filepath.Glob(pattern)
-		if err != nil {
-			t.Fatalf("glob %s: %v", pattern, err)
-		}
-		files = append(files, matches...)
-	}
-	if len(files) == 0 {
+	if len(output) == 0 {
 		t.Fatal("no render.mjs files found")
 	}
-	for _, file := range files {
-		file := file
+	for _, relative := range strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00") {
+		file := filepath.Join(root, filepath.FromSlash(relative))
 		t.Run(filepath.Base(filepath.Dir(filepath.Dir(file))), func(t *testing.T) {
 			raw, err := os.ReadFile(file)
 			if err != nil {

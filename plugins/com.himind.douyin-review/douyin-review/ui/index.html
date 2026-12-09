@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>抖音作品复盘</title>
+  <link rel="stylesheet" href="./app.css">
+  <script defer src="./app.js"></script>
+  <script defer src="./discovery.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div><p class="product">自媒体创作台</p><h1>抖音作品复盘</h1></div>
+    </div>
+    <div class="connection">
+      <span id="connection-state" role="status">正在检查连接</span>
+      <button id="connection-button" type="button" class="quiet" hidden>连接抖音</button>
+    </div>
+  </header>
+  <main>
+    <nav class="review-nav" aria-label="复盘视图">
+      <button id="review-tab" type="button" aria-pressed="true" aria-controls="review-panel">作品复盘</button>
+      <button id="discovery-tab" type="button" aria-pressed="false" aria-controls="discovery-panel">选题与趋势</button>
+    </nav>
+    <section id="review-panel" class="workspace-panel" aria-labelledby="review-tab" tabindex="0">
+    <div class="work-toolbar">
+      <div class="work-heading"><h2>我的作品</h2><span id="work-count"></span></div>
+      <div class="toolbar-actions">
+        <label><span class="sr-only">发布时间</span><select id="days"><option value="0" selected>全部作品</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="90">近 90 天</option></select></label>
+        <button id="sync" type="button" class="primary" disabled>同步作品</button>
+      </div>
+    </div>
+    <p id="notice" role="status" hidden></p>
+    <section id="empty" class="empty" aria-labelledby="empty-title">
+      <div><h3 id="empty-title">正在检查连接</h3><p id="empty-text"></p>
+        <a id="install-guide" href="https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md" target="_blank" rel="noopener noreferrer" hidden>官方安装指南 ↗</a>
+        <button id="runtime-refresh" type="button" class="quiet" hidden>重新检测</button>
+      </div>
+    </section>
+    <div id="workbench" class="workbench" hidden>
+      <section class="comparison" aria-label="作品表现">
+        <div class="comparison-toolbar"><label for="metric">对比指标</label><select id="metric"></select></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">作品</th><th scope="col" id="date-heading" aria-sort="descending"><button type="button" id="sort-date">发布时间 <span aria-hidden="true">↓</span></button></th><th scope="col" id="metric-heading"><button type="button" id="sort-metric"><span id="metric-title">指标</span> <span aria-hidden="true">↕</span></button></th></tr></thead>
+            <tbody id="works"></tbody>
+          </table>
+        </div>
+        <p class="observation" id="observation"></p>
+      </section>
+      <aside class="inspector" aria-labelledby="inspector-heading">
+        <h2 id="inspector-heading">单条复盘</h2>
+        <h3 id="work-title"></h3>
+        <p class="work-meta" id="work-date"></p>
+        <a id="open-work" class="work-play" target="_blank" rel="noopener noreferrer">在抖音播放 ↗</a>
+        <dl id="work-metrics" class="work-metrics"></dl>
+        <details id="history-panel"><summary>历史采集记录</summary><div id="history" role="status"></div></details>
+        <section class="inspector-section" aria-labelledby="comments-heading">
+          <div class="section-heading"><h3 id="comments-heading">评论证据</h3><button id="comments-button" type="button" class="quiet">读取评论</button></div>
+          <p id="comments-status" class="muted" role="status"></p><ol id="comments"></ol>
+        </section>
+        <section class="inspector-section" aria-labelledby="idea-heading">
+          <div class="section-heading"><h3 id="idea-heading">下一条选题</h3><button id="generate" type="button" class="quiet">生成草稿</button></div>
+          <p id="idea-status" class="muted" role="status"></p><p id="idea"></p>
+          <button id="copy-idea" type="button" class="quiet" hidden>复制草稿</button>
+        </section>
+      </aside>
+    </div>
+    </section>
+    <section id="discovery-panel" class="workspace-panel" aria-labelledby="discovery-tab" tabindex="0" hidden>
+      <div class="discovery-heading">
+        <div><h2>账号表现</h2><p id="ranking-scope" class="muted"></p></div>
+        <label class="ranking-metric">排行指标 <select id="ranking-metric"></select></label>
+      </div>
+      <div class="discovery-columns">
+        <section aria-labelledby="top-works-title">
+          <h3 id="top-works-title">表现突出作品</h3>
+          <ol id="top-works" class="rank-list"></ol>
+          <p id="top-works-empty" class="muted">同步作品后可查看表现排行。</p>
+        </section>
+        <section aria-labelledby="top-topics-title">
+          <h3 id="top-topics-title">账号话题</h3>
+          <ol id="top-topics" class="rank-list"></ol>
+          <p id="top-topics-empty" class="muted">当前作品没有可排名的话题。</p>
+        </section>
+      </div>
+      <div class="discovery-columns lower-discovery">
+        <section aria-labelledby="hot-board-title">
+          <div class="section-heading"><h3 id="hot-board-title">抖音全站热词</h3><button id="load-hot-topics" type="button" class="quiet">刷新热榜</button></div>
+          <p id="hot-board-status" class="muted" role="status"></p>
+          <ol id="hot-topics" class="rank-list"></ol>
+        </section>
+        <section aria-labelledby="directions-title">
+          <div class="section-heading"><h3 id="directions-title">创作方向</h3><button id="copy-directions" type="button" class="quiet" hidden>复制建议</button></div>
+          <p id="directions-status" class="muted" role="status"></p>
+          <ol id="directions" class="direction-list"></ol>
+        </section>
+      </div>
+    </section>
+  </main>
+  <dialog id="auth" aria-labelledby="auth-title">
+    <form method="dialog" class="dialog-heading">
+      <h2 id="auth-title">连接抖音</h2><button type="submit" class="quiet close" aria-label="关闭" title="关闭">×</button>
+    </form>
+    <p>使用抖音 App 扫码。官方 CLI 会申请该版本的默认权限。</p>
+    <p><a href="https://lf3-cdn-tos.draftstatic.com/obj/ies-hotsoon-draft/microapp/86028a46-aa98-44d8-96eb-7b6add11cbe9.html" target="_blank" rel="noopener noreferrer">查看抖音 CLI 使用说明 ↗</a></p>
+    <img id="qr" alt="抖音登录二维码" width="160" height="160" hidden>
+    <p id="auth-status" role="status"></p>
+    <button id="auth-action" class="primary" type="button" hidden>重新获取二维码</button>
+  </dialog>
+</body>
+</html>

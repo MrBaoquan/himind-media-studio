@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3600" height="4600" viewBox="0 0 3600 4600">
+  <defs>
+    <linearGradient id="ground" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#314f43"/><stop offset=".45" stop-color="#516351"/><stop offset="1" stop-color="#9a9270"/>
+    </linearGradient>
+    <filter id="relief">
+      <feTurbulence type="fractalNoise" baseFrequency=".006 .004" numOctaves="4" seed="18"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+  </defs>
+  <rect width="3600" height="4600" fill="url(#ground)"/>
+  <rect width="3600" height="4600" filter="url(#relief)" opacity=".24" style="mix-blend-mode:multiply"/>
+  <path d="M-120 2660Q525 2150 973 2545T1758 2670Q2174 2177 2471 2563T3680 2450" fill="none" stroke="#27483f" stroke-width="46"/>
+  <path d="M-120 2660Q525 2150 973 2545T1758 2670Q2174 2177 2471 2563T3680 2450" fill="none" stroke="#77a39a" stroke-width="14"/>
+</svg>

@@ -1,4 +1,5 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {ScanLine} from 'lucide-react';
 import {callCapability, readArtifactBytes} from '../api/capability';
 import type {Artifact, CoverMetadata, CoverOutput} from './timeline/types';
 import {parseConfirmedCoverCopy} from './cover-copy';
@@ -10,7 +11,7 @@ import {coverSourceFrame, type CoverTimelineContext} from '../utils/cover-source
 import {CoverFramePicker} from './cover-frame-picker';
 import {CoverTypographyFields} from './cover-typography';
 import {CoverCanvas} from './cover-canvas';
-import {coverTemplateKey, coverTemplateReference, type CoverTemplate} from '../utils/cover-template';
+import {coverTemplateKey, coverTemplateLabel, coverTemplateReference, matchesCoverTemplatePin, selectableCoverTemplates, type CoverTemplate, type CoverTemplatePin} from '../utils/cover-template';
 
 type CoverContext = CoverTimelineContext & {
   timeline_revision?: number;
@@ -18,6 +19,7 @@ type CoverContext = CoverTimelineContext & {
   videos?: Artifact[];
   latest_video?: Artifact | null;
   latest_cover?: Artifact | null;
+  default_cover_template?: CoverTemplatePin & {template_id: string; pack_version?: string; style_id?: string};
   cover_draft?: {
     title?: string;
     detail?: string;
@@ -28,7 +30,7 @@ type CoverContext = CoverTimelineContext & {
     adjustments?: CoverAdjustments;
     cover_ratio?: string;
     cover_focus_y?: number;
-    cover_template?: {template_id: string; pack_id?: string; pack_version?: string; pack_content_sha256?: string; style_id?: string};
+    cover_template?: CoverTemplatePin & {template_id: string; pack_version?: string; style_id?: string};
   } | null;
   delivery_bundle?: {state?: string; cover_state?: string};
 };
@@ -71,7 +73,7 @@ function coverStateLabel(state?: string) {
   return state || '未生成';
 }
 
-export function CoverDock({workspace, projectId, artifacts = [], active = true, videoId, onVideoChange, onRegistered}: {
+export function CoverDock({workspace, projectId, artifacts = [], active = true, videoId, onVideoChange, onRegistered, onBackToVideo}: {
   workspace: string;
   projectId: string;
   artifacts?: Artifact[];
@@ -79,6 +81,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
   videoId?: string;
   onVideoChange?: (videoId: string) => void;
   onRegistered?: () => void | Promise<void>;
+  onBackToVideo: () => void;
 }) {
   const videos = useMemo(() => videoArtifacts(artifacts).filter((item) => item.ready !== false), [artifacts]);
   const [localVideoId, setLocalVideoId] = useState('');
@@ -95,6 +98,10 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
   const [previewError, setPreviewError] = useState('');
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const previewRegion = useRef<HTMLDivElement>(null);
+  const sourceRegion = useRef<HTMLDivElement>(null);
+  const focusWorkArea = useRef(false);
+  const [reselectingFrame, setReselectingFrame] = useState(false);
+  const [inspector, setInspector] = useState<'text' | 'picture'>('text');
   const sourceCache = useRef<{key: string; path: Promise<string>} | null>(null);
   const [previewSession] = useState(() => crypto.randomUUID());
   const [confirmedCover, setConfirmedCover] = useState<Artifact | null>(null);
@@ -104,6 +111,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
   const [error, setError] = useState('');
   const [contextAttempt, setContextAttempt] = useState(0);
   const [templateKey, setTemplateKey] = useState('neutral-title-v1|||');
+  const [templatePin, setTemplatePin] = useState<CoverTemplatePin>({});
   const [templates, setTemplates] = useState<CoverTemplate[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
@@ -111,19 +119,23 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [ratio, setRatio] = useState('3:4');
 
-  const selectedTemplate = templates.find((item) => coverTemplateKey(item) === templateKey);
+  const selectedTemplate = templates.find((item) => coverTemplateKey(item) === templateKey && matchesCoverTemplatePin(item, templatePin));
+  const templateOptions = selectableCoverTemplates(templates);
+  const historicalTemplate = selectedTemplate && !templateOptions.includes(selectedTemplate) ? selectedTemplate : undefined;
+  const fixedLayout = Boolean(selectedTemplate?.fixed_layout);
   const brandAvailable = Boolean(selectedTemplate?.signature_cn || selectedTemplate?.signature_en);
-  const activeTypography = {...typography, brand: brandAvailable ? typography.brand : undefined};
+  const activeTypography: CoverTypography = fixedLayout ? {} : {...typography, brand: brandAvailable ? typography.brand : undefined};
+  const activeAdjustments: CoverAdjustments = fixedLayout ? {} : adjustments;
   const templateId = selectedTemplate?.id || '';
   const templateReference = coverTemplateReference(selectedTemplate);
   const fixedRatio = selectedTemplate?.id === 'fullbleed-v1' && typography.plain_background ? undefined : selectedTemplate?.aspect_ratio;
 
   useEffect(() => {
-    if (templates.some((item) => coverTemplateKey(item) === templateKey)) return;
+    if (templatePin.pack_id || templatePin.pack_content_sha256 || templatePin.template_sha256 || selectedTemplate) return;
     const legacyId = templateKey.split('|')[0];
     const migrated = templates.find((item) => item.aliases?.includes(legacyId));
     if (migrated) setTemplateKey(coverTemplateKey(migrated));
-  }, [templates, templateKey]);
+  }, [templates, templateKey, templatePin, selectedTemplate]);
 
   useEffect(() => {
     let active = true;
@@ -150,7 +162,13 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
     selectedVideo.lineage.timeline_sha256 === context?.timeline_sha256 &&
     selectedVideo.lineage.timeline_revision === context?.timeline_revision);
   const chosenTimeMs = chosenFrame?.videoId === selectedVideoId ? chosenFrame.timeMs : approved?.source_time_ms ?? null;
-  const inputKey = coverPreviewKey({...templateReference, video: selectedVideoId, time: chosenTimeMs, template: templateId, width, height, title, detail, focus: focusY, typography: activeTypography, adjustments});
+  const pickingFrame = reselectingFrame || chosenTimeMs === null;
+  useLayoutEffect(() => {
+    if (!active || !focusWorkArea.current) return;
+    focusWorkArea.current = false;
+    (pickingFrame ? sourceRegion : previewRegion).current?.focus({preventScroll: true});
+  }, [active, pickingFrame]);
+  const inputKey = coverPreviewKey({...templateReference, video: selectedVideoId, time: chosenTimeMs, template: templateId, width, height, title, detail, focus: focusY, typography: activeTypography, adjustments: activeAdjustments});
   const useTimelinePicture = hasCurrentVideo && !activeTypography.plain_background;
   const frameKey = JSON.stringify([workspace, projectId, selectedVideoId, chosenTimeMs, useTimelinePicture]);
   const approvedOutput = approved?.outputs?.[0];
@@ -178,8 +196,11 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
       setConfirmedCover(null);
     }
     if (!context) {
-      const template = draft?.cover_template || latestCover;
-      if (template) setTemplateKey(coverTemplateKey({id: template.template_id || 'neutral-title-v1', ...template}));
+      const template = draft?.cover_template || latestCover || result.default_cover_template;
+      if (template) {
+        setTemplateKey(coverTemplateKey({id: template.template_id || 'neutral-title-v1', ...template}));
+        setTemplatePin(template);
+      }
       setTitle(draft?.title || latestCover?.title || '');
       setDetail(draft ? draft.detail || '' : latestCover?.detail || '');
       setTypography(draft?.typography ?? latestCover?.typography ?? {});
@@ -235,7 +256,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
       workspace_root: workspace, project_id: projectId, title: title.trim(), detail: detail.trim(),
       artifact_id: selectedVideo?.artifact_id, source_time_ms: chosenTimeMs ?? undefined,
       cover_template: templateReference, typography: activeTypography, cover_ratio: effectiveRatio,
-      cover_focus_y: focusY, adjustments, note: context?.cover_draft?.notes,
+      cover_focus_y: focusY, adjustments: activeAdjustments, note: context?.cover_draft?.notes,
     });
   }
 
@@ -279,7 +300,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
   function coverRenderRequest(source: string) {
     return {
       workspace_root: workspace, source_image: source, ...templateReference,
-      title: title.trim(), detail: detail.trim(), typography: activeTypography, adjustments,
+      title: title.trim(), detail: detail.trim(), typography: activeTypography, adjustments: activeAdjustments,
       focus_x: 0.5, focus_y: focusY / 100, outputs: [{width, height, format: 'png'}],
     };
   }
@@ -299,7 +320,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
       }).catch((reason: unknown) => {
         if (current) setPreviewError(reason instanceof Error ? reason.message : String(reason));
       });
-    }, selectedStill && !displayResult ? 0 : 160);
+    }, fixedLayout ? 500 : selectedStill && !displayResult ? 0 : 160);
     return () => {current = false; window.clearTimeout(timer);};
   }, [active, inputKey, frameKey, previewAttempt, Boolean(context), catalogError]);
 
@@ -340,7 +361,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
         title: title.trim(),
         detail: detail.trim(),
         typography: activeTypography,
-        adjustments,
+        adjustments: activeAdjustments,
         title_safe_score: Number(output.quality?.title_safe_score || 0),
         focus_x: 0.5,
         focus_y: focusY / 100,
@@ -369,53 +390,77 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
   }
 
   return (
-    <section className="cover-dock" aria-label="创作台封面工作台">
-      <div className="cover-dock-head">
-        <div><strong>封面制作</strong><span className="cover-dock-kicker">选取成片画面并添加标题</span></div>
-        <span className="cover-dock-state" data-state={coverState || 'missing'}>{coverStateLabel(coverState)}</span>
-      </div>
-      {error ? <div role="alert" className="cover-dock-error">{error} <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => setContextAttempt((value) => value + 1)}>重试读取</button></div> : null}
-      {catalogError ? <div role="alert" className="cover-dock-error">模板读取失败：{catalogError}</div> : null}
-      {catalogWarnings.length ? <div role="status" className="cover-dock-error">{catalogWarnings.join('；')}</div> : null}
-      {videos.length === 0 ? <div className="cover-dock-empty">当前项目还没有成片。先导出纯净成片，再从成片画面制作封面。</div> : (
+    <section className="cover-dock" aria-label="封面工作区">
+      {error || catalogError ? <div className="cover-dock-messages">
+        {error ? <div role="alert" className="cover-dock-error">{error} <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => setContextAttempt((value) => value + 1)}>重试读取</button></div> : null}
+        {catalogError ? <div role="alert" className="cover-dock-error">模板读取失败：{catalogError} <button type="button" className="btn" onClick={() => setCatalogAttempt(value => value + 1)}>重试模板</button></div> : null}
+      </div> : null}
+      {videos.length === 0 ? <div className="cover-dock-empty"><span>生成视频后即可选帧制作封面。</span><button type="button" className="btn" onClick={onBackToVideo}>转到视频</button></div> : (
         <fieldset className="cover-dock-grid m-0 min-w-0 border-0 p-0" disabled={Boolean(busy) || !context} aria-label="封面设置">
-          <div className="cover-dock-source">
-            <label>封面底图来源<select className="field" value={selectedVideo?.artifact_id || ''} onChange={(event) => {
-              if (onVideoChange) onVideoChange(event.target.value);
-              else setLocalVideoId(event.target.value);
-              setChosenFrame(null);
-              setError('');
-            }}><option value="">选择成片</option>{videos.map((video) => <option key={video.artifact_id} value={video.artifact_id}>{candidateLabel(video)}</option>)}</select></label>
-            {selectedVideo ? active && (
-              <CoverFramePicker key={selectedVideo.artifact_id} workspace={workspace} artifact={selectedVideo} selectedTimeMs={chosenTimeMs}
+          <div className="cover-work-area">
+            <header className="cover-work-toolbar">
+              <h3>{pickingFrame ? '选择封面画面' : '封面预览'}</h3>
+              {pickingFrame ? chosenTimeMs !== null && <button type="button" className="btn" onClick={() => {
+                focusWorkArea.current = true;
+                setReselectingFrame(false);
+              }}>返回预览</button> : <button type="button" className="btn" onClick={() => {
+                focusWorkArea.current = true;
+                setReselectingFrame(true);
+              }}><ScanLine size={14} />重新选帧</button>}
+            </header>
+            {pickingFrame ? <div className="cover-dock-source" ref={sourceRegion} tabIndex={-1} role="region" aria-label="选择封面画面">
+              <label>来源视频<select className="field" value={selectedVideo?.artifact_id || ''} onChange={(event) => {
+                if (onVideoChange) onVideoChange(event.target.value);
+                else setLocalVideoId(event.target.value);
+                setChosenFrame(null);
+                setReselectingFrame(true);
+                setError('');
+              }}><option value="">选择成片</option>{videos.map((video) => <option key={video.artifact_id} value={video.artifact_id}>{candidateLabel(video)}</option>)}</select></label>
+              {selectedVideo ? active && <CoverFramePicker key={selectedVideo.artifact_id} workspace={workspace} artifact={selectedVideo} selectedTimeMs={chosenTimeMs}
                 onChoose={(timeMs, still) => {
+                  focusWorkArea.current = true;
                   setChosenFrame({videoId: selectedVideo.artifact_id, timeMs, still});
+                  setReselectingFrame(false);
                   setError('');
                   setPreviewError('');
                   setPreviewAttempt(value => value + 1);
-                  previewRegion.current?.focus({preventScroll: true});
-                  previewRegion.current?.scrollIntoView({block: 'nearest'});
-                }} />
-            ) : <p className="cover-dock-empty">请选择要用来制作封面的成片。</p>}
-          </div>
-          <div className="cover-dock-preview cover-edit-preview" ref={previewRegion} tabIndex={-1} role="region" aria-label="封面画布">
-            {previewImage ? <CoverCanvas key={frameKey} background={previewImage} revision={displayResult ? rendered?.key : undefined}
+                }} /> : <p className="cover-dock-empty">请选择来源视频。</p>}
+            </div> : <div className="cover-dock-preview cover-edit-preview" ref={previewRegion} tabIndex={-1} role="region" aria-label="封面画布">
+            <div className="cover-canvas-fit">{previewImage ? <CoverCanvas key={frameKey} background={previewImage} revision={displayResult ? rendered?.key : undefined}
               layers={displayResult?.preview_layers || []} boxes={displayResult?.quality?.text_boxes || []}
               width={displayResult?.canvas?.width || width} height={displayResult?.canvas?.height || height} focus={focusY}
-              raw={!displayResult} selected={brandAvailable ? selectedLayer : 'title'} onSelect={setSelectedLayer}
+              raw={!displayResult} selected={!brandAvailable && selectedLayer === 'brand' ? 'title' : selectedLayer} onSelect={layer => {setSelectedLayer(layer); setInspector('text');}}
               onMove={(layer, position) => setTypography(previous => ({...previous, [layer]: {...previous[layer], ...position}}))} />
-              : <div className="cover-dock-empty">{chosenTimeMs === null ? '从播放器选择封面画面。' : '正在读取封面画面…'}</div>}
+              : <div className="cover-dock-empty">{previewError ? '封面预览暂不可用' : '正在读取封面画面…'}</div>}</div>
             {previewError ? <div className="cover-preview-feedback" role="alert"><span>{coverPreviewError(previewError)}</span><button type="button" className="btn" onClick={() => setPreviewAttempt(value => value + 1)}>重试预览</button></div>
-              : <p className="cover-preview-feedback" role="status">{renderResult?.quality?.text_boxes?.length ? '拖动文字调整位置' : renderResult ? '可调整底图或添加标题' : chosenTimeMs !== null ? '正在更新预览…' : ''}</p>}
+              : <p className="cover-preview-feedback" role="status">{renderResult ? `${effectiveRatio} · ${width} × ${height}` : '正在更新预览…'}</p>}
+            </div>}
           </div>
-          <div className="cover-dock-copy">
-            <label>品牌与封面样式<select className="field" value={templateKey} disabled={catalogLoading || Boolean(catalogError)} onChange={(event) => setTemplateKey(event.target.value)}>{!selectedTemplate ? <option value={templateKey}>{catalogLoading ? '正在读取模板…' : '原模板不可用，请重新选择'}</option> : null}{templates.map((item) => <option key={coverTemplateKey(item)} value={coverTemplateKey(item)}>{item.signature_cn ? `${item.signature_cn} · ` : ''}{item.name}{item.pack_version ? ` · v${item.pack_version}` : ''}</option>)}</select></label>
-            <button type="button" className="btn" disabled={catalogLoading || Boolean(busy)} onClick={() => setCatalogAttempt((value) => value + 1)}>{catalogLoading ? '读取模板中…' : '刷新封面素材包'}</button>
-            {!catalogLoading && !templates.some((item) => item.pack_id) ? <p role="status">尚未发现品牌素材包，可先使用简洁标题。</p> : null}
+          <aside className="cover-inspector" aria-label="封面属性">
+            <div className="segmented cover-inspector-tabs" role="group" aria-label="封面属性分类">
+              <button type="button" className="segmented-item" aria-pressed={inspector === 'text'} data-active={inspector === 'text'} onClick={() => setInspector('text')}>文字</button>
+              <button type="button" className="segmented-item" aria-pressed={inspector === 'picture'} data-active={inspector === 'picture'} onClick={() => setInspector('picture')}>画面</button>
+            </div>
+            <div className="cover-inspector-body">
+              <div className="cover-dock-copy" hidden={inspector !== 'text'}>
+                <label>主标题<textarea value={title} maxLength={30} rows={2} placeholder="输入主标题" onFocus={() => setSelectedLayer('title')} onChange={(event) => setTitle(event.target.value)} /></label>
+                <label>副标题<input className="field" value={detail} maxLength={40} onFocus={() => setSelectedLayer('detail')} onChange={(event) => setDetail(event.target.value)} /></label>
+                {!fixedLayout && <CoverTypographyFields value={typography} brandAvailable={brandAvailable} boxes={displayResult?.quality?.text_boxes || []} selectedLayer={selectedLayer} onSelectLayer={setSelectedLayer} onChange={setTypography} />}
+              </div>
+              <div className="cover-dock-copy" hidden={inspector !== 'picture'}>
+            <label>品牌与封面样式<select className="field" value={selectedTemplate ? templateKey : ''} disabled={catalogLoading || Boolean(catalogError)} onChange={(event) => {setTemplateKey(event.target.value); setTemplatePin({});}}>
+              {!selectedTemplate && <option value="" disabled hidden>{catalogLoading ? '正在读取模板…' : '原模板不可用，请重新选择'}</option>}
+              {historicalTemplate && <option value={templateKey} disabled hidden>{coverTemplateLabel(historicalTemplate)}（当前工程）</option>}
+              {templateOptions.map((item) => <option key={coverTemplateKey(item)} value={coverTemplateKey(item)}>{coverTemplateLabel(item)}</option>)}
+            </select></label>
+            {!catalogLoading && !templates.some((item) => item.pack_id) ? <button type="button" className="btn" onClick={() => setCatalogAttempt((value) => value + 1)}>刷新封面素材包</button> : null}
+            {catalogWarnings.length > 0 && <details className="cover-adjustments">
+              <summary>素材包提示 · {catalogWarnings.length}</summary>
+              <ul className="cover-catalog-warnings">{catalogWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+            </details>}
             <label>封面比例<select className="field" value={effectiveRatio} disabled={Boolean(fixedRatio)} onChange={(event) => setRatio(event.target.value)}>{['3:4','9:16','1:1','16:9'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
             <label className="cover-focus">画面焦点<input type="range" min={0} max={100} value={focusY} onChange={(event) => setFocusY(Number(event.target.value))} /><span>{focusY < 50 ? '偏上' : focusY > 50 ? '偏下' : '居中'}</span></label>
-            <label>主标题<textarea value={title} maxLength={30} rows={2} placeholder="输入已确认的主标题" onChange={(event) => setTitle(event.target.value)} /></label>
-            <CoverTypographyFields value={typography} brandAvailable={brandAvailable} selectedLayer={selectedLayer} onSelectLayer={setSelectedLayer} onChange={setTypography} />
+            {!fixedLayout && <><label className="cover-plain-background"><input type="checkbox" checked={Boolean(typography.plain_background)} onChange={event => setTypography({...typography, plain_background: event.target.checked})} />无渐变底图</label>
             <details className="cover-adjustments" open>
               <summary>底图调色</summary>
               <div>
@@ -428,15 +473,21 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
                 ))}
                 <button type="button" className="btn" disabled={!Object.values(adjustments).some(Boolean)} onClick={() => setAdjustments({})}>重置调色</button>
               </div>
-            </details>
-            <label>补充信息<textarea value={detail} maxLength={40} rows={2} placeholder="补充一句画面落点" onChange={(event) => setDetail(event.target.value)} /></label>
-            <button type="button" className="btn" disabled={Boolean(busy) || !context || !selectedTemplate || !title.trim()} onClick={() => void saveDraftOnly()}>{busy === 'draft' ? '保存中…' : '保存封面草稿'}</button>
-            {renderResult && !hasCurrentVideo ? <p role="status">可预览和保存草稿。确认配套封面需选用当前时间线导出的成片。</p> : null}
-            <button type="button" className="btn" disabled={Boolean(busy) || !hasCurrentVideo || !renderResult || !title.trim()} onClick={() => void confirmCover()}>{busy === 'confirm' ? '确认中…' : '确认并加入交付包'}</button>
-            <p className="cover-dock-status" role="status">{status}</p>
-          </div>
+            </details></>}
+              </div>
+            </div>
+          </aside>
         </fieldset>
       )}
+      {videos.length > 0 && <footer className="delivery-actionbar cover-actionbar">
+        <div className="cover-action-status" role="status">
+          <span className="cover-dock-state" data-state={coverState || 'missing'}>{coverStateLabel(coverState)}</span>
+          <span>{renderResult && !hasCurrentVideo ? '确认封面需要当前版本视频。' : status}</span>
+        </div>
+        {coverState === 'approved' && <button type="button" className="btn" onClick={onBackToVideo}>转到视频保存</button>}
+        <button type="button" className="btn" disabled={Boolean(busy) || !context || !selectedTemplate || !title.trim()} onClick={() => void saveDraftOnly()}>{busy === 'draft' ? '保存中…' : '保存封面草稿'}</button>
+        <button type="button" className="btn btn-primary" disabled={Boolean(busy) || pickingFrame || !hasCurrentVideo || !renderResult || !title.trim()} onClick={() => void confirmCover()}>{busy === 'confirm' ? '确认中…' : '确认封面'}</button>
+      </footer>}
     </section>
   );
 }
@@ -498,7 +549,7 @@ export function CoverDraftCard({workspace, projectId}: {workspace: string; proje
           <button type="button" className="btn" disabled={!copyJSON.trim()} onClick={importConfirmedCopy}>导入已确认文案</button>
         </div>
         <label>主标题<input className="field" maxLength={30} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="输入已确认标题" /></label>
-        <label>补充信息<input className="field" maxLength={40} value={detail} onChange={(event) => setDetail(event.target.value)} placeholder="一句画面落点" /></label>
+        <label>副标题<input className="field" maxLength={40} value={detail} onChange={(event) => setDetail(event.target.value)} /></label>
         <label className="cover-draft-note">选帧备注<input className="field" maxLength={200} value={note} onChange={(event) => setNote(event.target.value)} placeholder="例如：选麦田远景，标题区留出天空" /></label>
         <button type="button" className="btn" disabled={saving || !title.trim()} onClick={() => void saveDraft()}>{saving ? '保存中…' : '保存封面草案'}</button>
       </div>

@@ -109,8 +109,12 @@ func TestCoverPreviewLayersUseExportGeometryWithoutWritingFiles(t *testing.T) {
 	x, y := 50, 20
 	input := cover.RenderInput{
 		WorkspaceRoot: root, SourceImage: source, OutputDir: "out", TemplateID: cover.NeutralTemplateID,
-		Title: "封面预览", Outputs: []cover.OutputSpec{{Width: 540, Height: 960}},
-		Typography:  &cover.Typography{Title: &cover.TextOverride{X: &x, Y: &y}, PlainBackground: true},
+		Title: "封面预览", Detail: "独立副标题", Outputs: []cover.OutputSpec{{Width: 540, Height: 960}},
+		Typography: &cover.Typography{
+			Title:           &cover.TextOverride{X: &x, Y: &y, Color: "#ff0000", TextAppearance: cover.TextAppearance{Bold: true, Italic: true}},
+			Detail:          &cover.TextOverride{Font: "zcool-xiaowei", FontSize: 64, Color: "#00ff00", TextAppearance: cover.TextAppearance{Underline: true, Outline: true, Shadow: true}},
+			PlainBackground: true,
+		},
 		Adjustments: cover.Adjustments{Brightness: 25, Warmth: 20}, PreviewOnly: true,
 	}
 	render := func(request cover.RenderInput) cover.RenderResult {
@@ -125,16 +129,26 @@ func TestCoverPreviewLayersUseExportGeometryWithoutWritingFiles(t *testing.T) {
 		}
 		return result.(cover.RenderResult)
 	}
+	automatic := render(input)
+	input.Typography.Detail.OutlineWidth = 12
+	input.Typography.Detail.OutlineColor = "#ab2891"
 	preview := render(input)
-	if len(preview.Files) != 0 || len(preview.PreviewLayers) != 2 || preview.Canvas.Width != 540 || len(preview.Quality.TextBoxes) != 1 {
+	if len(preview.Files) != 0 || len(preview.PreviewLayers) != 3 || preview.PreviewLayers[1].Role != "detail" ||
+		preview.Canvas.Width != 540 || len(preview.Quality.TextBoxes) != 2 || preview.Quality.DetailFontSize != 32 {
 		t.Fatal("expected in-memory preview with editable text geometry")
+	}
+	if preview.Quality.TextBoxes[0] != automatic.Quality.TextBoxes[0] ||
+		preview.Quality.TextBoxes[1].Width-automatic.Quality.TextBoxes[1].Width != 10 ||
+		preview.Quality.TextBoxes[1].Height-automatic.Quality.TextBoxes[1].Height != 10 {
+		t.Fatal("12 px outline should scale to 6 px at 540 px canvas width with no change to the title")
 	}
 	if _, err = os.Stat(filepath.Join(root, "out")); !os.IsNotExist(err) {
 		t.Fatalf("preview touched output directory: %v", err)
 	}
 	input.PreviewOnly = false
 	export := render(input)
-	if len(export.Files) != 1 || export.Quality.TextBoxes[0] != preview.Quality.TextBoxes[0] {
+	if len(export.Files) != 1 || export.Quality.TextBoxes[0] != preview.Quality.TextBoxes[0] ||
+		export.Quality.TextBoxes[1] != preview.Quality.TextBoxes[1] {
 		t.Fatal("export layout differs from preview")
 	}
 	graded, err := os.Open(export.Files[0].Path)
@@ -142,11 +156,26 @@ func TestCoverPreviewLayersUseExportGeometryWithoutWritingFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer graded.Close()
-	image, err := png.Decode(graded)
+	rendered, err := png.Decode(graded)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if color.RGBAModel.Convert(image.At(0, 0)) == frame.At(0, 0) {
+	if color.RGBAModel.Convert(rendered.At(0, 0)) == frame.At(0, 0) {
 		t.Fatal("export did not apply the cover grade")
+	}
+	for _, check := range []struct {
+		index int
+		color color.RGBA
+	}{{0, color.RGBA{255, 0, 0, 255}}, {1, color.RGBA{0, 255, 0, 255}}, {1, color.RGBA{171, 40, 145, 255}}} {
+		box := export.Quality.TextBoxes[check.index]
+		found := false
+		for y := int(box.Y); y <= int(box.Y+box.Height); y++ {
+			for x := int(box.X); x <= int(box.X+box.Width); x++ {
+				found = found || color.RGBAModel.Convert(rendered.At(x, y)) == check.color
+			}
+		}
+		if !found {
+			t.Fatalf("%s color did not render", box.Role)
+		}
 	}
 }

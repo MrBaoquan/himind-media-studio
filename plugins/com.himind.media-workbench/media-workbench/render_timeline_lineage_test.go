@@ -93,6 +93,10 @@ func TestTimelineRenderRegistersCreativeAndTimelineLineage(t *testing.T) {
 	if persisted.Lineage == nil || persisted.Lineage.TimelineRevision != doc.Revision || persisted.Lineage.SourceCreativeRevision != 25 {
 		t.Fatalf("persisted artifact lineage mismatch: %#v", persisted.Lineage)
 	}
+	if persisted.DeliverySpec == nil || persisted.DeliverySpec.Preset != "master" ||
+		persisted.DeliverySpec.Width != 160 || persisted.DeliverySpec.Height != 90 {
+		t.Fatalf("expected probed output specification, got %#v", persisted.DeliverySpec)
+	}
 }
 
 func TestTimelineRenderRejectsUnsavedPreview(t *testing.T) {

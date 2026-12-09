@@ -55,6 +55,8 @@ type timelineColorKeyframe struct {
 type timelineTransition struct {
 	Type           string `json:"type"`
 	DurationFrames int    `json:"duration_frames,omitempty"`
+	Alignment      string `json:"alignment,omitempty"`
+	FromClipID     string `json:"from_clip_id,omitempty"`
 }
 
 type timelineClip struct {
@@ -123,14 +125,15 @@ type timelineTrack struct {
 }
 
 type timelineDoc struct {
-	Schema         string             `json:"schema"`
-	Revision       int                `json:"revision"`
-	Timebase       timelineTimebase   `json:"timebase"`
-	DurationFrames int                `json:"duration_frames"`
-	Canvas         timelineCanvas     `json:"canvas"`
-	Tracks         []timelineTrack    `json:"tracks"`
-	Media          []timelineMediaRef `json:"media,omitempty"`
-	Markers        []map[string]any   `json:"markers,omitempty"`
+	Schema         string                `json:"schema"`
+	Revision       int                   `json:"revision"`
+	Timebase       timelineTimebase      `json:"timebase"`
+	DurationFrames int                   `json:"duration_frames"`
+	Canvas         timelineCanvas        `json:"canvas"`
+	Tracks         []timelineTrack       `json:"tracks"`
+	Media          []timelineMediaRef    `json:"media,omitempty"`
+	Markers        []map[string]any      `json:"markers,omitempty"`
+	MusicDucking   *timelineMusicDucking `json:"music_ducking,omitempty"`
 }
 
 type timelineCommand struct {
@@ -511,6 +514,9 @@ func timelineLink(doc timelineDoc, command timelineCommand) (timelineDoc, []stri
 
 func validateTimeline(doc timelineDoc) []string {
 	blockers := make([]string, 0)
+	if doc.MusicDucking != nil && !doc.MusicDucking.valid() {
+		blockers = append(blockers, "MUSIC_DUCKING_INVALID")
+	}
 	if doc.Schema != "" && doc.Schema != "himind.timeline.v1" {
 		blockers = append(blockers, "SCHEMA_UNSUPPORTED: "+doc.Schema)
 	}
@@ -583,11 +589,14 @@ func validateTimeline(doc timelineDoc) []string {
 					blockers = append(blockers, "CLIP_SOURCE_RANGE_INVALID: "+clip.ID)
 				}
 			}
-			if clip.TransitionIn != nil && clip.TransitionIn.DurationFrames > clip.DurationFrames {
+			if clip.TransitionIn != nil && !isVideoCutTransition(clip.TransitionIn) && clip.TransitionIn.DurationFrames > clip.DurationFrames {
 				blockers = append(blockers, "TRANSITION_IN_TOO_LONG: "+clip.ID)
 			}
 			if clip.TransitionOut != nil && clip.TransitionOut.DurationFrames > clip.DurationFrames {
 				blockers = append(blockers, "TRANSITION_OUT_TOO_LONG: "+clip.ID)
+			}
+			if !validVideoCutTransition(clip.TransitionIn, track.Kind == "video") || !validVideoCutTransition(clip.TransitionOut, false) {
+				blockers = append(blockers, "CUT_TRANSITION_INVALID: "+clip.ID)
 			}
 			if clip.Transform != nil && (math.IsNaN(clip.Transform.Scale) || math.IsInf(clip.Transform.Scale, 0) || clip.Transform.Scale < 0 || clip.Transform.Scale > 4) {
 				blockers = append(blockers, "TRANSFORM_SCALE_INVALID: "+clip.ID)

@@ -13,14 +13,23 @@ import (
 )
 
 type coverTextOverride struct {
-	Font     string `json:"font,omitempty"`
-	FontSize int    `json:"font_size,omitempty"`
-	X        *int   `json:"x,omitempty"`
-	Y        *int   `json:"y,omitempty"`
+	Font         string `json:"font,omitempty"`
+	FontSize     int    `json:"font_size,omitempty"`
+	X            *int   `json:"x,omitempty"`
+	Y            *int   `json:"y,omitempty"`
+	Color        string `json:"color,omitempty"`
+	Bold         bool   `json:"bold,omitempty"`
+	Italic       bool   `json:"italic,omitempty"`
+	Underline    bool   `json:"underline,omitempty"`
+	Outline      bool   `json:"outline,omitempty"`
+	Shadow       bool   `json:"shadow,omitempty"`
+	OutlineWidth int    `json:"outline_width,omitempty"`
+	OutlineColor string `json:"outline_color,omitempty"`
 }
 
 type coverTypography struct {
 	Title           *coverTextOverride `json:"title,omitempty"`
+	Detail          *coverTextOverride `json:"detail,omitempty"`
 	Brand           *coverTextOverride `json:"brand,omitempty"`
 	PlainBackground bool               `json:"plain_background,omitempty"`
 }
@@ -47,7 +56,7 @@ func validateCoverTypography(value *coverTypography) error {
 	if value == nil {
 		return nil
 	}
-	for _, layer := range []*coverTextOverride{value.Title, value.Brand} {
+	for _, layer := range []*coverTextOverride{value.Title, value.Detail, value.Brand} {
 		if layer == nil {
 			continue
 		}
@@ -55,6 +64,21 @@ func validateCoverTypography(value *coverTypography) error {
 		case "", "zcool-xiaowei", "ma-shan-zheng", "long-cang":
 		default:
 			return fmt.Errorf("封面字体不可用")
+		}
+		if layer.Color != "" {
+			_, err := hex.DecodeString(strings.TrimPrefix(layer.Color, "#"))
+			if len(layer.Color) != 7 || layer.Color[0] != '#' || err != nil {
+				return fmt.Errorf("文字颜色须为 #RRGGBB")
+			}
+		}
+		if layer.OutlineColor != "" {
+			_, err := hex.DecodeString(strings.TrimPrefix(layer.OutlineColor, "#"))
+			if len(layer.OutlineColor) != 7 || layer.OutlineColor[0] != '#' || err != nil {
+				return fmt.Errorf("描边颜色须为 #RRGGBB")
+			}
+		}
+		if layer.OutlineWidth < 0 || layer.OutlineWidth > 24 {
+			return fmt.Errorf("描边粗细须在 1–24 px 之间")
 		}
 		if layer.FontSize != 0 && (layer.FontSize < 16 || layer.FontSize > 240) {
 			return fmt.Errorf("字号须在 16–240 px 之间")
@@ -349,6 +373,10 @@ func coverArtifactState(root, projectID string, item artifact, artifacts []artif
 	if video == nil || !video.Ready || !strings.HasPrefix(video.Kind, "video/") {
 		return "stale"
 	}
+	if video.Lineage != nil && (video.Lineage.TimelineRevision != item.Cover.TimelineRevision ||
+		!strings.EqualFold(video.Lineage.TimelineSHA256, item.Cover.TimelineSHA256)) {
+		return "stale"
+	}
 	videoPath, err := workspaceFile(root, video.Path)
 	if err != nil {
 		return "stale"
@@ -441,7 +469,8 @@ func coverContextCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if !idPattern.MatchString(projectID) {
 		return nil, himindjsonrpc.InvalidParams("project_id is required")
 	}
-	if _, err := loadProject(root, projectID); err != nil {
+	item, err := loadProject(root, projectID)
+	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
 	artifacts := enrichCoverArtifacts(root, projectID, projectArtifacts(root, projectID))
@@ -467,7 +496,8 @@ func coverContextCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	_ = readJSON(coverDraftPath(root, projectID), &draft)
 	return map[string]any{
 		"state": "ready", "project_id": projectID, "cover_draft": draft,
-		"timeline_revision": revision, "timeline_sha256": timelineHash, "timeline": snapshot,
+		"default_cover_template": item.DefaultCover,
+		"timeline_revision":      revision, "timeline_sha256": timelineHash, "timeline": snapshot,
 		"videos": videos, "latest_video": latestArtifact(artifacts, "video/"),
 		"latest_cover": latestCoverArtifact(artifacts), "delivery_bundle": projectDeliveryBundle(artifacts),
 	}, nil

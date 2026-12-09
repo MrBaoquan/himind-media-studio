@@ -8,7 +8,7 @@ export type RecognitionSource = {schema: string; timeline_sha256: string; timeli
 export type PreparedRecognition = {state: string; source: RecognitionSource; file: string; duration_seconds: number};
 export type RecognitionPreview = {state: 'preview' | 'empty' | 'untimed'; cues: SubtitleCue[]; text?: string; can_apply: boolean; clipped_count?: number; skipped_count?: number};
 export type RecognitionProvider = {key: string; kind?: 'local'; service: string; model: string; name: string; pricingKnown: boolean};
-export type ProviderCatalog = {providers?: Array<{id: string; display_name?: string; health?: {state?: string}; media_capabilities?: Array<{capability: string; model?: string; models?: string[]; adapter?: string; execution_mode?: string; health?: {state?: string}; pricing?: {status?: string}}>} >};
+export type ProviderCatalog = {providers?: Array<{id: string; display_name?: string; has_api_key?: boolean; health?: {state?: string}; media_capabilities?: Array<{capability: string; model?: string; models?: string[]; adapter?: string; execution_mode?: string; eligible?: boolean; health?: {state?: string}; pricing?: {status?: string}}>} >};
 export type CorrectionRow = {start: string; end: string; text: string};
 export type RecognitionDraft = {version: 1; baseline: string; prepared: PreparedRecognition; result?: Record<string, unknown>; rows?: CorrectionRow[]; mode: 'dialogue' | 'lyrics'; interrupted?: boolean; localJob?: LocalRecognitionReference};
 

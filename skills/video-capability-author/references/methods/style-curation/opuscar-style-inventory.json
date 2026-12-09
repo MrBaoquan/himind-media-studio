@@ -1,0 +1,1680 @@
+{
+  "schema": "himind.style-reference.v1",
+  "source": {
+    "repository": "https://github.com/lemomo-ai/lemo-opuscar",
+    "commit": "439b98af08b04400f8fd8a8dd19cd773c0c96532",
+    "inventory_path": "styleboard/catalog.json",
+    "attribution": "Lemo-Opuscar by Lemomo (LemoLab)",
+    "metadata_license": "MIT"
+  },
+  "coverage": {
+    "source_entries": 99,
+    "categories": 15,
+    "method_drafts": 99,
+    "production_previews": 3,
+    "production_applications": 3
+  },
+  "states": {
+    "indexed": "已核对上游条目，通用实现说明待补",
+    "method_draft": "有独立撰写的视觉做法、输入和验收目标，等待本地实现和实渲"
+  },
+  "categories": [
+    {
+      "category": "剪辑纪实",
+      "entries": [
+        {
+          "id": "caption-news",
+          "name": "字幕新闻",
+          "name_en": "Caption News",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/caption-news/",
+          "target": "project_template",
+          "effect": "围绕素材组织短新闻段落，画面字幕承担事件、数字和时间，旁白和视频声用来补充。",
+          "inputs": [
+            "视频素材",
+            "逐段字幕",
+            "数字校验",
+            "出处"
+          ],
+          "acceptance": "关掉声音仍能理解事实，每条标题和数字能回溯项目来源。",
+          "state": "method_draft"
+        },
+        {
+          "id": "newsreel",
+          "name": "1920s 新闻影片",
+          "name_en": "1920s Newsreel",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/newsreel/",
+          "target": "project_template",
+          "effect": "用标题卡、档案镜头、颗粒和字幕以固定节奏排列纪实段落，保留档案来源。",
+          "inputs": [
+            "项目档案素材",
+            "标题",
+            "来源",
+            "播放速率"
+          ],
+          "acceptance": "年代效果可关停和调节，史实和素材出处仍可读。",
+          "state": "method_draft"
+        },
+        {
+          "id": "countdown",
+          "name": "实时倒计时分屏",
+          "name_en": "Live Countdown Split-screen",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/countdown/",
+          "target": "shot_template",
+          "effect": "在分屏中同时呈现主要进度与辅助视角，所有计时和进程指示使用同一项目时钟。",
+          "inputs": [
+            "多个视角",
+            "起止时刻",
+            "里程碑",
+            "标签"
+          ],
+          "acceptance": "倒计时、里程碑与画面时间一致，同屏状态不会相互矛盾。",
+          "state": "method_draft"
+        },
+        {
+          "id": "city-symphony",
+          "name": "城市交响曲",
+          "name_en": "City Symphony",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/city-symphony/",
+          "target": "project_template",
+          "effect": "按一天中的光线和活动密度组织片段，以相似运动、构图或音型连接街区与人物。",
+          "inputs": [
+            "可授权片段",
+            "时间顺序",
+            "声音节拍"
+          ],
+          "acceptance": "段落切换能看出时间推进，素材项目与地点可追溯。",
+          "state": "method_draft"
+        },
+        {
+          "id": "visual-investigation",
+          "name": "视觉调查",
+          "name_en": "Visual Investigation",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/visual-investigation/",
+          "target": "project_template",
+          "effect": "先给待查问题，按证据展开时间与空间关系，最后将确认事实和未解部分放在各自位置。",
+          "inputs": [
+            "问题",
+            "证据",
+            "时间线",
+            "位置",
+            "出处"
+          ],
+          "acceptance": "证据能回到其原件与位置，推测有明确标记。",
+          "state": "method_draft"
+        },
+        {
+          "id": "kino-montage",
+          "name": "构成主义蒙太奇",
+          "name_en": "Constructivist Montage",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/kino-montage/",
+          "target": "project_template",
+          "effect": "以高反差构图、斜线、剪贴层和节拍安排镜头碰撞，交代各段之间的具体因果。",
+          "inputs": [
+            "事实顺序",
+            "原创图片",
+            "节拍",
+            "动词字幕"
+          ],
+          "acceptance": "镜头组合能说明演进关系，斜线和切换不影响字幕可读性。",
+          "state": "method_draft"
+        },
+        {
+          "id": "telestrator",
+          "name": "体育战术板",
+          "name_en": "Sports Telestrator",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/telestrator/",
+          "target": "shot_template",
+          "effect": "用冻结帧、位置跟踪、箭头和分区解释动作选择。标注出现时保留现场画面。",
+          "inputs": [
+            "可授权片段",
+            "停帧",
+            "轨迹",
+            "关注对象"
+          ],
+          "acceptance": "标注不会跟错对象，回放和定格对应同一时间位置。",
+          "state": "method_draft"
+        },
+        {
+          "id": "news-package",
+          "name": "电视新闻包装",
+          "name_en": "Broadcast News Package",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/news-package/",
+          "target": "project_template",
+          "effect": "用演播段、素材画面、字幕条和数据卡组织报道，统一字幕安全区、来源和音量。",
+          "inputs": [
+            "稿件",
+            "已授权素材",
+            "栏目标签",
+            "来源"
+          ],
+          "acceptance": "段落结构可复用，字幕与素材中的关键对象不重叠。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "绘画插画",
+      "entries": [
+        {
+          "id": "crayon-book",
+          "name": "蜡笔儿童绘本",
+          "name_en": "Crayon Picture Book",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/crayon-book/",
+          "target": "project_style",
+          "effect": "用蜡笔粗线、纸面纹理与不均匀涂色形成绘本画面，动作保持形状清楚、节奏平缓。",
+          "inputs": [
+            "角色轮廓",
+            "背景物件",
+            "蜡笔色板",
+            "运动节拍"
+          ],
+          "acceptance": "换题材后仍能辨认蜡笔肌理和绘本构图。",
+          "state": "method_draft"
+        },
+        {
+          "id": "watercolor",
+          "name": "水彩笔刷",
+          "name_en": "Watercolor Brush",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/watercolor/",
+          "target": "project_style",
+          "effect": "通过边缘扩散、纸纹和透明色叠加表现水彩，保留干笔边和大块空气感。",
+          "inputs": [
+            "主体形",
+            "颜料色",
+            "含水强度",
+            "纸纹"
+          ],
+          "acceptance": "湿边和干边有可见区别，两个主题都能保持主体范围。",
+          "state": "method_draft"
+        },
+        {
+          "id": "impasto",
+          "name": "油画厚涂",
+          "name_en": "Impasto Oil Painting",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/impasto/",
+          "target": "project_style",
+          "effect": "以高低不一的厚涂笔触形成物体，颜色和笔触角度随形体变化，侧光突出起伏。",
+          "inputs": [
+            "主题轮廓",
+            "笔触图层",
+            "方向",
+            "侧光"
+          ],
+          "acceptance": "局部能辨认厚涂纹理，整体色块仍组成主体。",
+          "state": "method_draft"
+        },
+        {
+          "id": "urban-sketch",
+          "name": "钢笔淡彩",
+          "name_en": "Urban Sketch · Pen & Wash",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/urban-sketch/",
+          "target": "project_style",
+          "effect": "结合建筑线稿、透视和少量透明色洗，以有密度区别的线条保留现场观察感。",
+          "inputs": [
+            "场景轮廓",
+            "透视",
+            "笔线",
+            "淡彩层"
+          ],
+          "acceptance": "两个场景均能辨出空间边界，线稿不会被颜色覆盖。",
+          "state": "method_draft"
+        },
+        {
+          "id": "colored-pencil",
+          "name": "彩铅科普插画",
+          "name_en": "Colored-Pencil Science Illustration",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/colored-pencil/",
+          "target": "project_style",
+          "effect": "用纸纤维、彩铅排线和层层上色描绘主体。科学标注沿用统一字号和色义。",
+          "inputs": [
+            "对象线稿",
+            "局部结构",
+            "排线密度",
+            "标签"
+          ],
+          "acceptance": "两种对象在细节上有可见的彩铅材质，关键构造能辨认。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "速写板书",
+      "entries": [
+        {
+          "id": "one-line",
+          "name": "一笔画",
+          "name_en": "One-line Drawing",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/one-line/",
+          "target": "project_style",
+          "effect": "沿连续线条依次揭示图形与动作，允许通过共享路径重新组织前一段产生的图形。",
+          "inputs": [
+            "有序路径",
+            "连接规则",
+            "绘制速度"
+          ],
+          "acceptance": "转场可以跟踪同一条线，线端移动无意外跳变。",
+          "state": "method_draft"
+        },
+        {
+          "id": "whiteboard",
+          "name": "白板讲解",
+          "name_en": "Whiteboard Explainer",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/whiteboard/",
+          "target": "project_style",
+          "effect": "让简明线稿、手写关键字和因果箭头按解说顺序出现在白底上，保留前一图的必要锚点。",
+          "inputs": [
+            "线稿路径",
+            "关键词",
+            "关系",
+            "时间"
+          ],
+          "acceptance": "两套讲解能读清因果顺序，留存锚点不干扰当前内容。",
+          "state": "method_draft"
+        },
+        {
+          "id": "chalkboard",
+          "name": "黑板粉笔",
+          "name_en": "Chalkboard",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/chalkboard/",
+          "target": "project_style",
+          "effect": "在深色板面上逐笔画出粉笔图文，使用擦除与重写切换段落，保留必要的前文参照。",
+          "inputs": [
+            "白描路径",
+            "说明文字",
+            "擦除区域",
+            "笔触粗细"
+          ],
+          "acceptance": "笔顺和讲解同步，擦除范围只覆盖应该移除的内容。",
+          "state": "method_draft"
+        },
+        {
+          "id": "sketchnote",
+          "name": "视觉笔记",
+          "name_en": "Sketchnote",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/sketchnote/",
+          "target": "project_style",
+          "effect": "用手绘卡片、箭头和关键字呈现关系，布局先建立阅读主线，草图用于辅助定位。",
+          "inputs": [
+            "要点",
+            "关系",
+            "标题",
+            "手绘图标"
+          ],
+          "acceptance": "两个主题都能按主线读下来，连接箭头含义一致。",
+          "state": "method_draft"
+        },
+        {
+          "id": "stick-explainer",
+          "name": "火柴人讲解",
+          "name_en": "Stick-figure Explainer",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/stick-explainer/",
+          "target": "project_style",
+          "effect": "用火柴人轮廓、关键姿势和少量道具示意关系与动作，用图文同步补充指代。",
+          "inputs": [
+            "角色骨架",
+            "关键姿势",
+            "道具",
+            "讲解要点"
+          ],
+          "acceptance": "不用具体角色身份也能理解动作，指代一致。",
+          "state": "method_draft"
+        },
+        {
+          "id": "ipad-sketch",
+          "name": "平板速写讲解",
+          "name_en": "Tablet Sketch Explainer",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/ipad-sketch/",
+          "target": "project_style",
+          "effect": "将绘制和擦除的笔迹变化保留下来，用局部放大、手写补注和停笔强调讲解节点。",
+          "inputs": [
+            "路径",
+            "擦除范围",
+            "文字",
+            "节拍"
+          ],
+          "acceptance": "笔迹与讲解节点对应，重点停留时间可读。",
+          "state": "method_draft"
+        },
+        {
+          "id": "marker-paper",
+          "name": "马克笔白纸速写",
+          "name_en": "Marker on Paper",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/marker-paper/",
+          "target": "project_style",
+          "effect": "利用记号笔的宽度、叠色及轻微渗墨表现快速标记，保留纸面层和关键字优先级。",
+          "inputs": [
+            "手写路径",
+            "记号色板",
+            "层次",
+            "内容块"
+          ],
+          "acceptance": "两种内容都能看清笔触层次，强调色有一致语义。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "传统工艺",
+      "entries": [
+        {
+          "id": "ink-wash",
+          "name": "中国水墨",
+          "name_en": "Chinese Ink Wash",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/ink-wash/",
+          "target": "project_style",
+          "effect": "墨色浓淡区分远近，边缘晕染和纸上留白承担过渡，用少量强调色引导视线。",
+          "inputs": [
+            "轮廓",
+            "墨层深度",
+            "留白区",
+            "强调色"
+          ],
+          "acceptance": "墨阶和边缘扩散可辨，两种构图都有足够留白。",
+          "state": "method_draft"
+        },
+        {
+          "id": "shadow-puppet",
+          "name": "皮影戏",
+          "name_en": "Shadow Puppetry",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/shadow-puppet/",
+          "target": "project_style",
+          "effect": "把角色分成转轴连接的剪影片，在背光上用不同距离形成层次和边缘形变。",
+          "inputs": [
+            "剪影片",
+            "关节",
+            "光位",
+            "动作时间"
+          ],
+          "acceptance": "关节动作连贯，不同距离的影子可分辨。",
+          "state": "method_draft"
+        },
+        {
+          "id": "ukiyoe",
+          "name": "浮世绘",
+          "name_en": "Ukiyo-e",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/ukiyoe/",
+          "target": "project_style",
+          "effect": "用清楚轮廓、套色层和前中后景组织画面，纹样与落款留在各自区域。",
+          "inputs": [
+            "原创对象",
+            "分版图层",
+            "色板",
+            "景深顺序"
+          ],
+          "acceptance": "换主题后仍有清晰的套色边和前后景层次。",
+          "state": "method_draft"
+        },
+        {
+          "id": "papercut-red",
+          "name": "红色窗花剪纸",
+          "name_en": "Red Paper-cut",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/papercut-red/",
+          "target": "project_style",
+          "effect": "用可开合的阴阳剪纸轮廓组织对象，保留连接桥、镂空和大面积留白。",
+          "inputs": [
+            "正负形",
+            "连接关系",
+            "纸色",
+            "轮廓层"
+          ],
+          "acceptance": "镂空后结构可辨，两款对象都有清楚的正负形。",
+          "state": "method_draft"
+        },
+        {
+          "id": "paper-lantern",
+          "name": "纸雕灯影",
+          "name_en": "Paper-cut Lightbox",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/paper-lantern/",
+          "target": "project_style",
+          "effect": "以纸面透射、内部光源和重叠轮廓表现灯彩，动画围绕光强或相机位置设计。",
+          "inputs": [
+            "灯笼片层",
+            "纸材质",
+            "色板",
+            "光源"
+          ],
+          "acceptance": "相邻纸层层次可读，光源变化没有丢失主体轮廓。",
+          "state": "method_draft"
+        },
+        {
+          "id": "stained-glass",
+          "name": "彩色玻璃窗",
+          "name_en": "Stained Glass",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/stained-glass/",
+          "target": "project_style",
+          "effect": "把图案拆成透光色块并以深色骨架连接，光斑变化服从同一光源方向。",
+          "inputs": [
+            "色块拓扑",
+            "边骨架",
+            "色板",
+            "背光"
+          ],
+          "acceptance": "色块边界清晰，窗格连接能在两种图案上完整成立。",
+          "state": "method_draft"
+        },
+        {
+          "id": "gilded-illumination",
+          "name": "金箔彩绘",
+          "name_en": "Gilded Illumination",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/gilded-illumination/",
+          "target": "project_style",
+          "effect": "结合细密边框、手稿式标题和受控金色高光，用亮度角度变化表现箔片。",
+          "inputs": [
+            "边框结构",
+            "首字母或题签",
+            "箔色",
+            "光线"
+          ],
+          "acceptance": "亮度变化中仍能读出正文，边框在不同画幅不裁切正文。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "印刷版画",
+      "entries": [
+        {
+          "id": "risograph",
+          "name": "孔版印刷",
+          "name_en": "Risograph Print",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/risograph/",
+          "target": "project_style",
+          "effect": "将画面拆成少量色版，模拟轻微套印偏移、墨点和纸底。偏移限定在各版自有坐标。",
+          "inputs": [
+            "色版",
+            "纸底",
+            "套印偏移",
+            "油墨强度"
+          ],
+          "acceptance": "叠色可辨，文字仍清楚，偏移量可单独调节。",
+          "state": "method_draft"
+        },
+        {
+          "id": "halftone-dossier",
+          "name": "网点档案",
+          "name_en": "Halftone Dossier",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/halftone-dossier/",
+          "target": "project_style",
+          "effect": "用半色调图层、档案页网格、重点框和证据编号组织文件式信息。",
+          "inputs": [
+            "项目图像",
+            "半色调密度",
+            "注释",
+            "来源"
+          ],
+          "acceptance": "半色调后原图仍有可读信息，证据编号与原来源一致。",
+          "state": "method_draft"
+        },
+        {
+          "id": "woodcut",
+          "name": "木刻版画",
+          "name_en": "Woodcut Print",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/woodcut/",
+          "target": "project_style",
+          "effect": "以刀痕方向、强对比块面和纸感构成版画，可用多版叠色表示景深。",
+          "inputs": [
+            "形体轮廓",
+            "刀痕纹理",
+            "明暗分版",
+            "纸色"
+          ],
+          "acceptance": "刀痕沿形体转向，暗部没有吞掉主体细节。",
+          "state": "method_draft"
+        },
+        {
+          "id": "engraving",
+          "name": "铜版画",
+          "name_en": "Copperplate Engraving",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/engraving/",
+          "target": "project_style",
+          "effect": "用方向可控的平行线和交叉排线表现明暗，留白和线密度承担造型，整体保持版刻层级。",
+          "inputs": [
+            "主体轮廓",
+            "明暗分区",
+            "线距",
+            "笔触方向"
+          ],
+          "acceptance": "不同亮度有可区分的线密度，主体细节不被整块黑吞掉。",
+          "state": "method_draft"
+        },
+        {
+          "id": "silkscreen-poster",
+          "name": "丝印旅行海报",
+          "name_en": "Silkscreen Travel Poster",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/silkscreen-poster/",
+          "target": "project_style",
+          "effect": "将构图按丝网印刷式色层分离，用较硬边界、网点层次和少量套印误差表现质感。",
+          "inputs": [
+            "分色图层",
+            "墨色",
+            "网点",
+            "误差"
+          ],
+          "acceptance": "替换主体后色层仍能独立检查，边缘不会误连。",
+          "state": "method_draft"
+        },
+        {
+          "id": "printed-long-take",
+          "name": "刮版画长镜头",
+          "name_en": "Scratchboard Long Take",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/printed-long-take/",
+          "target": "shot_template",
+          "effect": "把连续机位当作贯穿多张印刷画面的阅读线索，保持前后构图连续和印刷材质统一。",
+          "inputs": [
+            "长幅图层",
+            "连续机位",
+            "停点",
+            "印刷纹理"
+          ],
+          "acceptance": "相邻段落能沿同一轨迹读下去，整体成像没有突跳。",
+          "state": "method_draft"
+        },
+        {
+          "id": "pop-art",
+          "name": "波普艺术",
+          "name_en": "Pop Art",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/pop-art/",
+          "target": "project_style",
+          "effect": "用强对比平涂、重复面板与可控制的印刷网点安排主体和文字。",
+          "inputs": [
+            "主体轮廓",
+            "网点参数",
+            "强调字",
+            "色板"
+          ],
+          "acceptance": "重复面板在色义上互有区别，主体轮廓保持清晰。",
+          "state": "method_draft"
+        },
+        {
+          "id": "vintage-collage",
+          "name": "复古版画拼贴",
+          "name_en": "Vintage Engraving Collage",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/vintage-collage/",
+          "target": "project_style",
+          "effect": "通过纸边、粗细有别的图像裁片、层叠投影和题签组成复古拼贴。",
+          "inputs": [
+            "许可清楚的图片",
+            "裁片轮廓",
+            "纸底",
+            "题签"
+          ],
+          "acceptance": "版面替换后有清晰阅读顺序，各素材来源可回溯。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "平面排版",
+      "entries": [
+        {
+          "id": "swiss-motion",
+          "name": "瑞士动态排版",
+          "name_en": "Swiss Motion Graphics",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/swiss-motion/",
+          "target": "project_style",
+          "effect": "用有秩序的网格、对比字号、留白和少量强调色安排版式，运动沿网格对齐。",
+          "inputs": [
+            "文案层级",
+            "栅格",
+            "强调色",
+            "切换节奏"
+          ],
+          "acceptance": "短长文案都遵守网格，正文和标题不争抢层级。",
+          "state": "method_draft"
+        },
+        {
+          "id": "spy-titles",
+          "name": "60s 间谍片头",
+          "name_en": "60s Spy Title Sequence",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/spy-titles/",
+          "target": "project_style",
+          "effect": "用高反差剪影、硬边遮罩和短促的排版切换构成片头。用线条和形状把每次揭示连起来，片名与片头字幕各有稳定的安全区。",
+          "inputs": [
+            "原创人物或物件剪影",
+            "片名与字幕",
+            "遮罩形状",
+            "运动与切换节拍"
+          ],
+          "acceptance": "替换题材后剪影仍可辨认，遮罩结束时文字露出完整且有足够停留，连续关键帧能看清构图如何过渡。",
+          "state": "method_draft"
+        },
+        {
+          "id": "art-deco",
+          "name": "装饰艺术",
+          "name_en": "Art Deco",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/art-deco/",
+          "target": "project_style",
+          "effect": "用中央轴线、阶梯几何和放射构图组织标题、边框与转场。主色保持克制，让金属色承担强调层。",
+          "inputs": [
+            "标题",
+            "装饰密度",
+            "底色",
+            "强调色"
+          ],
+          "acceptance": "同样的对称秩序可用于标题和信息图，装饰与正文有清楚间距。",
+          "state": "method_draft"
+        },
+        {
+          "id": "pictogram-motion",
+          "name": "象形运动图形",
+          "name_en": "Pictogram Motion",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/pictogram-motion/",
+          "target": "project_style",
+          "effect": "用几何图标、统一线宽与主动势表现动作，减少角色细节以突出动词。",
+          "inputs": [
+            "图标基元",
+            "动作状态",
+            "线宽",
+            "缓动"
+          ],
+          "acceptance": "替换动作后仍是同一套视觉语言，状态之间容易区分。",
+          "state": "method_draft"
+        },
+        {
+          "id": "bauhaus-shapes",
+          "name": "包豪斯几何",
+          "name_en": "Bauhaus Shapes",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/bauhaus-shapes/",
+          "target": "project_style",
+          "effect": "将关系化为圆、矩形和三角形，用少量平涂色及比例差构成明确层次。图形变换沿用同一组轴线。",
+          "inputs": [
+            "几何元素",
+            "色板",
+            "网格",
+            "变换节奏"
+          ],
+          "acceptance": "形状变换前后的对应关系清楚，标题与图形边界互不遮挡。",
+          "state": "method_draft"
+        },
+        {
+          "id": "flat-space-explainer",
+          "name": "扁平尺度漫游",
+          "name_en": "Scale Zoom Explainer",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/flat-space-explainer/",
+          "target": "shot_template",
+          "effect": "在同一平面把概念铺成可导航的节点，镜头在区域间平移或缩放，并为上一站保留定位参照。",
+          "inputs": [
+            "概念节点",
+            "网格",
+            "连接关系",
+            "相机停点"
+          ],
+          "acceptance": "全局坐标与局部停点一致，顺着机位能复述主要关系。",
+          "state": "method_draft"
+        },
+        {
+          "id": "text-flash-cuts",
+          "name": "文字闪切",
+          "name_en": "Text Flash Cuts",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/text-flash-cuts/",
+          "target": "project_style",
+          "effect": "按句义分段，将关键字与精确停留时长绑定，用快速切换构建节奏。",
+          "inputs": [
+            "分段词句",
+            "强调规则",
+            "节拍",
+            "最短停留"
+          ],
+          "acceptance": "重点能读完，切换不会造成不可读的高频闪烁。",
+          "state": "method_draft"
+        },
+        {
+          "id": "silhouette-rhythm",
+          "name": "剪影律动",
+          "name_en": "Silhouette Rhythm",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/silhouette-rhythm/",
+          "target": "project_style",
+          "effect": "以高对比剪影、重复动作与对拍切换构成节奏，重点变化来自轮廓和大小。",
+          "inputs": [
+            "剪影",
+            "位移轨迹",
+            "节拍",
+            "背光"
+          ],
+          "acceptance": "重要动作能靠轮廓读清，与节拍关系明确。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "线稿图解",
+      "entries": [
+        {
+          "id": "blueprint",
+          "name": "工程蓝图",
+          "name_en": "Blueprint",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/blueprint/",
+          "target": "project_style",
+          "effect": "用深色工程底、浅色轮廓和细网格呈现结构。尺寸线、剖视和标注服从统一尺度。",
+          "inputs": [
+            "构件线稿",
+            "比例",
+            "尺寸",
+            "标注"
+          ],
+          "acceptance": "尺寸端点与构件对齐，缩放后标注仍可读。",
+          "state": "method_draft"
+        },
+        {
+          "id": "iso-infographic",
+          "name": "等距信息图",
+          "name_en": "Isometric Infographic",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/iso-infographic/",
+          "target": "shot_template",
+          "effect": "将数据映射到等轴测高度、面或阵列，统一投影参数，并为量化元素配置刻度。",
+          "inputs": [
+            "分类数据",
+            "单位",
+            "投影角度",
+            "实例图形"
+          ],
+          "acceptance": "视角变化不扭曲或隐藏关键比较，比例与数据一致。",
+          "state": "method_draft"
+        },
+        {
+          "id": "teardown",
+          "name": "产品拆解",
+          "name_en": "Exploded Teardown",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/teardown/",
+          "target": "shot_template",
+          "effect": "以各零件的层次、轴向偏移、引线与回组展示分解结构。",
+          "inputs": [
+            "原创或授权模型",
+            "零件层级",
+            "分解方向",
+            "部件标签"
+          ],
+          "acceptance": "零件数量完整，分解与回装可逆，标签指向正确。",
+          "state": "method_draft"
+        },
+        {
+          "id": "hardcore-info",
+          "name": "线稿剖面图解",
+          "name_en": "Line-Art Cutaway",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/hardcore-info/",
+          "target": "project_template",
+          "effect": "将高信息量拆成层级明确的卡面、数字、图形和解释段，不同段落沿用统一刻度和节拍。",
+          "inputs": [
+            "事实表",
+            "图表数据",
+            "注释",
+            "逐段叙事"
+          ],
+          "acceptance": "快节奏下重点清楚，任何两个信息块不争同一阅读位置。",
+          "state": "method_draft"
+        },
+        {
+          "id": "precise-mechanism",
+          "name": "分色机械图解",
+          "name_en": "Color-Coded Mechanism",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/precise-mechanism/",
+          "target": "shot_template",
+          "effect": "以约束明确的零件运动、剖切或分解角度展示机构，保留基准和相对位移。",
+          "inputs": [
+            "零件层级",
+            "约束轴",
+            "步骤",
+            "尺度"
+          ],
+          "acceptance": "零件不穿插，运动路径与约束轴一致。",
+          "state": "method_draft"
+        },
+        {
+          "id": "instruction-manual",
+          "name": "说明书插画",
+          "name_en": "Instruction Manual Art",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/instruction-manual/",
+          "target": "shot_template",
+          "effect": "按步骤排列等比例零件和箭头，配合局部视图展示方向、顺序与完成状态。",
+          "inputs": [
+            "零件",
+            "步骤",
+            "装配方向",
+            "完成参考"
+          ],
+          "acceptance": "箭头对应真实移动方向，步骤前后零件数量和位置一致。",
+          "state": "method_draft"
+        },
+        {
+          "id": "pen-plotter",
+          "name": "笔式绘图仪",
+          "name_en": "Pen Plotter",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/pen-plotter/",
+          "target": "shot_template",
+          "effect": "把图形拆成可落笔的有序路径，展示走笔、抬笔和成图。用轨迹速度控制信息展开。",
+          "inputs": [
+            "矢量路径",
+            "排序",
+            "速度",
+            "笔宽"
+          ],
+          "acceptance": "抬笔无多余连线，最终画面与原路径对齐。",
+          "state": "method_draft"
+        },
+        {
+          "id": "assembly-line-diagram",
+          "name": "流水线图解",
+          "name_en": "Assembly-Line Diagram",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/assembly-line-diagram/",
+          "target": "shot_template",
+          "effect": "沿同一方向展开工位、连线和步骤标签。让可追踪的物件经过工位时触发一次状态切换。",
+          "inputs": [
+            "工位列表",
+            "相邻连接",
+            "流动物件",
+            "各步状态"
+          ],
+          "acceptance": "工位顺序与输入一致，观看时能区分移动方向和完成状态。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "卡通动画",
+      "entries": [
+        {
+          "id": "rubber-hose",
+          "name": "1930s 橡皮管卡通",
+          "name_en": "1930s Rubber Hose Cartoon",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/rubber-hose/",
+          "target": "project_style",
+          "effect": "通过圆弧肢体、弹性拉伸和节奏化重复表现动作，用高对比姿势帮助读图。",
+          "inputs": [
+            "角色结构",
+            "动作姿势",
+            "变形范围",
+            "节拍"
+          ],
+          "acceptance": "动作舒展有一致性，角色轮廓不因变形失去识别度。",
+          "state": "method_draft"
+        },
+        {
+          "id": "cel-anime-80s",
+          "name": "80 年代赛璐璐动画",
+          "name_en": "80s Cel Anime",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/cel-anime-80s/",
+          "target": "project_style",
+          "effect": "用干净的角色轮廓、分区阴影和手绘背景分离场景层。动作以关键姿势配合有限帧间变化。",
+          "inputs": [
+            "角色转面",
+            "背景",
+            "阴影色板",
+            "关键姿势"
+          ],
+          "acceptance": "人物换镜后形体一致，运动姿势读得清楚，背景不抢主体。",
+          "state": "method_draft"
+        },
+        {
+          "id": "scifi-toon",
+          "name": "科幻情景喜剧卡通",
+          "name_en": "Sci-Fi Sitcom Toon",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/scifi-toon/",
+          "target": "project_style",
+          "effect": "用可辨认的未来场景形体、平涂明暗和克制的光效表现角色行动，强调层间距离。",
+          "inputs": [
+            "原创人物",
+            "环境构件",
+            "光效色板",
+            "姿势"
+          ],
+          "acceptance": "不同场景角色与空间风格一致，光效不会覆盖行动重点。",
+          "state": "method_draft"
+        },
+        {
+          "id": "midcentury-toon",
+          "name": "50s 扁平卡通",
+          "name_en": "Mid-century Cartoon",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/midcentury-toon/",
+          "target": "project_style",
+          "effect": "用粗细不同的轮廓、扁平色块及小范围背景变化刻画角色。表演由姿势和时间差承担。",
+          "inputs": [
+            "角色姿势",
+            "背景",
+            "配色",
+            "动作节奏"
+          ],
+          "acceptance": "不同场景使用统一的形状语言，表演重点易读。",
+          "state": "method_draft"
+        },
+        {
+          "id": "comic-history",
+          "name": "搞笑历史卡通",
+          "name_en": "Comic History Cartoon",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/comic-history/",
+          "target": "project_template",
+          "effect": "按事件顺序组织分格和旁白框，用有区别的镜头景别交代背景、变化和结果。",
+          "inputs": [
+            "事件表",
+            "角色或物件",
+            "场景",
+            "旁白",
+            "来源"
+          ],
+          "acceptance": "分格阅读顺序明确，视觉演绎与有来源的陈述可区分。",
+          "state": "method_draft"
+        },
+        {
+          "id": "manga-panels",
+          "name": "黑白漫画分格",
+          "name_en": "Manga Panels",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/manga-panels/",
+          "target": "project_template",
+          "effect": "按阅读方向组织分镜格、景别和气泡，使用速度线和留白控制动作节奏。",
+          "inputs": [
+            "分镜表",
+            "角色参考",
+            "气泡文本",
+            "阅读方向"
+          ],
+          "acceptance": "气泡顺序和镜头顺序一致，格线与关键信息互不压迫。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "电子游戏",
+      "entries": [
+        {
+          "id": "pixel-rpg",
+          "name": "16-bit 像素 RPG",
+          "name_en": "16-bit Pixel RPG",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/pixel-rpg/",
+          "target": "project_style",
+          "effect": "在像素网格里组织地图、角色和道具，用有限色板及角色动作序列表达场景。",
+          "inputs": [
+            "地图瓦片",
+            "角色帧",
+            "动作",
+            "镜头边界"
+          ],
+          "acceptance": "整数对齐的像素线条稳定，换场景后角色比例不变。",
+          "state": "method_draft"
+        },
+        {
+          "id": "hd-2d",
+          "name": "2.5D 像素",
+          "name_en": "2.5D Pixel Art",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/hd-2d/",
+          "target": "project_style",
+          "effect": "将像素角色和道具放进多层立体场景，使用像素对齐采样，并以分层打光和焦深建立空间。",
+          "inputs": [
+            "像素角色",
+            "场景层",
+            "景深",
+            "光位"
+          ],
+          "acceptance": "角色运动时像素轮廓稳定，镜头过渡保持层间遮挡关系。",
+          "state": "method_draft"
+        },
+        {
+          "id": "microgame",
+          "name": "微游戏快闪",
+          "name_en": "Microgame Frenzy",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/microgame/",
+          "target": "shot_template",
+          "effect": "用明确的输入、规则和状态变化展示一个短玩法，以同一时钟同步反馈。",
+          "inputs": [
+            "虚构关卡",
+            "规则",
+            "输入序列",
+            "成功失败条件"
+          ],
+          "acceptance": "同样输入可重放，画面中的分数和反馈状态互相吻合。",
+          "state": "method_draft"
+        },
+        {
+          "id": "game-show",
+          "name": "节奏综艺",
+          "name_en": "Rhythm Game Show",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/game-show/",
+          "target": "project_template",
+          "effect": "分段呈现提问、计时、揭晓和结果，用明确的版式与声画提示组织节拍。",
+          "inputs": [
+            "题目",
+            "选项",
+            "答案",
+            "计时",
+            "计分规则"
+          ],
+          "acceptance": "每轮状态能区分，答案在揭晓前完整隐藏，计分一致。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "胶片录像",
+      "entries": [
+        {
+          "id": "ascii-crt",
+          "name": "CRT 字符终端",
+          "name_en": "CRT ASCII Terminal",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/ascii-crt/",
+          "target": "shot_template",
+          "effect": "把输入图层映射到等宽字符栅格，以字符密度保留明暗，并把扫描线和边缘衰减作为独立可调层。",
+          "inputs": [
+            "输入画面",
+            "字符集",
+            "栅格间距",
+            "扫描线强度"
+          ],
+          "acceptance": "主体轮廓在字符化后仍可辨认，关键文字不闪烁。",
+          "state": "method_draft"
+        },
+        {
+          "id": "silent-film",
+          "name": "1920s 默片",
+          "name_en": "1920s Silent Film",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/silent-film/",
+          "target": "project_template",
+          "effect": "用表演镜头与独立题卡交替交代行动，保留黑白层次、构图和节拍。",
+          "inputs": [
+            "原创镜头",
+            "题卡",
+            "段落节拍",
+            "安全区"
+          ],
+          "acceptance": "关声仍可理解情节，题卡时间足够读完。",
+          "state": "method_draft"
+        },
+        {
+          "id": "backrooms",
+          "name": "后室录像带",
+          "name_en": "Liminal Found Footage",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/backrooms/",
+          "target": "project_style",
+          "effect": "用重复空间、长透视、稀疏陈设和偏慢的相机运动营造空旷感。以统一照明连接不同房间。",
+          "inputs": [
+            "空间单元",
+            "材质",
+            "灯光",
+            "相机轨迹"
+          ],
+          "acceptance": "两种空间保有重复节奏与纵深，主体在明暗变化里可辨。",
+          "state": "method_draft"
+        },
+        {
+          "id": "scratch-film",
+          "name": "胶片直刻",
+          "name_en": "Scratch Film",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/scratch-film/",
+          "target": "project_style",
+          "effect": "以可控的划声轨样式、颗粒、抖动和短暂曝光模拟在胶片上直接留下的图形。",
+          "inputs": [
+            "原创图形",
+            "划痕轨迹",
+            "帧变化",
+            "颗粒量"
+          ],
+          "acceptance": "效果保持可控节奏，信息内容在强纹理下仍可读。",
+          "state": "method_draft"
+        },
+        {
+          "id": "double-exposure",
+          "name": "双重曝光",
+          "name_en": "Double Exposure",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/double-exposure/",
+          "target": "project_style",
+          "effect": "用主体轮廓作为限制，叠加另一个有叙事关联的画面，同时保留两个层次的明暗信息。",
+          "inputs": [
+            "主体蒙版",
+            "叠加图",
+            "混合方式",
+            "强度"
+          ],
+          "acceptance": "叠加前后轮廓仍清楚，两个图层不会互相吞没。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "屏幕界面",
+      "entries": [
+        {
+          "id": "dark-keynote",
+          "name": "暗色科技发布",
+          "name_en": "Dark Tech Keynote",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/dark-keynote/",
+          "target": "project_style",
+          "effect": "用大字号、单一焦点和深色留白组织演示，每次切换只把必要元素带入视野。",
+          "inputs": [
+            "主张",
+            "数字或物件",
+            "标题层级",
+            "段落顺序"
+          ],
+          "acceptance": "替换较长标题后仍有主次，并在同一页保有一个焦点。",
+          "state": "method_draft"
+        },
+        {
+          "id": "living-screencast",
+          "name": "像素小人录屏",
+          "name_en": "Mascot Screencast",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/living-screencast/",
+          "target": "shot_template",
+          "effect": "将录屏中的区域、标注和交互提示转为有节奏的镜头，突出操作和可观察结果。",
+          "inputs": [
+            "录屏",
+            "交互步骤",
+            "关注区域",
+            "结果帧"
+          ],
+          "acceptance": "每个动作前后状态可辨，焦点跟随真实交互。",
+          "state": "method_draft"
+        },
+        {
+          "id": "hologram-hud",
+          "name": "科幻全息界面",
+          "name_en": "Sci-fi Hologram HUD",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/hologram-hud/",
+          "target": "project_style",
+          "effect": "用透明面板、刻度框和坐标网格围绕信息主体，重点提示与背景装饰分层。",
+          "inputs": [
+            "信息字段",
+            "指示图",
+            "面板深度",
+            "强调规则"
+          ],
+          "acceptance": "读数不被光效遮盖，虚拟面板与主体的指向关系一致。",
+          "state": "method_draft"
+        },
+        {
+          "id": "desktop-flythrough",
+          "name": "桌面卡片穿梭",
+          "name_en": "Tabletop App Flythrough",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/desktop-flythrough/",
+          "target": "shot_template",
+          "effect": "在不同界面区域间安排连续机位，先给整体，再停在控制项和结果。每一站保留坐标和边界。",
+          "inputs": [
+            "己有界面截图或录屏",
+            "放大区",
+            "转场时长"
+          ],
+          "acceptance": "放大后控件可辨认，机位能追溯到同一界面位置。",
+          "state": "method_draft"
+        },
+        {
+          "id": "spreadsheet",
+          "name": "表格动画",
+          "name_en": "Spreadsheet Film",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/spreadsheet/",
+          "target": "shot_template",
+          "effect": "用表格坐标、行列标题、区间高亮和单元格变化表达计算或筛选。",
+          "inputs": [
+            "表格数据",
+            "选区",
+            "单位",
+            "计算步骤"
+          ],
+          "acceptance": "示例屏幕数值和计算步骤一致，滚动时表头保留。",
+          "state": "method_draft"
+        },
+        {
+          "id": "one-bit-dither",
+          "name": "1-bit 点阵",
+          "name_en": "1-bit Dither",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/one-bit-dither/",
+          "target": "project_style",
+          "effect": "用两色有序点阵或误差扩散表示明暗，统一分辨率和调色阈值。",
+          "inputs": [
+            "灰度层",
+            "两色",
+            "阈值",
+            "点阵算法"
+          ],
+          "acceptance": "两种输入保有足够可辨轮廓，图像运动不导致点阵失稳。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "发光线条",
+      "entries": [
+        {
+          "id": "circuit-board",
+          "name": "电路板",
+          "name_en": "Circuit Board",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/circuit-board/",
+          "target": "shot_template",
+          "effect": "将元件摆在板面坐标内，以走线和移动信号组织因果，标注结构与信号方向。",
+          "inputs": [
+            "元件",
+            "端点",
+            "连接",
+            "信号顺序"
+          ],
+          "acceptance": "每条线和两端组件对应，信号进出与输入时序一致。",
+          "state": "method_draft"
+        },
+        {
+          "id": "firefly-pointillism",
+          "name": "萤火光点",
+          "name_en": "Firefly Pointillism",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/firefly-pointillism/",
+          "target": "project_style",
+          "effect": "把光点聚散作为揭示手段，用局部密度形成轮廓，给背景更低振幅和更慢的漂移速度。",
+          "inputs": [
+            "主体蒙版",
+            "点数",
+            "速度",
+            "发光半径"
+          ],
+          "acceptance": "聚散过程能看清主体，点阵亮度不掩盖标题。",
+          "state": "method_draft"
+        },
+        {
+          "id": "flow-field",
+          "name": "流场风线",
+          "name_en": "Flow-field Wind Lines",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/flow-field/",
+          "target": "shot_template",
+          "effect": "在向量场上推进粒子或线段，用速度、方向和密度表达场的局部变化。保留图例与采样时间。",
+          "inputs": [
+            "采样网格",
+            "向量场",
+            "边界",
+            "图例"
+          ],
+          "acceptance": "线条方向对应输入，速度和颜色映射可解释。",
+          "state": "method_draft"
+        },
+        {
+          "id": "oscilloscope-math",
+          "name": "示波器数学",
+          "name_en": "Oscilloscope Math",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/oscilloscope-math/",
+          "target": "shot_template",
+          "effect": "将数学表达或信号映射为带刻度的轨迹，按相位和时间逐步绘出，并展示参数变化。",
+          "inputs": [
+            "公式或序列",
+            "采样率",
+            "相位",
+            "刻度"
+          ],
+          "acceptance": "轨迹频率和变化方向对应参数，示意图与实测数据有区别。",
+          "state": "method_draft"
+        },
+        {
+          "id": "neon-tubes",
+          "name": "霓虹灯管",
+          "name_en": "Neon Tubes",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/neon-tubes/",
+          "target": "project_style",
+          "effect": "用连续线形和分层辉光表现发光管，背景保持足够暗度。点亮节奏按内容层级触发。",
+          "inputs": [
+            "线条",
+            "管宽",
+            "主辅颜色",
+            "点亮计划"
+          ],
+          "acceptance": "发光时线条中轴仍可辨，文字边缘不会被辉光糊住。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "立体微缩",
+      "entries": [
+        {
+          "id": "brick-toy",
+          "name": "积木玩具",
+          "name_en": "Brick Toy",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/brick-toy/",
+          "target": "project_style",
+          "effect": "在固定砖块模数上拼接立体零件，让镜头跟随一段可理解的搭建顺序。材质采用连续的塑料反光和清楚的接缝。",
+          "inputs": [
+            "砖块单元",
+            "搭建顺序",
+            "材质与灯光"
+          ],
+          "acceptance": "模型能逐层重建，搭建前后形体连贯。",
+          "state": "method_draft"
+        },
+        {
+          "id": "paper-popup",
+          "name": "纸片立体书",
+          "name_en": "Paper Pop-up Book",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/paper-popup/",
+          "target": "project_style",
+          "effect": "以折线、铰点和纸片层构造翻页。让每个物件随机构依序升起。",
+          "inputs": [
+            "纸片轮廓",
+            "折线",
+            "连接点",
+            "事件顺序"
+          ],
+          "acceptance": "页面展开时纸片连接稳定，折叠方向符合输入构造。",
+          "state": "method_draft"
+        },
+        {
+          "id": "tilt-shift",
+          "name": "移轴微缩",
+          "name_en": "Tilt-Shift Miniature",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/tilt-shift/",
+          "target": "project_style",
+          "effect": "把局部清晰带与空间深度配合，控制模糊过渡和运动速度，形成微缩景观观感。",
+          "inputs": [
+            "已授权画面或三维场景",
+            "焦平面",
+            "过渡宽度",
+            "速度"
+          ],
+          "acceptance": "焦点留在主体活动区，过渡边缘柔和，无明显遮挡。",
+          "state": "method_draft"
+        },
+        {
+          "id": "lowpoly-island",
+          "name": "低多边形等距",
+          "name_en": "Low-poly Isometric Island",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/lowpoly-island/",
+          "target": "project_style",
+          "effect": "用少量平面的低多边形去刻画地表起伏，依靠色带、高差和机位移动建立空间。",
+          "inputs": [
+            "合成地形",
+            "顶点密度",
+            "水陆配色",
+            "机位"
+          ],
+          "acceptance": "地形能够替换，轮廓和不同高程带持续清楚。",
+          "state": "method_draft"
+        },
+        {
+          "id": "glass-product",
+          "name": "玻璃质感产品",
+          "name_en": "Glass Product Render",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/glass-product/",
+          "target": "shot_template",
+          "effect": "用一组可替换模型和受控明暗展示玻璃的反射、折射与边缘厚度。通过转台或反向机位对照形体。",
+          "inputs": [
+            "产品模型",
+            "透明材质",
+            "灯板",
+            "相机路径"
+          ],
+          "acceptance": "高光随灯光和视角合理变化，轮廓每个关键角度都清楚。",
+          "state": "method_draft"
+        },
+        {
+          "id": "memphis-diorama",
+          "name": "孟菲斯微缩景观",
+          "name_en": "Memphis Diorama",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/memphis-diorama/",
+          "target": "project_style",
+          "effect": "以高对比几何、纹样和不对称构图布置微缩舞台，保持清晰的主体轮廓和可辨认色域。",
+          "inputs": [
+            "场景单元",
+            "几何纹样",
+            "色板",
+            "机位"
+          ],
+          "acceptance": "背景纹样不会淹没主体，换道具后仍保持舞台纵深。",
+          "state": "method_draft"
+        },
+        {
+          "id": "isometric-picture-book",
+          "name": "等距小人场景",
+          "name_en": "Isometric People Scene",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/isometric-picture-book/",
+          "target": "project_style",
+          "effect": "在等轴测网格上排布绘本式小场景，以简化材质和角色比例形成温和空间层次。",
+          "inputs": [
+            "场景单元",
+            "角色尺度",
+            "色板",
+            "镜头停点"
+          ],
+          "acceptance": "两个场景遵守同一投影、影向和角色比例。",
+          "state": "method_draft"
+        },
+        {
+          "id": "crayon-world",
+          "name": "蜡笔立体世界",
+          "name_en": "Crayon World 3D",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/crayon-world/",
+          "target": "project_style",
+          "effect": "把蜡笔涂层加到立体几何和道具表面，配合可读的体积光影和缓慢机位移动。",
+          "inputs": [
+            "立体形体",
+            "纸蜡材质",
+            "灯光",
+            "机位"
+          ],
+          "acceptance": "相机移动能够证明空间层次，蜡笔纹理在不同物体上仍清楚。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "仪器实证",
+      "entries": [
+        {
+          "id": "satellite-briefing",
+          "name": "卫星简报",
+          "name_en": "Satellite Briefing",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/satellite-briefing/",
+          "target": "shot_template",
+          "effect": "用卫星地表或合成俯景先交代区域，再在同一坐标系中叠加目标、时间和边界。",
+          "inputs": [
+            "合成或授权影像",
+            "标注区域",
+            "比例尺",
+            "日期与来源"
+          ],
+          "acceptance": "同一目标在不同缩放下对齐，数据时间和来源一直可查。",
+          "state": "method_draft"
+        },
+        {
+          "id": "briefing-board",
+          "name": "工程简报板",
+          "name_en": "Engineering Briefing Board",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/briefing-board/",
+          "target": "shot_template",
+          "effect": "用一个主体图和数个证据区组织简报，逐块亮起标注与图名，保持同一版式网格。",
+          "inputs": [
+            "主体图",
+            "证据图片",
+            "说明",
+            "来源"
+          ],
+          "acceptance": "重点区顺序明确，替换图片后没有挤压、遮挡或假归因。",
+          "state": "method_draft"
+        },
+        {
+          "id": "lidar-survey",
+          "name": "点云测绘",
+          "name_en": "LiDAR Survey",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/lidar-survey/",
+          "target": "shot_template",
+          "effect": "以点云密度、扫描扫过和剖面轮廓讲清空间结构，标示坐标与数据类型。",
+          "inputs": [
+            "授权点云或合成点集",
+            "区域",
+            "剖面",
+            "单位"
+          ],
+          "acceptance": "路标与点集位置吻合，合成示例及真实测量可区分。",
+          "state": "method_draft"
+        },
+        {
+          "id": "microscope",
+          "name": "显微镜下",
+          "name_en": "Under the Microscope",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/microscope/",
+          "target": "shot_template",
+          "effect": "用倍率刻度和焦平面从整体切到细节，稳定保留当前位置参照。",
+          "inputs": [
+            "项目显微图或合成样本",
+            "倍率",
+            "标注",
+            "尺度"
+          ],
+          "acceptance": "代表画面中能从留存参照找到同一细节，合成数据有标记。",
+          "state": "method_draft"
+        },
+        {
+          "id": "archive-lighttable",
+          "name": "档案看片台",
+          "name_en": "Archive Light Table",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/archive-lighttable/",
+          "target": "shot_template",
+          "effect": "把档案放在有光边的台面上，先给整份材料的方位，再移动局部放大框，最后停在能读清的证据处。",
+          "inputs": [
+            "项目档案图",
+            "矩形证据区域",
+            "来源标注"
+          ],
+          "acceptance": "整页与局部保持对应，放大后文字可读，来源一直可见。",
+          "state": "method_draft"
+        },
+        {
+          "id": "security-xray",
+          "name": "安检 X 光",
+          "name_en": "Security X-ray",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/security-xray/",
+          "target": "shot_template",
+          "effect": "将虚构或已授权物件的不同透射层映射到颜色与透明度，缓慢扫描并展示剖层提示。",
+          "inputs": [
+            "物件层",
+            "扫描方向",
+            "材质映射",
+            "图例"
+          ],
+          "acceptance": "同一结构在扫描前后位置一致，合成画面和真实设备读数区分。",
+          "state": "method_draft"
+        },
+        {
+          "id": "dark-documentary",
+          "name": "雷达扫描纪录片",
+          "name_en": "Radar Sweep Documentary",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/dark-documentary/",
+          "target": "project_style",
+          "effect": "让证据、数字和简短字幕集中在高对比的可读区域，以暗部留白和持久镜头形成纪实节奏。",
+          "inputs": [
+            "项目证据",
+            "字幕",
+            "强调色",
+            "对比度"
+          ],
+          "acceptance": "暗部有层次，来源和数字不因底图过暗而消失。",
+          "state": "method_draft"
+        },
+        {
+          "id": "thermal-camera",
+          "name": "热成像",
+          "name_en": "Thermal Camera",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/thermal-camera/",
+          "target": "shot_template",
+          "effect": "将温度或合成强度映射到有标尺的色带，主体及背景保持空间位置一致。",
+          "inputs": [
+            "温度矩阵",
+            "范围",
+            "色带",
+            "单位"
+          ],
+          "acceptance": "两段数据的图例含义一致，合成显示有明确标记。",
+          "state": "method_draft"
+        }
+      ]
+    },
+    {
+      "category": "数据地图",
+      "entries": [
+        {
+          "id": "dataviz",
+          "name": "数据叙事",
+          "name_en": "Data Storytelling",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/dataviz/",
+          "target": "shot_template",
+          "effect": "按信息任务选择图形、刻度与注释，用阶段揭示说明变化。保留单位、范围和来源。",
+          "inputs": [
+            "数据序列",
+            "单位",
+            "比较维度",
+            "来源"
+          ],
+          "acceptance": "数字、轴尺度与原数据吻合，可阅读不同数据量的两份图表。",
+          "state": "method_draft"
+        },
+        {
+          "id": "white-model",
+          "name": "白模投影",
+          "name_en": "Projection-Mapped Model",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/white-model/",
+          "target": "shot_template",
+          "effect": "用无彩或浅色空间模型承载信息投射，先亮出几何，再按对象关联显示面上的标注。",
+          "inputs": [
+            "合成或授权模型",
+            "投射图层",
+            "相机",
+            "对象关联"
+          ],
+          "acceptance": "投射在对象移动或切镜后仍对齐，底模型轮廓可读。",
+          "state": "method_draft"
+        },
+        {
+          "id": "data-physical",
+          "name": "数据实物化",
+          "name_en": "Data Physicalization",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/data-physical/",
+          "target": "shot_template",
+          "effect": "将数值映射到物件尺寸、数量或空间位置，保留比例尺及可追溯数据。运镜用于揭示这种映射。",
+          "inputs": [
+            "数据表",
+            "单位",
+            "视觉映射",
+            "相机路径"
+          ],
+          "acceptance": "比例变化与数值同向，标注能解释映射且不发生透视误读。",
+          "state": "method_draft"
+        },
+        {
+          "id": "transit-map",
+          "name": "地铁线路图",
+          "name_en": "Transit Map",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/transit-map/",
+          "target": "shot_template",
+          "effect": "把线路简化成拓扑、节点和换乘关系，在统一线宽与角度规则下组织站名。",
+          "inputs": [
+            "站点",
+            "边",
+            "换乘组",
+            "标签优先级"
+          ],
+          "acceptance": "换乘和站序与原数据一致，线路交叠和同名站可区分。",
+          "state": "method_draft"
+        },
+        {
+          "id": "map-explainer",
+          "name": "立体地图解说",
+          "name_en": "3D Map Explainer",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/map-explainer/",
+          "target": "shot_template",
+          "effect": "先呈现大范围地势，再移动到需要解释的地点或线路。地形、标注和来源分层。",
+          "inputs": [
+            "合成或授权底图",
+            "目标",
+            "路线",
+            "底图来源"
+          ],
+          "acceptance": "目标位置与底图坐标一致，地形起伏不会掩盖标注。",
+          "state": "method_draft"
+        },
+        {
+          "id": "pip-simulation",
+          "name": "小人模拟实验",
+          "name_en": "Blob Simulation",
+          "source_gallery": "https://lemomo-ai.github.io/lemo-opuscar/zh/styles/pip-simulation/",
+          "target": "shot_template",
+          "effect": "把主模拟与局部视角同步显示，使用统一镜头时间并固定小窗位置，必要时标出观察区域。",
+          "inputs": [
+            "模拟状态",
+            "两个视角",
+            "关联区域",
+            "时间"
+          ],
+          "acceptance": "两个视角处于同一状态，局部小窗不遮挡关键信息。",
+          "state": "method_draft"
+        }
+      ]
+    }
+  ]
+}

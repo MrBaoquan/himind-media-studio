@@ -21,6 +21,8 @@ const creativePackageVersionV1 = "himind.video.creative-package.v1"
 const creativePackageVersion = "himind.video.creative-package.v2"
 
 type creativePackage struct {
+	CreationTemplate    *creationRef     `json:"creation_template,omitempty"`
+	CreationStyle       *creationStyle   `json:"creation_style,omitempty"`
 	Version             string           `json:"version"`
 	ID                  string           `json:"id"`
 	Revision            int              `json:"revision"`
@@ -187,6 +189,17 @@ func creativeCreate(in requestInput) (any, *himindjsonrpc.Error) {
 		Approval:            map[string]any{"approved_revision": 0},
 		Links:               map[string]any{"project_id": "", "materialized_revision": 0},
 		CreatedAt:           now(),
+	}
+	if in.CreationAsset.ID != "" {
+		entry, assetErr := exactCreationEntry(root, in.CreationAsset)
+		if assetErr != nil {
+			return nil, himindjsonrpc.InvalidParams(assetErr.Error())
+		}
+		entry = creationAvailability(entry, creationQuery{}, root)
+		if entry.Kind != "project_template" || entry.Availability != "ready" {
+			return nil, himindjsonrpc.InvalidParams("该条目无法用于创建项目草稿")
+		}
+		creationProjectDraft(&item, entry)
 	}
 	if err := writeCreative(root, &item); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
@@ -384,7 +397,7 @@ func creativeApprove(in requestInput) (any, *himindjsonrpc.Error) {
 }
 
 func creativeMaterialize(in requestInput) (any, *himindjsonrpc.Error) {
-	root, err := workspace(in.WorkspaceRoot)
+	root, err := validateProjectLocation(in.WorkspaceRoot)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}

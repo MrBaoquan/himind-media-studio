@@ -8,6 +8,7 @@ import {inspectorTabs} from './lut-library';
 import {planColorGradePaste, snapshotColorGrade, type StaticColorGrade} from './color-reuse';
 import {normalizeSubtitleSeconds, subtitleFrameSeconds} from './subtitle-timing';
 import {TextContentField} from './text-content-field';
+import {transitionCutPairs, transitionEffect} from './cut-transitions';
 import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {Check, ChevronRight, ClipboardPaste, Copy, Download, FileAudio, FileImage, FileVideo, History, Library, ListMusic, Merge, Package, RotateCcw, PictureInPicture2, PanelTop, Scissors, Search, Sparkles, Trash2, Wand2, X} from 'lucide-react';
 import {callCapability} from '../../api/capability';
@@ -123,9 +124,10 @@ export function MediaLibraryPanel({artifacts, workspace, onClose, onInsert, onDr
   </aside>;
 }
 
-export function ClipInspectorPanel({clip, clipTitle, timeline, selectedIds, workspace, playhead, onClose, onUpdate, onMove, onTrim, onRetime, onSpeedCurve, onPip, onDelete, onBatch, onSeek, onApply, onPreviewColor, busy = false, contextActions}: {
+export function ClipInspectorPanel({clip, clipTitle, timeline, selectedIds, workspace, playhead, onClose, onUpdate, onMove, onTrim, onRetime, onSpeedCurve, onPip, onDelete, onBatch, onSeek, onApply, onPreviewColor, onEditTransition, busy = false, contextActions}: {
   clipTitle?: string;
   onPreviewColor?: () => void;
+  onEditTransition?: (id: string) => void;
   clip: TimelineClip | null; timeline: Timeline; selectedIds: string[]; workspace: string; playhead: number;
   onClose: () => void; onUpdate: (patch: Partial<TimelineClip>) => void;
   onMove: (atFrame: number) => void; onTrim: (edge: 'left' | 'right', delta: number) => void;
@@ -154,6 +156,8 @@ export function ClipInspectorPanel({clip, clipTitle, timeline, selectedIds, work
   const pastePlan = planColorGradePaste(timeline, selectedIds, grade);
   const copyInside = playhead >= clip.start_frame && playhead < clip.start_frame + clip.duration_frames;
   const fps = timelineFps(timeline.timebase);
+  const cut = activeTab === 'transition' ? transitionCutPairs(timeline).find(pair => pair.right.id === clip.id) : undefined;
+  const cutEdge = clip.transition_in?.alignment ? clip.transition_in : undefined;
   const fadeFrames = (edge: 'in' | 'out') => {
     const fade = edge === 'in' ? clip.transition_in : clip.transition_out;
     return fade?.type === 'fade' ? Math.max(0, Math.min(clip.duration_frames, fade.duration_frames ?? 0)) : 0;
@@ -196,7 +200,16 @@ export function ClipInspectorPanel({clip, clipTitle, timeline, selectedIds, work
         reuseActions={<><button type="button" className="icon-btn" aria-label="复制当前调色" title={!copyInside ? '将播放头移入片段后复制当前调色' : '复制当前帧调色，不复制动画'} disabled={busy || track?.kind !== 'video' || !copyInside} onClick={() => setCopiedColor({workspace, grade: snapshotColorGrade(clip, playhead)})}><Copy size={13} /></button>
           <button type="button" className="icon-btn" aria-label="粘贴静态调色" title={pastePlan.reason || `粘贴到 ${selectedIds.length} 个画面片段，替换其颜色动画`} disabled={busy || Boolean(pastePlan.reason)} onClick={() => onApply(pastePlan.commands)}><ClipboardPaste size={13} /></button></>}
         reuseHint={grade ? <p className="inspector-hint" role="status">{pastePlan.reason || `粘贴到 ${selectedIds.length} 个画面片段，替换颜色动画；可撤销。`}</p> : null} /> : null}
-      {activeTab === 'transition' ? <div className="inspector-section"><div className="inspector-section-title">转场</div><dl className="inspector-kv"><dt>淡入</dt><dd>{clip.transition_in ? `${clip.transition_in.type} · ${clip.transition_in.duration_frames ?? 0}f` : '无'}</dd><dt>淡出</dt><dd>{clip.transition_out ? `${clip.transition_out.type} · ${clip.transition_out.duration_frames ?? 0}f` : '无'}</dd></dl><div className="inspector-button-row"><button type="button" className="btn" onClick={() => onUpdate({transition_in: {type: 'fade', duration_frames: 10}})}>淡入 10f</button><button type="button" className="btn" onClick={() => onUpdate({transition_out: {type: 'fade', duration_frames: 10}})}>淡出 10f</button><button type="button" className="btn" onClick={() => onUpdate({transition_in: undefined, transition_out: undefined})}>清除转场</button></div><div className="inspector-hint">淡入占用片头时长；相邻片段以前段末帧溶解，空隙从黑场淡入。淡出占用片尾，不移动后续内容。</div></div> : null}
+      {activeTab === 'transition' ? <div className="inspector-section">
+        <div className="inspector-section-title">转场</div>
+        <dl className="inspector-kv"><dt>片头</dt><dd>{cutEdge ? `${transitionEffect(cutEdge.type).label} · ${cutEdge.duration_frames} 帧${cut?.left.id === cutEdge.from_clip_id ? '' : ' · 切点已改变'}` : clip.transition_in ? `淡入 · ${clip.transition_in.duration_frames ?? 0} 帧` : '无'}</dd><dt>片尾</dt><dd>{clip.transition_out ? `淡出 · ${clip.transition_out.duration_frames ?? 0} 帧` : '无'}</dd></dl>
+        <div className="inspector-button-row">
+          {cut && onEditTransition && <button type="button" className="btn" disabled={Boolean(cut.left.locked)} onClick={() => onEditTransition(clip.id)}>编辑转场…</button>}
+          {!cut && !cutEdge && <button type="button" className="btn" onClick={() => onUpdate({transition_in: {type: 'fade', duration_frames: Math.min(10, clip.duration_frames)}})}>片头淡入</button>}
+          <button type="button" className="btn" onClick={() => onUpdate({transition_out: {type: 'fade', duration_frames: Math.min(10, clip.duration_frames)}})}>片尾淡出</button>
+          <button type="button" className="btn" disabled={!clip.transition_in && !clip.transition_out} onClick={() => onUpdate({transition_in: undefined, transition_out: undefined})}>清除转场</button>
+        </div>
+      </div> : null}
       {contextActions?.[activeTab]}
     </fieldset>
   </aside>;
@@ -231,12 +244,13 @@ export function HistoryPanel({entries, currentRevision, diff, onCompare, onResto
   </aside>;
 }
 
-export function TranscriptPanel({timeline, selectedIds, busy = false, onClose, onSeek, onSelect, onUpdateText, onUpdateTiming, onUpdateFont, onSplit, onMerge, actions}: {
+export function TranscriptPanel({timeline, selectedIds, busy = false, onClose, onSeek, onSelect, onUpdateText, onUpdateTiming, onUpdateFont, onTrackEdit, onSplit, onMerge, actions}: {
   actions?: ReactNode;
   timeline: Timeline; selectedIds: string[]; busy?: boolean; onClose: () => void; onSeek: (frame: number) => void;
   onSelect: (id: string) => void; onUpdateText: (clip: TimelineClip, text: string) => void;
   onUpdateTiming: (clip: TimelineClip, startFrame: number, durationFrames: number) => void;
   onUpdateFont: (trackId: string, family: string) => void;
+  onTrackEdit: () => void;
   onSplit: (clipId: string) => void; onMerge: (clipId: string) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -248,7 +262,7 @@ export function TranscriptPanel({timeline, selectedIds, busy = false, onClose, o
   const filtered = clips.filter(({clip}) => !query.trim() || (clip.text || '').toLowerCase().includes(query.trim().toLowerCase()));
   return <aside className="timeline-side-panel timeline-transcript-panel" aria-label="文稿">
     <div className="timeline-panel-head"><strong>文稿 / 字幕</strong><span>{clips.length}</span><button type="button" className="icon-btn" onClick={onClose} aria-label="关闭文稿"><X size={14} /></button></div>
-    {actions ? <div className="timeline-text-actions">{actions}</div> : null}
+    <div className="timeline-text-actions">{actions}<button type="button" className="btn" disabled={busy || !clips.length} onClick={onTrackEdit}>整轨编辑</button></div>
     <CaptionTrackFont timeline={timeline} selectedIds={selectedIds} busy={busy} onChange={onUpdateFont} />
     <div className="media-search"><Search size={13} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索文稿" aria-label="搜索文稿" /></div>
     <div className="transcript-list">

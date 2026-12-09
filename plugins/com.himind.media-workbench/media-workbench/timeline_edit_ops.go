@@ -257,6 +257,26 @@ func timelineUpdateClip(doc timelineDoc, command timelineCommand) (timelineDoc, 
 		return doc, []string{"CLIP_SOURCE_RANGE_INVALID: " + current.ID}
 	}
 	track.Clips[clipIndex] = replacement
+	if isVideoCutTransition(replacement.TransitionIn) && (current.TransitionIn == nil || *current.TransitionIn != *replacement.TransitionIn) {
+		primary := primaryVideoTrack(doc)
+		if primary == nil || primary.ID != track.ID {
+			return doc, []string{"CUT_TRANSITION_INVALID: " + current.ID}
+		}
+		clips := orderedPictureClips(primary)
+		for i := 1; i < len(clips); i++ {
+			if clips[i].ID != replacement.ID || clips[i-1].ID != replacement.TransitionIn.FromClipID || clipEnd(clips[i-1]) != replacement.StartFrame {
+				continue
+			}
+			if clips[i-1].Locked {
+				return doc, []string{"CLIP_LOCKED: " + clips[i-1].ID}
+			}
+			if _, blockers := videoCutTransitionPlan(doc, clips); len(blockers) > 0 {
+				return doc, blockers
+			}
+			return doc, nil
+		}
+		return doc, []string{"CUT_TRANSITION_INVALID: " + current.ID}
+	}
 	return doc, nil
 }
 
@@ -339,6 +359,9 @@ func timelineMove(doc timelineDoc, command timelineCommand) (timelineDoc, []stri
 	}
 	target := command.AtFrame
 	if target < 0 {
+		if len(command.ClipIDs) > 0 {
+			return doc, []string{"MOVE_BEFORE_START: " + clip.ID}
+		}
 		target = 0
 	}
 	delta := target - clip.StartFrame
@@ -351,22 +374,46 @@ func timelineMove(doc timelineDoc, command timelineCommand) (timelineDoc, []stri
 		start      int
 	}
 	targets := []moveTarget{{trackIndex: trackIndex, clipIndex: clipIndex, start: target}}
-	if clip.LinkedGroup != "" {
-		for ti := range doc.Tracks {
-			for ci := range doc.Tracks[ti].Clips {
-				other := doc.Tracks[ti].Clips[ci]
-				if other.ID == clip.ID || other.LinkedGroup != clip.LinkedGroup {
-					continue
+	requested := map[string]bool{clip.ID: true}
+	for _, id := range command.ClipIDs {
+		if id != clip.ID {
+			requested[id] = false
+		}
+	}
+	groups := map[string]bool{}
+	for _, lane := range doc.Tracks {
+		for _, other := range lane.Clips {
+			if _, wanted := requested[other.ID]; wanted {
+				requested[other.ID] = true
+				if other.LinkedGroup != "" {
+					groups[other.LinkedGroup] = true
 				}
-				if other.Locked || doc.Tracks[ti].Locked {
-					return doc, []string{"CLIP_LOCKED: " + other.ID}
-				}
-				start := other.StartFrame + delta
-				if start < 0 {
-					start = 0
-				}
-				targets = append(targets, moveTarget{trackIndex: ti, clipIndex: ci, start: start})
 			}
+		}
+	}
+	for _, id := range command.ClipIDs {
+		if !requested[id] {
+			return doc, []string{"CLIP_NOT_FOUND: " + id}
+		}
+	}
+	moving := map[string]bool{clip.ID: true}
+	for ti, lane := range doc.Tracks {
+		for ci, other := range lane.Clips {
+			if moving[other.ID] || !(requested[other.ID] || groups[other.LinkedGroup]) {
+				continue
+			}
+			if other.Locked || lane.Locked {
+				return doc, []string{"CLIP_LOCKED: " + other.ID}
+			}
+			start := other.StartFrame + delta
+			if start < 0 {
+				if len(command.ClipIDs) > 0 {
+					return doc, []string{"MOVE_BEFORE_START: " + other.ID}
+				}
+				start = 0
+			}
+			moving[other.ID] = true
+			targets = append(targets, moveTarget{trackIndex: ti, clipIndex: ci, start: start})
 		}
 	}
 	for _, item := range targets {
@@ -374,17 +421,7 @@ func timelineMove(doc timelineDoc, command timelineCommand) (timelineDoc, []stri
 		candidateStart := item.start
 		for ci := range doc.Tracks[item.trackIndex].Clips {
 			other := doc.Tracks[item.trackIndex].Clips[ci]
-			if other.ID == candidate.ID {
-				continue
-			}
-			moving := false
-			for _, t := range targets {
-				if t.trackIndex == item.trackIndex && doc.Tracks[t.trackIndex].Clips[t.clipIndex].ID == other.ID {
-					moving = true
-					break
-				}
-			}
-			if moving {
+			if moving[other.ID] {
 				continue
 			}
 			if candidateStart < clipEnd(other) && other.StartFrame < candidateStart+candidate.DurationFrames {

@@ -2,9 +2,9 @@ import {timelineFps} from './timeline/playback-clock';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {pluginViewportBounds} from '../utils/plugin-viewport';
-import {ArrowLeftToLine, ArrowRightToLine, ExternalLink, FileDown, Film, FolderOpen, History as HistoryIcon, Library, Maximize2, MessageSquareText, Minimize2, Minus, Music2, PanelLeft, Plus, Redo2, ShieldCheck, SlidersHorizontal, Sparkles, Undo2, Waves, X} from 'lucide-react';
+import {ArrowLeftToLine, ArrowRightToLine, ExternalLink, FileDown, Film, FolderOpen, History as HistoryIcon, Library, Maximize2, MessageSquareText, Mic2, Minimize2, Minus, Music2, PanelLeft, Plus, Redo2, ShieldCheck, SlidersHorizontal, Sparkles, Undo2, Waves, X} from 'lucide-react';
 import {useEditorFullscreen} from './timeline/use-editor-fullscreen';
-import {ExportDetached, useTimelineRenderJob} from './timeline/use-render-job';
+import {ExportCancelled, ExportDetached, useTimelineRenderJob} from './timeline/use-render-job';
 import {planClipSplit} from './timeline/split-command';
 import {timelineShortcutFocus} from './timeline/shortcut-focus';
 import {planClipDelete, rippleDeleteScope, rippleFollowScope} from './timeline/delete-command';
@@ -14,22 +14,32 @@ import {planAddText} from './timeline/text-tools';
 import {planSubtitleImport, type SubtitleCue} from './timeline/subtitle-import';
 import {SubtitleImportDialog} from './timeline/subtitle-import-dialog';
 import {TranscriptionDialog} from './timeline/transcription-dialog';
+import {NarrationDialog} from './timeline/narration-dialog';
 import {planRecognitionImport, transcriptionBaseline} from './timeline/transcription';
 import {SubtitleReplaceDialog} from './timeline/subtitle-replace-dialog';
 import {SubtitleEditDialog} from './timeline/subtitle-edit-dialog';
+import {CaptionTrackEdit} from './timeline/caption-track-edit';
 import type {CaptionEditTarget} from './timeline/subtitle-edit';
 import {TextPanel} from './timeline/text-panel';
-import {bytesToBlob, callCapability, hostInvoke, readArtifactBytes} from '../api/capability';
+import {callCapability, hostInvoke} from '../api/capability';
 import type {Artifact, HistoryEntry, StudioMode, Timeline, TimelineClip, TimelineDiff, TimelineMediaRef, TimelineTool, TimelineTrack, TimelineTextStyle, TimelineTransform} from './timeline/types';
-import {usePersistentState, useArtifactBlob} from './timeline/hooks';
-import {candidateLabel, candidateRevisionState} from '../utils/delivery-candidate';
-import type {Artifact as DeliveryArtifact} from '../types';
+import {usePersistentState, useArtifactBlob, usePreviewBlob} from './timeline/hooks';
+import {EditingSplitter} from './timeline/editing-splitter';
+import {clampLayout, dockedEditingLayout, editingLayout} from './timeline/editing-layout';
+import {candidateLabel, candidateRevisionState, deliverySpecState, matchesTimelineVersion, type VideoDimensions} from '../utils/delivery-candidate';
+import {CanvasSettings, canvasAspectLabel} from './timeline/canvas-settings';
+import {DeliveryProgressDialog, type DeliveryProgress} from './timeline/delivery-progress';
 
-function DeliveryFilePreview({workspace, artifact, revision}: {workspace: string; artifact?: DeliveryArtifact | null; revision: number}) {
-  return <DeliveryFilePlayer key={`${workspace}:${artifact?.artifact_id ?? ''}:${artifact?.sha256 ?? ''}`} workspace={workspace} artifact={artifact} revision={revision} />;
+type DeliveryFileProps = {workspace: string; artifact?: Artifact | null; revision: number; timelineHash?: string;
+  onDimensions: (id: string, size: VideoDimensions) => void};
+type EditingPanel = 'media' | 'inspector' | 'transcript' | 'history' | 'asset' | 'semantic';
+
+function DeliveryFilePreview(props: DeliveryFileProps) {
+  const {workspace, artifact} = props;
+  return <DeliveryFilePlayer key={`${workspace}:${artifact?.artifact_id ?? ''}:${artifact?.sha256 ?? ''}`} {...props} />;
 }
 
-function DeliveryFilePlayer({workspace, artifact, revision}: {workspace: string; artifact?: DeliveryArtifact | null; revision: number}) {
+function DeliveryFilePlayer({workspace, artifact, revision, timelineHash, onDimensions}: DeliveryFileProps) {
   const [retry, setRetry] = useState(0);
   const [metadata, setMetadata] = useState<{width: number; height: number; seconds: number} | null>(null);
   const [playbackError, setPlaybackError] = useState(false);
@@ -40,19 +50,26 @@ function DeliveryFilePlayer({workspace, artifact, revision}: {workspace: string;
     setRetry(value => value + 1);
   }
   if (!artifact) return <p className="delivery-file-preview">导出后可在这里播放视频；也可从历史成片中选择。</p>;
+  const size = artifact.size ?? 0;
   return <section className="delivery-file-preview" aria-label="所选成片核对">
-    <h3>{candidateLabel(artifact)}</h3><p>{candidateRevisionState(artifact, revision)}</p>
-    {metadata && <p data-testid="delivery-file-spec">已有成片 · {metadata.width}×{metadata.height}
-      {artifact.size > 0 && ` · ${(artifact.size / 1e6).toFixed(1)} MB`}
-      {artifact.size > 0 && metadata.seconds > 0 && ` · 平均总码率 ${(artifact.size * 8 / metadata.seconds / 1e6).toFixed(1)} Mbps`}
+    <h3>{candidateLabel(artifact)}</h3><p>{candidateRevisionState(artifact, revision, timelineHash)}</p>
+    {(metadata || artifact.delivery_spec) && <p data-testid="delivery-file-spec">已有成片 · {(metadata ?? artifact.delivery_spec)?.width}×{(metadata ?? artifact.delivery_spec)?.height}
+      {size > 0 && ` · ${(size / 1e6).toFixed(1)} MB`}
+      {size > 0 && metadata && metadata.seconds > 0 && ` · 平均总码率 ${(size * 8 / metadata.seconds / 1e6).toFixed(1)} Mbps`}
     </p>}
     {media.error || playbackError ? <UserError error={media.error || '成片无法播放'} context="读取所选成片" onRetry={retryVideo} /> :
       !media.url ? <p role="status">正在读取视频…</p> : <video key={retry} controls src={media.url} preload="metadata" aria-label="导出成片预览"
-        onLoadedMetadata={({currentTarget: video}) => setMetadata({width: video.videoWidth, height: video.videoHeight, seconds: video.duration})}
+        onLoadedMetadata={({currentTarget: video}) => {
+          const size = {width: video.videoWidth, height: video.videoHeight};
+          setMetadata({...size, seconds: video.duration});
+          onDimensions(artifact.artifact_id, size);
+        }}
         onError={() => setPlaybackError(true)} />}
   </section>;
 }
 import {TimelineCanvas} from './timeline/canvas';
+import {CutTransitionDialog} from './timeline/cut-transition-dialog';
+import {transitionCutPairs} from './timeline/cut-transitions';
 import {TimelineToolDialog} from './timeline/tool-dialog';
 import {ProgramMonitor} from './timeline/program-monitor';
 import {UserError} from '../components/ui';
@@ -107,17 +124,20 @@ function timelinePreviewPlan(timeline: Timeline) {
   return {videoPaths, imagePaths};
 }
 
-export function TimelineEditor({workspace, projectId, projectName = '', artifacts = [], durationConflictReason = '', onSaved, active = true, initialMode = 'easy', onModeChange, focusObject, onFocusConsumed, deliveryCandidateId = ''}: {
+export function TimelineEditor({workspace, projectId, projectName = '', defaultDeliveryPreset = 'douyin', artifacts = [], durationConflictReason = '', onSaved, onReview, active = true, initialMode = 'easy', onModeChange, focusObject, onFocusConsumed, deliveryCandidateId = '', initialDeliverySection = 'settings'}: {
   workspace: string;
   projectId: string;
   projectName?: string;
+  defaultDeliveryPreset?: string;
   artifacts?: Artifact[];
   durationConflictReason?: string;
   onSaved?: () => void;
+  onReview?: () => void;
   active?: boolean;
   initialMode?: StudioMode;
   onModeChange?: (mode: StudioMode) => void;
   deliveryCandidateId?: string;
+  initialDeliverySection?: 'settings' | 'cover';
   focusObject?: CreativeObjectRef | null;
   onFocusConsumed?: () => void;
 }) {
@@ -133,7 +153,6 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const selectionRef = useRef<{ids: string[]; primary: string}>({ids: [], primary: ''});
   const [busy, setBusy] = useState(false);
-  const [rendering, setRendering] = useState(false);
   const exportJob = useTimelineRenderJob(workspace, projectId);
   const [tool, setTool] = usePersistentState<TimelineTool>('himind.timeline.tool', 'select');
   const [playing, setPlaying] = useState(false);
@@ -147,8 +166,10 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
   const [aiPlanPreviewOpen, setAiPlanPreviewOpen] = useState(false);
   const [aiPlanApplied, setAiPlanApplied] = useState(false);
   const [aiPlanError, setAiPlanError] = useState('');
-  const [toolDialog, setToolDialog] = useState<'auto' | 'media' | 'sequence' | 'subtitles' | 'subtitle-replace' | 'transcription' | null>(null);
+  const [toolDialog, setToolDialog] = useState<'auto' | 'media' | 'sequence' | 'subtitles' | 'subtitle-replace' | 'transcription' | 'narration' | null>(null);
   const [captionEdit, setCaptionEdit] = useState<CaptionEditTarget | null>(null);
+  const [transitionClipId, setTransitionClipId] = useState('');
+  const [captionTrackEditOpen, setCaptionTrackEditOpen] = useState(false);
   const [autoRequest, setAutoRequest] = useState('');
   const [generatedPreview, setGeneratedPreview] = useState<{timeline: Timeline; base: Timeline | null; label: string} | null>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
@@ -167,11 +188,11 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
   const recovery = useLocalDraft({storageKey: draftStorageKey(workspace, projectId, 'timeline'), base: String(savedRevision), ready: !timelineLoading, dirty, value: timeline ? {projectId, timeline, commands: pendingCommandsRef.current} : null});
 
 
-  const [renderResult, setRenderResult] = useState<any>(null);
-  const [deliveryOutputDir, setDeliveryOutputDir] = usePersistentState<string>('himind.workbench.delivery.output-dir', '');
-  const [recentDeliveryDirs, setRecentDeliveryDirs] = usePersistentState<string[]>('himind.workbench.delivery.recent-output-dirs', []);
+  const deliveryScope = JSON.stringify([workspace, projectId]);
+  const [deliveryOutputDir, setDeliveryOutputDir] = usePersistentState<string>('himind.workbench.delivery.output-dir.' + deliveryScope, '');
+  const [recentDeliveryDirs, setRecentDeliveryDirs] = usePersistentState<string[]>('himind.workbench.delivery.recent-output-dirs.' + deliveryScope, []);
   const [deliveryPickerBusy, setDeliveryPickerBusy] = useState(false);
-  const [deliveryLibraryID, setDeliveryLibraryID] = usePersistentState<string>('himind.workbench.delivery.media-library-id', '');
+  const [deliveryLibraryID, setDeliveryLibraryID] = usePersistentState<string>('himind.workbench.delivery.media-library-id.' + deliveryScope, '');
   const [externalLibraryOpen, setExternalLibraryOpen] = useState<false | 'media' | 'music'>(false);
   const [davinciOpen, setDavinciOpen] = useState(false);
   const davinciTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -179,18 +200,18 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
   const [moreMenuPosition, setMoreMenuPosition] = useState<{top: number; left?: number; right?: number; compact: boolean} | null>(null);
   const moreMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const moreMenuPopoverRef = useRef<HTMLDivElement | null>(null);
-  const [publishResult, setPublishResult] = useState<any>(null);
-  const [deliverySection, setDeliverySection] = useState<'settings' | 'cover'>('settings');
-  const deliveryBodyRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {deliveryBodyRef.current?.scrollTo({top: 0});}, [deliverySection]);
+  const [deliveryProgress, setDeliveryProgress] = useState<DeliveryProgress | null>(null);
+  const [deliveryProgressOpen, setDeliveryProgressOpen] = useState(false);
+  const deliveryInFlight = useRef(false);
+  const [deliverySection, setDeliverySection] = useState<'settings' | 'cover'>(initialDeliverySection);
+  useEffect(() => {setDeliverySection(initialDeliverySection);}, [initialDeliverySection]);
+  const [deliveryDialog, setDeliveryDialog] = useState<'history' | 'checks' | null>(null);
   const [selectedDeliveryId, setSelectedDeliveryId] = useState('');
   useEffect(() => { setSelectedDeliveryId(deliveryCandidateId); }, [deliveryCandidateId, projectId]);
   const [missingMedia, setMissingMedia] = useState<string[]>([]);
-  const [reuseMissingRender, setReuseMissingRender] = useState(true);
+  const [pendingRenderRetention, setPendingRenderRetention] = useState<'working_draft' | 'independent'>('working_draft');
   const [relinkMap, setRelinkMap] = useState<Record<string, string>>({});
   const [skipMissing, setSkipMissing] = useState<Record<string, boolean>>({});
-  const [mediaUrl, setMediaUrl] = useState('');
-  const [mediaError, setMediaError] = useState('');
   const [sourceIn, setSourceIn] = useState(0);
   const [sourceOut, setSourceOut] = useState(90);
   const [sourceVideoMeta, setSourceVideoMeta] = useState<{width: number; height: number} | null>(null);
@@ -202,16 +223,6 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aiDialogOpen, setAiDialogOpen] = useState(false);
   const [aiDraft, setAiDraft] = useState('');
-  const [compactEditing, setCompactEditing] = useState(() => window.matchMedia('(max-height: 620px)').matches);
-  useEffect(() => {
-    const query = window.matchMedia('(max-height: 620px)');
-    const sync = () => {
-      setCompactEditing(query.matches);
-      if (!query.matches) setAiDialogOpen(false);
-    };
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
   const [mode, setMode] = useState<StudioMode>(initialMode);
   const {libraries: mediaLibraries, state: mediaLibraryState, error: mediaLibraryError, reload: reloadMediaLibraries} = useMediaLibraries(active && mode === 'deliver');
   const mediaLibraryBlocker = deliveryLibraryBlocker(deliveryLibraryID, mediaLibraries, mediaLibraryState);
@@ -266,7 +277,7 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
   const stageView = timelineStageView(mode);
   const [selectedMedia, setSelectedMedia] = useState<string[]>([]);
   const [targetDuration, setTargetDuration] = useState(15);
-  const [deliveryPreset, setDeliveryPreset] = useState('douyin');
+  const [deliveryPreset, setDeliveryPreset] = useState(defaultDeliveryPreset);
   const [includeCover, setIncludeCover] = useState(true);
   const [deliveryName, setDeliveryName] = useState('');
   const [releaseIntent, setReleaseIntent] = useState<'public_noncommercial' | 'public_commercial'>('public_noncommercial');
@@ -317,49 +328,44 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
   const [comments, setComments] = useState<any[]>([]);
   const [commentText, setCommentText] = useState('');
   const [beatPath, setBeatPath] = useState('');
-  const [aspect, setAspect] = useState('9:16');
+  const [probedDeliveries, setProbedDeliveries] = useState<Record<string, VideoDimensions>>({});
   const [mediaPanelOpen, setMediaPanelOpen] = usePersistentState('himind.timeline.layout.mediaOpen', false);
   const [sourceMonitorOpen, setSourceMonitorOpen] = usePersistentState('himind.timeline.layout.sourceMonitorOpen', false);
-  const [inspectorPanelOpen, setInspectorPanelOpen] = useState(() => !window.matchMedia('(max-width: 999px)').matches);
-  const [mediaPanelWidth, setMediaPanelWidth] = usePersistentState('himind.timeline.layout.mediaWidth', 280);
-  const [inspectorPanelWidth, setInspectorPanelWidth] = usePersistentState('himind.timeline.layout.inspectorWidth', 360);
+  const [inspectorPanelOpen, setInspectorPanelOpen] = useState(false);
+  const [mediaPanelWidth, setMediaPanelWidth] = usePersistentState<number>('himind.timeline.layout.mediaWidth', editingLayout.leftDefault);
+  const [inspectorPanelWidth, setInspectorPanelWidth] = usePersistentState<number>('himind.timeline.layout.inspectorWidth', editingLayout.rightDefault);
   const [timelineHeight, setTimelineHeight] = usePersistentState('himind.timeline.layout.timelineHeight', 0);
-
-  useEffect(() => {
-    if (mode !== 'deliver') setInspectorPanelOpen(!window.matchMedia('(max-width: 999px)').matches);
-  }, [mode, setInspectorPanelOpen]);
-
-  useEffect(() => {
-    const narrow = window.matchMedia('(max-width: 999px)');
-    const apply = () => {
-      setInspectorPanelOpen(!narrow.matches);
-      if (!narrow.matches) return;
-      setMediaPanelOpen(false);
-      setTranscriptOpen(false);
-      setHistoryOpen(false);
-      setAssetOpen(false);
-      setSemanticOpen(false);
+  const [sourceWidth, setSourceWidth] = usePersistentState<number>('himind.timeline.layout.sourceWidth', editingLayout.sourceDefault);
+  const [leftDraft, setLeftDraft] = useState<number | null>(null);
+  const [rightDraft, setRightDraft] = useState<number | null>(null);
+  const [heightDraft, setHeightDraft] = useState<number | null>(null);
+  const [sourceDraft, setSourceDraft] = useState<number | null>(null);
+  const [drawer, setDrawer] = useState<EditingPanel | null>(null);
+  const [editingBox, setEditingBox] = useState({width: 0, height: 0});
+  const editingRef = useRef<HTMLDivElement>(null);
+  const editingVisible = Boolean(timeline) && mode !== 'deliver';
+  useLayoutEffect(() => {
+    const element = editingRef.current;
+    if (!editingVisible || !element) return;
+    const measure = () => {
+      const {width, height} = element.getBoundingClientRect();
+      setEditingBox(current => current.width === width && current.height === height ? current : {width, height});
     };
-    apply();
-    narrow.addEventListener('change', apply);
-    return () => narrow.removeEventListener('change', apply);
-  }, [setAssetOpen, setHistoryOpen, setInspectorPanelOpen, setMediaPanelOpen, setSemanticOpen, setTranscriptOpen]);
-  function beginPanelResize(kind: 'media' | 'inspector' | 'timeline', event: React.PointerEvent) {
-    event.preventDefault();
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const mediaStart = mediaPanelWidth;
-    const inspectorStart = inspectorPanelWidth;
-    const timelineStart = timelineHeight || 220;
-    const move = (moveEvent: PointerEvent) => {
-      if (kind === 'media') setMediaPanelWidth(Math.max(220, Math.min(420, mediaStart + moveEvent.clientX - startX)));
-      else if (kind === 'inspector') setInspectorPanelWidth(Math.max(260, Math.min(460, inspectorStart - (moveEvent.clientX - startX))));
-      else setTimelineHeight(Math.max(140, Math.min(460, timelineStart - (moveEvent.clientY - startY))));
-    };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, [editingVisible]);
+  const leftPanel = semanticOpen ? 'semantic' : assetOpen ? 'asset' : historyOpen ? 'history' : transcriptOpen ? 'transcript' : mediaPanelOpen ? 'media' : null;
+  const dock = dockedEditingLayout(editingBox.width, Boolean(leftPanel), inspectorPanelOpen, leftDraft ?? mediaPanelWidth, rightDraft ?? inspectorPanelWidth);
+  const visibleLeft = dock.docked ? leftPanel : drawer !== 'inspector' && drawer === leftPanel ? drawer : null;
+  const visibleRight = inspectorPanelOpen && (dock.docked || drawer === 'inspector');
+  const drawerOpen = !dock.docked && Boolean(visibleLeft || visibleRight);
+  const centerWidth = editingBox.width - dock.left - dock.right;
+  const sourcePercent = clampLayout(sourceDraft ?? sourceWidth, editingLayout.sourceMin, editingLayout.sourceMax);
+  const monitorMin = editingBox.height < 380 ? editingLayout.compactMonitorMin : editingLayout.monitorMin;
+  const maxTimelineHeight = Math.max(editingLayout.timelineMin, Math.floor(editingBox.height - monitorMin - editingLayout.divider));
+  const effectiveTimelineHeight = clampLayout(heightDraft ?? (timelineHeight || editingLayout.timelineDefault), editingLayout.timelineMin, maxTimelineHeight);
   function selectClips(ids: string[], primary?: string) {
     const nextPrimary = primary ?? ids[0] ?? '';
     selectionRef.current = {ids, primary: nextPrimary};
@@ -474,6 +480,7 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
     const nonCreativeLyrics = (timeline.markers ?? []).filter((marker) => marker.source !== 'creative.production.data.lyric_cues');
     return {...timeline, markers: [...nonCreativeLyrics, ...creativeLyricMarkers]};
   }, [creativeLyricMarkers, timeline]);
+  const transitionPair = transitionClipId && timeline ? transitionCutPairs(timeline).find(pair => pair.right.id === transitionClipId) : undefined;
 
   async function apply(commands: Array<Record<string, unknown>>, media?: TimelineMediaRef): Promise<boolean> {
     const currentTimeline = timelineRef.current ?? timeline;
@@ -595,8 +602,11 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
     }]);
   }
   async function newTimeline(artifact?: Artifact, media?: TimelineMediaRef) {
-    const importedDuration = mediaImportPlan({timebase: {num: 30, den: 1}, tracks: []}, artifact || {artifact_id: ''}, media).duration;
-    const next: Timeline = {schema: 'himind.timeline.v1', revision: savedRevision, timebase: {num: 30, den: 1}, duration_frames: artifact ? importedDuration : Math.max(90, Math.round(targetDuration * 30)), canvas: {width: 1080, height: 1920}, tracks: [{id: 'V1', kind: 'video', index: 0, clips: []}], media: []};
+    const [num, den = 1] = (media?.fps || '').split('/').map(Number);
+    const timebase = Number.isInteger(num) && num > 0 && Number.isInteger(den) && den > 0 ? {num, den} : {num: 30, den: 1};
+    const importedDuration = mediaImportPlan({timebase, tracks: []}, artifact || {artifact_id: ''}, media).duration;
+    const canvas = media?.width && media?.height ? {width: media.width, height: media.height} : {width: 1080, height: 1920};
+    const next: Timeline = {schema: 'himind.timeline.v1', revision: savedRevision, timebase, duration_frames: artifact ? importedDuration : Math.max(90, Math.round(targetDuration * 30)), canvas, tracks: [{id: 'V1', kind: 'video', index: 0, clips: []}], media: []};
     timelineRef.current = next; setTimeline(next); setDirty(true); setNotice('已建立时间线草稿，保存后写入项目。');
     if (artifact) return apply(mediaImportPlan(next, artifact, media).commands, media);
     return true;
@@ -620,6 +630,25 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
     const destination = audioPurpose === 'music' ? '配乐轨' : audioPurpose === 'sfx' ? '音效轨' : '时间线';
     setNotice(`已将「${artifact.title || artifact.artifact_id}」加入${destination}，保存后保留剪辑。`); void onSaved?.();
   }
+  async function startFromVideo(artifact: Artifact) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await callCapability<{items: TimelineMediaRef[]}>('media.workbench.timeline.media.catalog', {workspace_root: workspace, media_paths: {[artifact.artifact_id]: artifact.path}});
+      const media = result.items?.find(item => item.id === artifact.artifact_id);
+      if (!media?.video_duration_seconds) throw new Error('无法读取所选视频的时长。');
+      await newTimeline(artifact, media);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function addNarration(media: TimelineMediaRef, startFrame: number) {
+    const current = timelineRef.current;
+    if (!current || busy || commandBusy) return false;
+    return apply(audioImportPlan(current, media, 'narration', startFrame), media);
+  }
   async function insertArtifact(artifact: {artifact_id: string; kind?: string}, trackId?: string, atFrame = playhead, media?: TimelineMediaRef) {
     const current = timelineRef.current;
     if (!current) return false;
@@ -635,30 +664,24 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
     }
     return apply(mediaImportPlan(current, artifact, source, atFrame, trackId).commands, source);
   }
-  function dropArtifact(event: React.DragEvent, track: TimelineTrack) {
-    event.preventDefault();
-    event.stopPropagation();
-    const artifactId = event.dataTransfer.getData('application/x-himind-artifact');
-    const artifact = artifacts.find((item) => item.artifact_id === artifactId);
-    if (!artifact) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    let atFrame = Math.max(0, Math.round(((event.clientX - rect.left) / rect.width) * duration));
-    if (snap) {
-      const boundaries = timeline?.tracks.flatMap((item) => item.clips.flatMap((clip) => [clip.start_frame, clip.start_frame + clip.duration_frames])) ?? [];
-      const nearest = boundaries.reduce((best, value) => Math.abs(value - atFrame) < Math.abs(best - atFrame) ? value : best, atFrame);
-      if (Math.abs(nearest - atFrame) <= 15) atFrame = nearest;
-    }
-    insertArtifact(artifact, track.id, atFrame);
-  }
   const videoArtifacts = artifacts.filter((item) => item.kind.startsWith('video/'));
   const deliveryCandidates = deliveryArtifacts(artifacts).filter((item) => item.ready !== false);
   const [savedTimelineHash, setSavedTimelineHash] = useState('');
-  const currentDelivery = !dirty && timeline && savedTimelineHash ? deliveryCandidates.find((item) =>
-    item.lineage?.timeline_revision === timeline.revision && item.lineage.timeline_sha256 === savedTimelineHash) : undefined;
+  const currentDeliveries = !dirty && timeline ? deliveryCandidates.filter((item) =>
+    matchesTimelineVersion(item, timeline.revision, savedTimelineHash)) : [];
+  const currentDelivery = currentDeliveries.find(item => deliverySpecState(item, outputSize, deliveryPreset, probedDeliveries[item.artifact_id]) === 'matched')
+    ?? currentDeliveries[0];
   const selectedDelivery = (selectedDeliveryId ? deliveryCandidates.find((item) => item.artifact_id === selectedDeliveryId) : undefined) ?? currentDelivery;
+  const selectedDeliveryCurrent = Boolean(selectedDelivery && !dirty && matchesTimelineVersion(selectedDelivery, timeline?.revision, savedTimelineHash));
+  const selectedSpec = deliverySpecState(selectedDelivery, outputSize, deliveryPreset, selectedDelivery && probedDeliveries[selectedDelivery.artifact_id]);
+  const deliverySpecMismatch = selectedSpec === 'size-mismatch' || selectedSpec === 'preset-mismatch';
+  const deliverySpecWarning = selectedSpec === 'size-mismatch' ? '已有成片尺寸与本次目标不符，请更新主版本'
+    : selectedSpec === 'preset-mismatch' ? '已有成片使用了其他生成预设，请更新主版本' : '';
   const currentCover = selectedDelivery && artifacts.find((item) => item.role === 'cover' && item.cover?.state === 'approved' &&
     item.cover.video_artifact_id === selectedDelivery.artifact_id && item.cover.timeline_sha256 === selectedDelivery.lineage?.timeline_sha256);
   const deliveryDestination = Boolean(deliveryOutputDir.trim() || deliveryLibraryID.trim());
+  const deliveryActive = deliveryProgress?.phase === 'render' || deliveryProgress?.phase === 'verify' || deliveryProgress?.phase === 'save';
+  const deliveryLocked = deliveryActive || Boolean(exportJob.reference);
   useEffect(() => {
     setSavedTimelineHash('');
     if (mode !== 'deliver' || dirty || !timeline?.revision) return;
@@ -790,17 +813,6 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
       setError(err instanceof Error ? err.message : String(err));
     } finally { setBusy(false); }
   }
-  async function reframeTimeline() {
-    if (!timeline) return;
-    const dims = aspect === '16:9' ? {width: 1920, height: 1080} : aspect === '1:1' ? {width: 1080, height: 1080} : {width: 1080, height: 1920};
-    setBusy(true); setError('');
-    try {
-      const result = await callCapability<any>('media.workbench.timeline.reframe', {workspace_root: workspace, timeline, ...dims, fit_mode: 'cover'});
-      if (result?.state === 'ready' && result.timeline) replaceTimeline(result.timeline, `已重构为 ${aspect}`);
-      else setError((result?.blockers ?? []).join('；') || '画面比例调整没有完成，请重试。');
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
-  }
   async function addBeatMarkers() {
     if (!timeline || !beatPath.trim()) { setError('填写工作区内的音频路径后再检测节奏点'); return; }
     setBusy(true); setError('');
@@ -869,7 +881,7 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
     if (!base || busy) return;
     const plan = planAddText(base, playhead, crypto.randomUUID());
     if (await apply(plan.commands)) {
-      selectClip(plan.clip.id); setInspectorPanelOpen(true); setSourceMonitorOpen(false);
+      selectClip(plan.clip.id); toggleSidePanel('inspector', true); setSourceMonitorOpen(false);
       setPlaying(false); setPlayhead(plan.clip.start_frame);
     }
   }
@@ -913,7 +925,7 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
       const plan = planSubtitleImport(base, cues, crypto.randomUUID());
       if (!await apply(plan.commands)) return false;
       setNotice(`已新增 ${plan.clips.length} 条字幕 · 有未保存修改`);
-      setPlaying(false); setTranscriptOpen(true); setTextPanelMode('captions');
+      setPlaying(false); toggleSidePanel('transcript', true); setTextPanelMode('captions');
       return true;
     } catch (err) {setError(err instanceof Error ? err.message : String(err)); return false;}
   }
@@ -924,7 +936,7 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
       const plan = planRecognitionImport(base, cues, crypto.randomUUID());
       if (!await apply(plan.commands)) return false;
       setNotice(`已新增 ${plan.clips.length} 条识别字幕 · 有未保存修改`);
-      setPlaying(false); setTranscriptOpen(true); setTextPanelMode('captions');
+      setPlaying(false); toggleSidePanel('transcript', true); setTextPanelMode('captions');
       return true;
     } catch (err) {setError(err instanceof Error ? err.message : String(err)); return false;}
   }
@@ -1056,23 +1068,22 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
       setDeliveryPickerBusy(false);
     }
   }
-  async function publishDeliveryArtifact(path: string, artifactId?: string) {
+  async function publishDeliveryArtifact(path: string, artifactId: string, coverId?: string, revision?: number) {
     const outputDir = deliveryOutputDir.trim();
     const libraryID = deliveryLibraryID.trim();
     if (!outputDir && !libraryID) return null;
-    const approvedCover = includeCover ? artifacts.find((item) => item.role === 'cover' && item.cover?.state === 'approved' && item.cover.video_artifact_id === artifactId) : undefined;
-    if (includeCover && !approvedCover) throw new Error('请先确认这条成片的封面。');
-    const artifact = artifacts.find(item => item.artifact_id === artifactId);
-    const version = artifact?.lineage?.timeline_revision;
-    const base = deliveryName.trim() || `${projectName || projectId}-${version ? `第${version}版` : artifactId || '视频'}`;
+    const base = deliveryName.trim() || `${projectName || projectId}-${revision ? `第${revision}版` : artifactId}`;
 
+    setDeliveryProgress({phase: 'save', path: outputDir});
     const result = await callCapability<any>('media.workbench.delivery.publish', {
       workspace_root: workspace,
       project_id: projectId,
       artifact_id: artifactId,
-      cover_artifact_id: approvedCover?.artifact_id,
-      video_only: !includeCover,
+      cover_artifact_id: coverId,
+      video_only: !coverId,
       delivery_preset: deliveryPreset,
+      width: outputSize?.width,
+      height: outputSize?.height,
       path,
       output_dir: outputDir || undefined,
       filename: base.replace(/[<>:"/\\|?*]/g, '-').replace(/\.mp4$/i, '') + '.mp4',
@@ -1081,21 +1092,69 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
       license: 'project generated',
       tags: ['creative-workbench', 'delivery', 'short-video'],
     });
-    setPublishResult(result);
-    if (result?.state === 'published') rememberDeliveryDir(outputDir);
-    if (result?.state === 'blocked') {
-      const blockers = Array.isArray(result.blockers) ? result.blockers.map((item: any) => String(item?.message || item)).filter(Boolean) : [];
-      if (result.published_path) {
-        setNotice(`成片已保存到 ${result.published_path}；媒体库落地失败：${blockers.join('；') || '请检查目标资源库后重试'}`);
-        return result;
-      }
-      throw new Error(blockers.join('；') || '成片发布没有完成');
+    if (result?.state === 'published') {
+      rememberDeliveryDir(outputDir);
+      setDeliveryProgress({phase: 'finished', destination: true, path: result.published_path, detail: coverId ? '视频和封面已保存' : '视频已保存',
+        library: Number(result.media_library?.total) > 0 || !result.published_path});
+      return;
     }
-    return result;
+    if (result?.state === 'blocked' || result?.state === 'partial') {
+      const blockers = Array.isArray(result.blockers) ? result.blockers.map((item: any) => String(item?.message || item)).filter(Boolean) : [];
+      const savedPath = result.published_path || result.delivery?.published_path;
+      if (savedPath) {
+        rememberDeliveryDir(outputDir);
+        setDeliveryProgress({phase: 'partial', path: savedPath, detail: blockers.join('；') || '请检查交付设置后重试'});
+        return;
+      }
+      throw new Error(blockers.join('；') || '文件保存未完成');
+    }
+    throw new Error('文件保存未完成');
   }
-  async function performRender(input: Timeline, missing: string[], reuseCompleted = true) {
+  function deliveryFailure(reason: unknown) {
+    if (reason instanceof ExportDetached) return;
+    setDeliveryProgress({
+      phase: reason instanceof ExportCancelled ? 'cancelled' : 'failed',
+      detail: reason instanceof Error ? reason.message : String(reason),
+    });
+  }
+  async function finishRender(result: any, retention: 'working_draft' | 'independent') {
+    if (result?.state !== 'completed') throw new Error(result?.blockers?.join('；') || '导出没有完成，请重试。');
+    const artifact = result.artifact;
+    const id = artifact?.artifact_id || artifact?.id;
+    if (!id || !artifact?.path) throw new Error('导出结果缺少成片文件。');
+    setSelectedDeliveryId(id);
+    setDeliveryProgress({phase: 'verify'});
+    try { await onSaved?.(); }
+    catch { setNotice('项目摘要刷新失败，请重新打开项目查看成片。'); }
+    setMissingMedia([]);
+    setRelinkMap({});
+    setSkipMissing({});
+    const approval = artifacts.find(item => item.role === 'cover' && item.cover?.state === 'approved'
+      && item.cover.video_artifact_id === id && item.cover.timeline_sha256 === artifact.lineage?.timeline_sha256);
+    const reused = result.reused ? '已复用匹配的成片。' : '';
+    const audioWarning = Array.isArray(result.warnings) && result.warnings.some((warning: unknown) => String(warning).startsWith('AUDIO_MASTERING_TARGET_MISSED'))
+      ? '音频未达到模板响度目标，已保留最佳结果。' : '';
+    const cleanup = result?.job?.cleanup || result?.cleanup;
+    const removed = Number(cleanup?.removed_artifacts || 0);
+    const removedMiB = Number(cleanup?.removed_bytes || 0) / 1024 / 1024;
+    const cleanupDetail = removed > 0 ? ` 已清理 ${removed} 个旧工作稿${removedMiB >= 0.1 ? `，释放 ${removedMiB.toFixed(1)} MiB` : ''}。` : '';
+    const cleanupWarnings = Array.isArray(cleanup?.warnings) ? cleanup.warnings.map((warning: unknown) => String(warning)).filter(Boolean) : [];
+    const cleanupWarningDetail = cleanupWarnings.length ? ` 部分旧工作稿未清理：${cleanupWarnings.join('；')}` : '';
+    const saved = retention === 'working_draft' ? '当前主版本已更新。' + cleanupDetail : '已另存独立版本。';
+    const detail = saved + reused + audioWarning + cleanupWarningDetail;
+    if (includeCover && !approval) {
+      setDeliveryProgress({phase: 'cover', path: artifact.path, detail});
+    } else {
+      setDeliveryProgress({phase: 'finished', path: artifact.path, detail});
+    }
+  }
+  async function performRender(input: Timeline, missing: string[], retention: 'working_draft' | 'independent') {
+    if (deliveryInFlight.current) return;
+    deliveryInFlight.current = true;
     let accepted = false;
-    setRendering(true);
+    setMissingMedia([]);
+    setDeliveryProgress({phase: 'render'});
+    setDeliveryProgressOpen(true);
     setBusy(true); setError(''); setNotice('');
     try {
       const paths = mediaPathMap();
@@ -1110,84 +1169,75 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
           clips: track.clips.filter((clip) => !(clip.media_id && skipMissing[clip.media_id])),
         })),
       };
+      const preset = mode === 'deliver' ? deliveryPreset : 'master';
       const result = await exportJob.run({
         workspace_root: workspace, project_id: projectId, timeline: renderDoc, media_paths: paths,
-        delivery_preset: mode === 'deliver' ? deliveryPreset : 'master',
+        delivery_preset: preset,
         burn_subtitles: burnSubtitles,
-        reuse_completed: reuseCompleted,
+        render_retention: retention,
+        reuse_completed: retention === 'working_draft',
       }, () => {accepted = true; setBusy(false);});
-      setRenderResult(result);
-      if (result?.state === 'completed') {
-        const id = result.artifact?.artifact_id || result.artifact?.id;
-        if (id) setSelectedDeliveryId(id);
-        try { await onSaved?.(); } catch { setError('成片已生成，项目摘要刷新失败。请重新打开项目查看新成片。'); }
-        setMissingMedia([]);
-        setRelinkMap({});
-        setSkipMissing({});
-        let noticeText = result.reused ? '已复用匹配的成片' : '成片已导出到项目产物库';
-        if (result.artifact?.path) {
-          const qa = await callCapability<any>('media.workbench.delivery.qa', {workspace_root: workspace, path: result.artifact.path, delivery_preset: mode === 'deliver' ? deliveryPreset : 'master'});
-          if (!qa?.passed) setError(exportBlockersText(qa?.blockers) || '成片检查没有通过');
-          const renderedArtifactID = result.artifact.artifact_id || result.artifact.id;
-          const approvedCover = artifacts.find((item) => item.role === 'cover' && item.cover?.state === 'approved' && item.cover.video_artifact_id === renderedArtifactID);
-          if (includeCover && !approvedCover) {
-            setDeliverySection('cover');
-            noticeText = '成片已就绪。选帧并确认封面后即可成套保存。';
-          }
-          const renderWarnings = Array.isArray(result.warnings) ? result.warnings.map(String) : [];
-          if (renderWarnings.some((item: string) => item.startsWith('AUDIO_MASTERING_TARGET_MISSED'))) {
-            noticeText += '；音频暂未达到模板响度目标，已保留最佳结果并标记提醒';
-          }
-        }
-        setNotice(noticeText);
-      } else setError((result?.blockers ?? []).join('；') || '导出没有完成，请重试。');
+      await finishRender(result, retention);
     } catch (err) {
-      if (err instanceof ExportDetached) return;
-      setError(err instanceof Error ? err.message : String(err));
-    } finally { if (!accepted) setBusy(false); setRendering(false); }
+      deliveryFailure(err);
+    } finally {
+      if (!accepted) setBusy(false);
+      deliveryInFlight.current = false;
+    }
   }
   async function resumeExport() {
-    setRendering(true); setError('');
+    if (deliveryInFlight.current) return;
+    deliveryInFlight.current = true;
+    setDeliveryProgress({phase: 'render'});
     try {
       const result = await exportJob.run();
-      setRenderResult(result);
-      const id = result.artifact?.artifact_id || result.artifact?.id;
-      if (id) setSelectedDeliveryId(id);
-      await onSaved?.();
-      if (includeCover && id && !artifacts.some(item => item.cover?.state === 'approved' && item.cover.video_artifact_id === id)) {
-        setDeliverySection('cover');
-      }
-      setNotice('成片已就绪，可核对封面并保存。');
-    } catch (err) {if (!(err instanceof ExportDetached)) setError(err instanceof Error ? err.message : String(err));}
-    finally {setRendering(false);}
+      const artifact = result?.artifact;
+      const id = artifact?.artifact_id || artifact?.id;
+      if (!id || !artifact?.path) throw new Error('导出结果缺少成片文件。');
+      setSelectedDeliveryId(id);
+      setDeliveryProgress({phase: 'finished', path: artifact.path, detail: '视频已保存到项目产物库。'});
+      try { await onSaved?.(); }
+      catch { setNotice('项目摘要刷新失败，请重新打开项目查看成片。'); }
+    } catch (err) {deliveryFailure(err);}
+    finally {deliveryInFlight.current = false;}
   }
   async function publishCurrentDelivery() {
     const latest = selectedDelivery;
     if (!latest) { setError('请先选择要保存的已有成片。'); return; }
+    if (!outputSize || deliverySpecMismatch) {setError(deliverySpecWarning || '请先读取本次导出规格。'); return;}
     if (includeCover && !currentCover) {
       setDeliverySection('cover');
       return;
     }
-    if (!deliveryDestination) {setDeliverySection('settings'); setNotice('请选择本地保存目录或目标媒体库。'); return;}
-    setBusy(true); setError(''); setNotice('');
+    if (!deliveryDestination) {document.querySelector<HTMLInputElement>('[data-testid="timeline-delivery-output-dir"]')?.focus(); setNotice('请选择本地保存目录或目标媒体库。'); return;}
+    if (deliveryInFlight.current) return;
+    deliveryInFlight.current = true;
+    setDeliveryProgressOpen(true);
+    setError(''); setNotice('');
     try {
-      const result = await publishDeliveryArtifact(latest.path, latest.artifact_id);
-      if (result?.state === 'published') {
-        setNotice(result.delivery_manifest_path ? `${includeCover ? '视频、封面' : '视频'}与交付清单已保存到 ${result.published_path}` : '成片已保存');
-      }
+      await publishDeliveryArtifact(latest.path, latest.artifact_id, includeCover ? currentCover?.artifact_id : undefined, latest.lineage?.timeline_revision);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally { setBusy(false); }
+      deliveryFailure(reason);
+    } finally { deliveryInFlight.current = false; }
+  }
+  function showDeliveryResult(section: 'settings' | 'cover') {
+    setDeliveryProgressOpen(false);
+    setDeliverySection(section);
+    if (mode !== 'deliver') {
+      if (onModeChange) onModeChange('deliver');
+      else setMode('deliver');
+    }
+    requestAnimationFrame(() => document.getElementById(`delivery-tab-${section}`)?.focus());
   }
 
-  async function renderTimeline(reuseCompleted = true) {
-    if (exportJob.reference || exportJob.watching) {setError('已有导出任务，请先查询或取消，避免重复导出。'); return;}
+  async function renderTimeline(retention: 'working_draft' | 'independent' = 'working_draft') {
+    if (deliveryInFlight.current || deliveryLocked || exportJob.watching) return;
     if (!timeline) return;
     if (durationConflictReason) { setError(durationConflictReason); return; }
     const missing = missingMediaIds(timeline);
-    if (!missing.length) { await performRender(timeline, [], reuseCompleted); return; }
-    if (missing.every((id) => relinkMap[id] || skipMissing[id])) { await performRender(timeline, missing, reuseCompleted); return; }
-    setReuseMissingRender(reuseCompleted);
+    if (!missing.length) { await performRender(timeline, [], retention); return; }
+    if (missing.every((id) => relinkMap[id] || skipMissing[id])) { await performRender(timeline, missing, retention); return; }
+    setPendingRenderRetention(retention);
     setMissingMedia(missing);
     setError('');
     setNotice('');
@@ -1201,7 +1251,7 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
     void apply([{op: 'update_clip', track_id: selectedClip.track_id, clip_id: selectedClip.id, clip: {...selectedClip, ...patch}}]);
   }
   function selectMonitorText(id: string, edit = false) {
-    setPlaying(false); selectClip(id); setInspectorPanelOpen(true);
+    setPlaying(false); selectClip(id); toggleSidePanel('inspector', true);
     if (edit) requestAnimationFrame(() => requestAnimationFrame(() => {
       const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="文本内容"]');
       input?.focus(); input?.select();
@@ -1233,17 +1283,6 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   }
-  async function autoReframeTimeline() {
-    if (!timeline) return;
-    const dims = aspect === '16:9' ? {width: 1920, height: 1080} : aspect === '1:1' ? {width: 1080, height: 1080} : {width: 1080, height: 1920};
-    setBusy(true); setError('');
-    try {
-      const result = await callCapability<any>('media.workbench.timeline.reframe.auto', {workspace_root: workspace, timeline, media_paths: mediaPathMap(), ...dims, fit_mode: 'cover'});
-      if (result?.state === 'ready' && result.timeline) replaceTimeline(result.timeline, `内容感知重构完成：${result.updated_clips} 个片段`);
-      else setError((result?.blockers ?? []).join('；') || '内容感知重构失败');
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
-  }
   async function addPictureInPicture(placementOnly = false) {
     if (!selectedClip || !timeline) return;
     setBusy(true); setError('');
@@ -1266,11 +1305,25 @@ export function TimelineEditor({workspace, projectId, projectName = '', artifact
   useEffect(() => {
     if (selectedClip) return;
     setSourceMonitorOpen(false);
-  }, [selectedClip?.id, setInspectorPanelOpen, setSourceMonitorOpen]);
+    setInspectorPanelOpen(false);
+  }, [selectedClip?.id, setSourceMonitorOpen]);
 const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? [];
   const selectedClipIndex = Math.max(0, flatTimelineClips.findIndex((clip) => clip.id === selectedClip?.id));
   const selectedArtifact = artifacts.find((item) => item.artifact_id === selectedClip?.media_id);
-  const selectedMediaLabel = timeline?.tracks.find(track => track.id === selectedClip?.track_id)?.role === 'text' ? '文本' : friendlyMediaLabel({id: selectedClip?.media_id, kind: selectedArtifact?.kind, index: selectedClipIndex});
+  const selectedSource = timeline?.media?.find(item => item.id === selectedClip?.media_id);
+  const selectedTrack = timeline?.tracks.find(track => track.id === selectedClip?.track_id);
+  const selectedKind = selectedArtifact?.kind ?? selectedSource?.kind ?? selectedTrack?.kind;
+  const selectedMediaLabel = selectedTrack?.kind === 'subtitle' ? selectedClip?.text || '文本' :
+    friendlyMediaLabel({id: selectedClip?.media_id, kind: selectedKind, title: selectedArtifact?.title, index: selectedClipIndex});
+  const sourceMime = selectedKind?.startsWith('image') ? 'image/png' : 'video/mp4';
+  const sourceAvailable = Boolean(selectedClip?.media_id && (selectedKind?.startsWith('image') || selectedKind?.startsWith('video')));
+  const showSource = sourceMonitorOpen && sourceAvailable;
+  const splitMonitors = showSource && centerWidth >= 700;
+  const localSource = usePreviewBlob(workspace, previewPaths[selectedSource?.id ?? ''] || selectedSource?.uri || '', showSource, sourceMime);
+  const registeredSource = useArtifactBlob(workspace, selectedArtifact?.artifact_id, showSource && (!selectedSource || Boolean(localSource.error)), sourceMime);
+  const mediaUrl = localSource.url || registeredSource.url;
+  const mediaError = registeredSource.error || (!selectedArtifact ? localSource.error : '') ||
+    (showSource && !selectedSource && !selectedArtifact ? '这个片段没有可用的媒体文件，请重新链接素材后重试。' : '');
   useEffect(() => {
     setSourceVideoMeta(null);
   }, [selectedClip?.media_id]);
@@ -1438,12 +1491,12 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       if (mode === 'deliver' || !active || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]')) return;
-      if (event.key === 'Escape' && (mediaPanelOpen || (inspectorPanelOpen && window.matchMedia('(max-width: 999px)').matches))) {
+      if (event.key === 'Escape' && drawerOpen) {
         event.preventDefault();
         event.stopPropagation();
-        const trigger = inspectorPanelOpen ? 'timeline-inspector-toggle' : 'timeline-media-toggle';
-        if (window.matchMedia('(max-width: 999px)').matches) setInspectorPanelOpen(false);
-        setMediaPanelOpen(false);
+        const trigger = visibleRight ? 'timeline-inspector-toggle' : visibleLeft === 'media' ? 'timeline-media-toggle' :
+          visibleLeft === 'transcript' && textPanelMode === 'captions' ? 'timeline-subtitles-toggle' : 'timeline-edit-more';
+        setDrawer(null);
         document.querySelector<HTMLButtonElement>(`[data-testid="${trigger}"]`)?.focus();
         return;
       }
@@ -1490,32 +1543,13 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeline, undoStack, redoStack, selectedClip, selectedClips, selectedIds, busy, playhead, duration, active, mode, dirty, inspectorPanelOpen, mediaPanelOpen, rippleFollow]);
+  }, [timeline, undoStack, redoStack, selectedClip, selectedClips, selectedIds, busy, playhead, duration, active, mode, dirty, drawerOpen, visibleRight, visibleLeft, textPanelMode, rippleFollow]);
   useEffect(() => {
     if (!selectedClip) return;
     setSourceIn(selectedClip.source_in_frame ?? 0);
     setSourceOut(selectedClip.source_out_frame ?? selectedClip.duration_frames);
   }, [selectedClip?.id]);
-  useEffect(() => {
-    let url = '';
-    let cancelled = false;
-    async function loadPreview() {
-      const artifact = artifacts.find((item) => item.artifact_id === selectedClip?.media_id);
-      if (!artifact) { setMediaUrl(''); setMediaError(selectedClip ? '这个片段没有可用的媒体文件，请重新链接素材后重试。' : ''); return; }
-      try {
-        const bytes = await readArtifactBytes(workspace, artifact.artifact_id);
-        if (cancelled) return;
-        const mime = artifact.kind.startsWith('image/') ? 'image/png' : 'video/mp4';
-        url = URL.createObjectURL(bytesToBlob(bytes, mime));
-        setMediaUrl(url); setMediaError('');
-      } catch (err) {
-        if (!cancelled) { setMediaUrl(''); setMediaError(err instanceof Error ? err.message : String(err)); }
-      }
-    }
-    void loadPreview();
-    return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedClip?.media_id, workspace, artifacts]);
+
 
   if (!timeline) {
     const deliverBlocked = mode === 'deliver';
@@ -1562,6 +1596,7 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button type="button" className={!videoArtifacts.length ? "btn btn-primary" : "btn"} disabled={busy} onClick={() => setExternalLibraryOpen('media')}><Library size={13} />导入素材</button>
+                  {selectedMedia.length === 1 && <button type="button" className="btn" disabled={busy} onClick={() => { const artifact = videoArtifacts.find(item => item.artifact_id === selectedMedia[0]); if (artifact) void startFromVideo(artifact); }}><Film size={13} />用所选视频开始剪辑</button>}
                   <button type="button" className="btn" disabled={busy || !videoArtifacts.length || Boolean(durationConflictReason)} title={durationConflictReason || undefined} onClick={() => void autoEdit()}>生成可精修时间轴</button>
                   <button type="button" className="btn" disabled={busy} onClick={() => newTimeline()}>建立空白时间线</button>
                 </div>
@@ -1575,31 +1610,24 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
       </div>
     );
   }
-  function toggleSidePanel(panel: 'media' | 'inspector' | 'transcript' | 'history' | 'asset' | 'semantic', next: boolean) {
-    if (panel === 'media' && next) setTranscriptOpen(false);
-    if (panel === 'transcript' && next) {setMediaPanelOpen(false); setHistoryOpen(false); setAssetOpen(false); setSemanticOpen(false);}
-    const narrow = typeof window !== 'undefined' && window.matchMedia('(max-width: 999px)').matches;
-    if (next && narrow) {
+  function toggleSidePanel(panel: EditingPanel, next: boolean) {
+    if (panel === 'inspector') setInspectorPanelOpen(next);
+    else if (next) {
       setMediaPanelOpen(panel === 'media');
-      setInspectorPanelOpen(panel === 'inspector');
       setTranscriptOpen(panel === 'transcript');
       setHistoryOpen(panel === 'history');
       setAssetOpen(panel === 'asset');
       setSemanticOpen(panel === 'semantic');
-      return;
+    } else {
+      ({media: setMediaPanelOpen, transcript: setTranscriptOpen, history: setHistoryOpen, asset: setAssetOpen, semantic: setSemanticOpen})[panel](false);
     }
-    if (panel === 'media') setMediaPanelOpen(next);
-    else if (panel === 'inspector') setInspectorPanelOpen(true);
-    else if (panel === 'transcript') setTranscriptOpen(next);
-    else if (panel === 'history') setHistoryOpen(next);
-    else if (panel === 'asset') setAssetOpen(next);
-    else setSemanticOpen(next);
+    setDrawer(current => next ? panel : current === panel ? null : current);
   }
   const hasTimelineContent = timeline.tracks.some((track) => track.clips.length > 0);
   const aiEditor = <AiCreationBar
     mode="source_cut"
     draft={{value: aiDraft, onChange: setAiDraft}}
-    inlinePlan={compactEditing}
+    inlinePlan
     label="AI 修改"
     submitLabel="预览修改"
     targetLabel={selectedClip ? `${selectedMediaLabel} · 第 ${selectedClipIndex + 1} 段` : `整条时间线 · 第 ${timeline.revision} 版`}
@@ -1614,7 +1642,7 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
     onUndo={() => { undo(); setAiPlanApplied(false); }}
   />;
   return (
-    <div className="timeline-editor flex h-full flex-col" data-mode={mode} data-editor-fullscreen={editorFullscreen.expanded} data-empty={!hasTimelineContent} data-media-open={mediaPanelOpen} data-text-open={transcriptOpen} data-inspector-open={inspectorPanelOpen} data-compact-editing={compactEditing} style={{background: 'var(--ink-950)', '--media-panel-width': `${mediaPanelWidth}px`, '--inspector-panel-width': `${inspectorPanelWidth}px`} as React.CSSProperties}>
+    <div className="timeline-editor flex h-full flex-col" data-mode={mode} data-editor-fullscreen={editorFullscreen.expanded} data-empty={!hasTimelineContent} style={{background: 'var(--ink-950)'}}>
       <LocalDraftRecovery recovery={recovery} busy={busy || commandBusy || dirty} onRestore={restoreDraft} />
       <div className="timeline-editor-header">
         <div className="timeline-title-block">
@@ -1624,17 +1652,20 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
           <div className="timeline-meta">
             <span data-testid="timeline-commit-status" data-dirty={dirty}>{dirty ? "未保存" : ""}</span><span>第 {timeline.revision} 版</span>
             <span>{timeline.timebase.den === 1 ? `${timeline.timebase.num} fps` : `${timeline.timebase.num}/${timeline.timebase.den} fps`}</span>
-            <span>{timeline.canvas.width}×{timeline.canvas.height}</span>
+            {mode === 'deliver' ? <span>画布 {timeline.canvas.width}×{timeline.canvas.height}</span> :
+              <button type="button" className="btn btn-ghost timeline-canvas-settings-trigger" aria-haspopup="dialog"
+                disabled={busy || commandBusy} onClick={() => {setPlaying(false); setToolDialog('sequence');}}>
+                画布 {canvasAspectLabel(timeline.canvas) ? canvasAspectLabel(timeline.canvas) + ' · ' : ''}{timeline.canvas.width}×{timeline.canvas.height}
+              </button>}
             {selectedIds.length > 1 ? <span className="timeline-meta-selected">已选 {selectedIds.length} 个</span> : selectedClip ? <span className="timeline-meta-selected">{selectedMediaLabel}</span> : null}
           </div>
         </div>
         <div className="timeline-header-actions">
-          <button type="button" data-testid="timeline-media-toggle" className="btn btn-ghost" data-active={mediaPanelOpen} onClick={() => toggleSidePanel('media', !mediaPanelOpen)}><PanelLeft size={13} />素材</button>
-          <button type="button" className="btn btn-ghost" data-testid="timeline-text-toggle" data-active={transcriptOpen} onClick={() => { setTextPanelMode('text'); toggleSidePanel('transcript', !transcriptOpen || textPanelMode === 'captions'); }}><MessageSquareText size={13} />文本</button>
-          <button type="button" data-testid="timeline-inspector-toggle" className="btn btn-ghost" data-active={inspectorPanelOpen} aria-expanded={inspectorPanelOpen} onClick={() => toggleSidePanel('inspector', !inspectorPanelOpen)} title={selectedClip ? '编辑当前片段属性' : '先选择一个片段'}><SlidersHorizontal size={13} />属性</button>
-          <button type="button" data-testid="timeline-source-monitor-toggle" className="btn btn-ghost" data-active={sourceMonitorOpen} disabled={!selectedClip?.media_id} onClick={() => setSourceMonitorOpen((value) => !value)} title={selectedClip?.media_id ? '显示或隐藏源监视器' : '选择视频或图片片段后查看源画面'}><Film size={13} />源监视</button>
+          <button type="button" data-testid="timeline-media-toggle" className="btn btn-ghost" data-active={visibleLeft === 'media'} aria-expanded={visibleLeft === 'media'} onClick={() => toggleSidePanel('media', visibleLeft !== 'media')}><PanelLeft size={13} />素材</button>
+          <button type="button" data-testid="timeline-subtitles-toggle" className="btn btn-ghost" data-active={visibleLeft === 'transcript' && textPanelMode === 'captions'} aria-expanded={visibleLeft === 'transcript' && textPanelMode === 'captions'} onClick={() => {setTextPanelMode('captions'); toggleSidePanel('transcript', visibleLeft !== 'transcript' || textPanelMode !== 'captions');}}><MessageSquareText size={13} />字幕</button>
+          <button type="button" data-testid="timeline-inspector-toggle" className="btn btn-ghost" data-active={visibleRight} aria-expanded={visibleRight} disabled={!selectedClip} onClick={() => toggleSidePanel('inspector', !visibleRight)} title={selectedClip ? '编辑当前片段属性' : '先选择一个片段'}><SlidersHorizontal size={13} />属性</button>
           <div className="timeline-more-menu" data-testid="timeline-more-menu" data-active={transcriptOpen || historyOpen || assetOpen || semanticOpen || davinciOpen || commentsOpen || shortcutsOpen}>
-            <button ref={moreMenuTriggerRef} type="button" className="btn btn-ghost" title="更多剪辑工具" data-active={moreMenuOpen} aria-haspopup="menu" aria-expanded={moreMenuOpen} aria-controls="timeline-more-menu-popover" onClick={() => setMoreMenuOpen((value) => !value)}>更多</button>
+            <button ref={moreMenuTriggerRef} data-testid="timeline-edit-more" type="button" className="btn btn-ghost" title="更多剪辑工具" data-active={moreMenuOpen} aria-haspopup="menu" aria-expanded={moreMenuOpen} aria-controls="timeline-more-menu-popover" onClick={() => setMoreMenuOpen((value) => !value)}>更多</button>
             {moreMenuOpen && moreMenuPosition && typeof document !== 'undefined' ? createPortal(
               <div
                 ref={moreMenuPopoverRef}
@@ -1657,8 +1688,13 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
                   items[next].focus();
                 }}
               >
-                <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); setToolDialog('sequence'); }}>序列设置</button>
+                <button type="button" role="menuitem" data-testid="timeline-text-toggle" onClick={() => {setMoreMenuOpen(false); setTextPanelMode('text'); toggleSidePanel('transcript', true);}}><MessageSquareText size={13} />标题与文本</button>
+                <button type="button" role="menuitem" data-testid="timeline-source-monitor-toggle" disabled={!sourceAvailable} onClick={() => {setMoreMenuOpen(false); setSourceMonitorOpen(value => !value);}}><Film size={13} />{showSource ? '隐藏源监视器' : '显示源监视器'}</button>
+                <button type="button" role="menuitem" onClick={() => {setMoreMenuOpen(false); setAiDialogOpen(true);}}><Sparkles size={13} />AI 修改</button>
+                <button type="button" role="menuitem" data-testid="timeline-auto-edit-open" onClick={() => {setMoreMenuOpen(false); setError(''); setToolDialog('auto');}}>自动剪辑</button>
+                <button type="button" role="menuitem" onClick={() => {setPlaying(false); setMoreMenuOpen(false); setToolDialog('sequence');}}>画布设置</button>
                 <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); setToolDialog('media'); }}>素材管理</button>
+                <button type="button" role="menuitem" data-testid="timeline-narration-open" disabled={busy || commandBusy} onClick={() => { setPlaying(false); setMoreMenuOpen(false); setToolDialog('narration'); }}><Mic2 size={13} />生成旁白</button>
                 <button type="button" role="menuitem" data-active={historyOpen} onClick={() => { setMoreMenuOpen(false); toggleSidePanel('history', !historyOpen); }}><HistoryIcon size={13} />历史</button>
                 <button type="button" role="menuitem" data-active={assetOpen} onClick={() => { setMoreMenuOpen(false); toggleSidePanel('asset', !assetOpen); }}><Library size={13} />市场</button>
                 <button type="button" role="menuitem" data-active={semanticOpen} onClick={() => { setMoreMenuOpen(false); setSemanticQuery(searchQuery); toggleSidePanel('semantic', true); }}><Sparkles size={13} />找片段</button>
@@ -1667,12 +1703,11 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
                 <button type="button" role="menuitem" data-testid="timeline-shortcuts" onClick={() => { setMoreMenuOpen(false); setShortcutsOpen((value) => !value); }}><span className="timeline-more-kbd">?</span>快捷键</button>
               </div>, document.body) : null}
           </div>
-          {mode !== 'deliver' && compactEditing ? <button type="button" className="btn btn-ghost" onClick={() => setAiDialogOpen(true)}><Sparkles size={13} />AI 修改</button> : null}
-          <button type="button" className="btn btn-ghost" data-testid="timeline-auto-edit-open" onClick={() => { setError(''); setToolDialog('auto'); }}>自动剪辑</button>
           <span className="timeline-action-divider" />
           <button type="button" data-testid="timeline-undo" className="icon-btn" aria-label="撤销" disabled={!undoStack.length || busy} onClick={undo} title="撤销 Ctrl+Z"><Undo2 size={14} /></button>
           <button type="button" data-testid="timeline-redo" className="icon-btn" aria-label="重做" disabled={!redoStack.length || busy} onClick={redo} title="重做 Ctrl+Shift+Z"><Redo2 size={14} /></button>
           {dirty ? <button type="button" data-testid="timeline-save" className="btn" disabled={busy} title="保存当前时间轴与本次修改记录" onClick={() => void save()}>保存修改</button> : <span className="timeline-save-state" data-testid="timeline-save" aria-label="时间轴已保存">已保存</span>}
+          {(deliveryLocked || deliveryProgress) && <button type="button" className="btn" data-testid="timeline-export-progress" onClick={() => setDeliveryProgressOpen(true)}><FileDown size={14} />{deliveryLocked ? '导出进度' : '导出结果'}</button>}
           <button type="button" data-testid="timeline-export-open" className={mode === 'deliver' || !hasTimelineContent ? 'btn' : 'btn btn-primary'} onClick={() => { const next = mode === 'deliver' ? 'pro' : 'deliver'; if (onModeChange) onModeChange(next); else setMode(next); }} title={mode === 'deliver' ? '返回剪辑工作区' : '进入导出与交付'}>{mode === 'deliver' ? '返回剪辑' : '导出'}</button>
           {fullscreenControl}
         </div>
@@ -1682,8 +1717,7 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
       {error || notice ? <div className="timeline-toast-stack">{error ? <div className="timeline-toast timeline-toast-error"><UserError error={error} context="时间轴操作" compact /></div> : null}{notice ? <div className="timeline-toast timeline-toast-ok">{notice}</div> : null}</div> : null}
       {mode === 'deliver' ? (
         <section className="delivery-task-surface" aria-label="导出设置">
-          <header className="delivery-task-header"><h2>导出</h2><p>当前时间线第 {timeline.revision} 版 · {dirty ? "有未保存修改" : "已保存"} · {(duration / (timeline.timebase.num / (timeline.timebase.den || 1))).toFixed(1)} 秒</p></header>
-
+          <header className="delivery-task-header">
               <div className="delivery-section-tabs" role="tablist" aria-label="导出工作区" onKeyDown={(event) => {
                 const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
                 const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
@@ -1692,66 +1726,80 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
               }}>
                 {([['settings', '视频'], ['cover', '封面']] as const).map(([id, label]) => <button key={id} type="button" role="tab" id={`delivery-tab-${id}`} aria-selected={deliverySection === id} aria-controls={`delivery-panel-${id}`} tabIndex={deliverySection === id ? 0 : -1} onClick={() => setDeliverySection(id)}>{label}</button>)}
               </div>
-          <div className="delivery-workspace" data-section={deliverySection}>
+              <p>导出来源 · 当前时间线第 {timeline.revision} 版 · {(duration / timelineFps(timeline.timebase)).toFixed(1)} 秒{dirty ? ' · 有未保存修改' : ''}</p>
+              <div className="delivery-utilities" hidden={deliverySection !== 'settings'}>
+                <button type="button" className="btn btn-ghost" onClick={() => setDeliveryDialog('history')}><HistoryIcon size={14} />成片记录</button>
+                <button type="button" className="btn btn-ghost" onClick={() => setDeliveryDialog('checks')}><ShieldCheck size={14} />检查详情</button>
+              </div>
+          </header>
+          <div className="delivery-workspace" id="delivery-panel-settings" role="tabpanel" aria-labelledby="delivery-tab-settings" hidden={deliverySection !== 'settings'}>
             <aside className="delivery-preview-pane" aria-label="成片核对">
-              <h3>视频</h3>
-              <DeliveryFilePreview workspace={workspace} artifact={selectedDelivery as any} revision={timeline.revision} />
+              <DeliveryFilePreview workspace={workspace} artifact={selectedDelivery} revision={timeline.revision} timelineHash={dirty ? undefined : savedTimelineHash}
+                onDimensions={(id, size) => setProbedDeliveries(old => ({...old, [id]: size}))} />
               <p className="delivery-preview-note" data-testid="delivery-pair-status">{selectedDelivery
-                ? `${selectedDelivery.lineage?.timeline_sha256 === savedTimelineHash && !dirty ? '当前版本视频已就绪' : '已选历史成片'} · ${currentCover ? '配套封面已确认' : '待确认配套封面'}`
+                ? deliverySpecWarning || `${selectedDeliveryCurrent ? (selectedSpec === 'matched' ? '当前版本与导出规格匹配' : '正在核对已有成片规格') : '正在查看历史成片'} · ${currentCover ? '配套封面已确认' : '待确认配套封面'}`
                 : '当前版本待生成视频'}</p>
             </aside>
-            <div className="delivery-control-pane">
-              <div ref={deliveryBodyRef} className="delivery-section-body" role="tabpanel" id={`delivery-panel-${deliverySection}`} aria-labelledby={`delivery-tab-${deliverySection}`} tabIndex={0}>
-                <div hidden={deliverySection !== 'settings'}>
-          <div className="timeline-commandbar timeline-commandbar-deliver" style={{borderBottom: '1px solid var(--line)'}}>
-            <label htmlFor="delivery-preset" className="delivery-preset-label">画质与平台</label>
-            <select className="field" value={deliveryPreset} onChange={(event) => setDeliveryPreset(event.target.value)} id="delivery-preset" aria-label="导出预设">
-              <option value="master">母版</option><option value="web">Web</option><option value="douyin">抖音竖屏</option><option value="bilibili">B 站</option><option value="youtube">YouTube</option><option value="xigua">西瓜视频</option>
-            </select>
+            <div className="delivery-section-body" aria-label="视频导出设置">
+          <section className="delivery-settings-group" aria-labelledby="delivery-render-heading">
+            <h3 id="delivery-render-heading">生成规格</h3>
+            <label className="delivery-form-field">平台预设
+              <select className="field" value={deliveryPreset} onChange={(event) => setDeliveryPreset(event.target.value)} id="delivery-preset" aria-label="导出预设">
+                <option value="master">母版</option><option value="web">Web</option><option value="douyin">抖音竖屏</option><option value="bilibili">B 站</option><option value="youtube">YouTube</option><option value="xigua">西瓜视频</option>
+              </select>
+            </label>
             <p className="delivery-scope delivery-output-spec" data-testid="delivery-output-spec">{outputSize && outputPreset
-              ? `新导出 · ${outputSize.width}×${outputSize.height} · ${Number(timelineFps(timeline.timebase).toFixed(3))} fps · MP4 / H.264 · CRF ${outputPreset.crf}${outputPreset.max_rate ? ` · 视频峰值 ${outputPreset.max_rate.replace(/M$/i, ' Mbps')}` : ''}`
+              ? `本次目标 · ${outputSize.width} × ${outputSize.height} · ${Number(timelineFps(timeline.timebase).toFixed(3))} fps · MP4 / H.264 · CRF ${outputPreset.crf}${outputPreset.max_rate ? ` · 视频峰值 ${outputPreset.max_rate.replace(/M$/i, ' Mbps')}` : ''}`
               : presetCatalogError ? <>暂时无法读取导出规格 <button type="button" className="btn btn-ghost" onClick={() => setPresetCatalogAttempt(value => value + 1)}>重试读取规格</button></> : '正在读取导出规格…'}</p>
-            <div className="flex min-w-[360px] items-center gap-1 text-[10.5px]" style={{color: 'var(--fg-muted)'}}>
-              <label className="flex items-center gap-1">保存目录
+            <label className="delivery-checkbox"><input type="checkbox" checked={burnSubtitles} onChange={(event) => setBurnSubtitles(event.target.checked)} />烧录字幕</label>
+            {outputSize && outputSize.width * timeline.canvas.height !== outputSize.height * timeline.canvas.width
+              ? <p className="delivery-scope">目标画幅与画布不同，导出将完整保留构图并补黑边。</p> : null}
+            {dirty ? <p role="status" className="delivery-library-warning">生成视频前请保存时间线修改。</p> : null}
+          </section>
+          <section className="delivery-settings-group" aria-labelledby="delivery-save-heading">
+            <h3 id="delivery-save-heading">文件保存</h3>
+            <label className="delivery-form-field">文件名<input className="field" aria-label="成套保存文件名" value={deliveryName} maxLength={100}
+              placeholder={`${projectName || projectId}-第${timeline.revision}版`} onChange={event => setDeliveryName(event.target.value)} /></label>
+            <div className="delivery-directory-row">
+              <label className="delivery-form-field">保存目录
                 <input className="field min-w-[210px]" data-testid="timeline-delivery-output-dir" value={deliveryOutputDir} onChange={(event) => setDeliveryOutputDir(event.target.value)} placeholder="绝对路径，例如 E:\HiMind输出" aria-label="成片保存目录" list="timeline-delivery-recent-dirs" />
                 <datalist id="timeline-delivery-recent-dirs">{recentDeliveryDirs.map((item) => <option key={item} value={item} />)}</datalist>
               </label>
               <button type="button" className="btn btn-ghost" data-testid="timeline-delivery-pick-dir" disabled={deliveryPickerBusy} onClick={() => void pickDeliveryOutputDir()} title="选择并记住成片保存目录"><FolderOpen size={13} />{deliveryPickerBusy ? '选择中…' : '选择'}</button>
             </div>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={includeCover} onChange={(event) => setIncludeCover(event.target.checked)} />附带已确认封面</label>
-            <label className="delivery-name-field">文件名<input className="field" aria-label="成套保存文件名" value={deliveryName} maxLength={100}
-              placeholder={`${projectName || projectId}-第${timeline.revision}版`} onChange={event => setDeliveryName(event.target.value)} /></label>
-            <details className="delivery-advanced"><summary>更多选项</summary>            <label className="flex items-center gap-1 text-[10.5px]" style={{color: 'var(--fg-muted)'}}>落地媒体库
-              <select className="field max-w-[180px]" data-testid="timeline-delivery-media-library" value={deliveryLibraryID} onChange={(event) => setDeliveryLibraryID(event.target.value)} aria-label="成片落地媒体资源库" disabled={mediaLibraryState === 'loading'}>
+            <label className="delivery-checkbox"><input type="checkbox" checked={includeCover} onChange={(event) => setIncludeCover(event.target.checked)} />随视频保存封面</label>
+            <details className="delivery-advanced" open={Boolean(deliveryLibraryID) || undefined}><summary>媒体资源库</summary>
+            <label className="delivery-form-field">保存到媒体库
+              <select className="field" data-testid="timeline-delivery-media-library" value={deliveryLibraryID} onChange={(event) => setDeliveryLibraryID(event.target.value)} aria-label="成片落地媒体资源库" disabled={mediaLibraryState === 'loading'}>
                 <option value="">不落地</option>
                 {deliveryLibraryID && !mediaLibraries.some((library) => library.id === deliveryLibraryID) ? <option value={deliveryLibraryID}>原目标库（待读取）</option> : null}
                 {mediaLibraries.map((library) => <option key={String(library.id)} value={String(library.id)} disabled={library.access_mode === 'read_only'}>{String(library.name || library.id)}{library.state === 'offline' ? ' · 离线' : ''}</option>)}
               </select>
             </label>
             <button type="button" className="btn btn-ghost" data-testid="timeline-delivery-library-retry" aria-disabled={mediaLibraryState === 'loading'} onClick={reloadMediaLibraries}>{mediaLibraryState === 'loading' ? '读取媒体库…' : mediaLibraryState === 'error' ? '重试读取媒体库' : '刷新媒体库'}</button>
-            <label className="flex items-center gap-1 text-[10.5px]" style={{color: 'var(--fg-muted)'}}><input type="checkbox" checked={burnSubtitles} onChange={(event) => setBurnSubtitles(event.target.checked)} /> 烧录字幕</label>
-</details>
-
-
-
-            {qaResult ? <span className="badge" data-export-quality-state={qaResult.quality_state || (qaResult.passed ? 'passed' : 'blocked')} style={{color: !qaResult.passed ? 'var(--err)' : qaResult.quality_state === 'attention' ? 'var(--warn)' : 'var(--ok)'}} title={(qaResult.checks ?? []).map((check: any) => `${check.id}:${check.status}`).join(' · ')}>{!qaResult.passed ? '检查未通过' : qaResult.quality_state === 'attention' ? '可以导出 · 有质量提醒' : '检查通过'} · {qaResult.checks?.length ?? 0} 项</span> : null}
-
+            </details>
+          </section>
+            </div>
           </div>
-                  <p className="delivery-scope">{deliveryOutputDir.trim() ? '点保存后复制到指定目录。' : '成片会保存在项目产物库。选择目录可另存文件。'}</p>
-                  {dirty ? <p role="status" className="delivery-library-warning">有未保存修改，请返回剪辑保存后再导出。</p> : null}
-                  <details className="delivery-secondary"><summary>历史成片 · {deliveryCandidates.length}</summary>
+          <div className="delivery-cover-panel" id="delivery-panel-cover" role="tabpanel" aria-labelledby="delivery-tab-cover" hidden={deliverySection !== 'cover'}>
+            <CoverDock workspace={workspace} projectId={projectId} artifacts={artifacts} active={deliverySection === 'cover'}
+              videoId={selectedDelivery?.artifact_id || ''} onVideoChange={setSelectedDeliveryId} onRegistered={onSaved}
+              onBackToVideo={() => {setDeliverySection('settings'); requestAnimationFrame(() => document.getElementById('delivery-tab-settings')?.focus());}} />
+          </div>
+          {deliveryDialog === 'history' ? <TimelineToolDialog title="成片记录" onClose={() => setDeliveryDialog(null)}>
           <div className="timeline-existing-delivery">
             <label htmlFor="timeline-existing-delivery">导出记录</label>
             <select id="timeline-existing-delivery" className="field" value={selectedDelivery?.artifact_id || ''} onChange={(event) => setSelectedDeliveryId(event.target.value)}>
               <option value="">{deliveryCandidates.length ? '选择成片文件…' : '尚无已生成成片'}</option>
               {deliveryCandidates.map((item) => <option key={item.artifact_id} value={item.artifact_id}>{candidateLabel(item as any)}</option>)}
             </select>
-            <button type="button" className="btn" disabled={busy || Boolean(exportJob.reference) || dirty || Boolean(durationConflictReason)} onClick={() => void renderTimeline(false)}>生成新版本</button>
-
+            <div className="timeline-task-actions">
+              <button type="button" className="btn btn-primary" onClick={() => setDeliveryDialog(null)}>返回预览</button>
+            </div>
           </div>
-          <p className="delivery-scope">选择已有文件查看版本；保存副本不会重新渲染。</p>
-                  </details>
-                  <details className="delivery-secondary"><summary>检查详情</summary>
+          </TimelineToolDialog> : null}
+          {deliveryDialog === 'checks' ? <TimelineToolDialog title="检查详情" onClose={() => setDeliveryDialog(null)}>
+                  {qaResult ? <p className="delivery-scope" data-export-quality-state={qaResult.quality_state || (qaResult.passed ? 'passed' : 'blocked')}>{!qaResult.passed ? '检查未通过' : qaResult.quality_state === 'attention' ? '可以导出 · 有质量提醒' : '检查通过'} · {qaResult.checks?.length ?? 0} 项</p> : null}
                   <button type="button" className="btn" disabled={busy} onClick={() => void runQA()}>重新检查</button>
                   {!qaResult ? <p className="delivery-scope">尚未检查。导出时会自动检查，也可在此提前检查。</p> : null}
           {qaResult?.continuity_review?.state === 'needs_review' ? (() => {
@@ -1802,58 +1850,51 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
                 {blockers.map((blocker: any, index: number) => <div className="timeline-rights-blocker" key={`${blocker.code || 'blocker'}-${index}`}><span>{blocker.message || blocker.code || '来源权利待处理'}</span>{blocker.remediation ? <small>{blocker.remediation}</small> : null}</div>)}
               </> : <span className="timeline-rights-stale-copy">修改时间轴后需要重新检查。</span>}
             </section>;
-          })() : null}                  </details>
-                </div>
-                <div hidden={deliverySection !== 'cover'}>
-                  <CoverDock workspace={workspace} projectId={projectId} artifacts={artifacts} active={deliverySection === 'cover'}
-                    videoId={selectedDelivery?.artifact_id || ''} onVideoChange={setSelectedDeliveryId} onRegistered={onSaved} />
-                </div>
-              </div>
-            </div>
-          </div>
+          })() : null}
+          </TimelineToolDialog> : null}
           <div className="delivery-status-area" aria-live="polite">
-          {exportJob.reference ? <section className="delivery-export-job" aria-label="后台导出任务">
-            <p role="status">{exportJob.job?.message || '已保留导出任务，可继续查询。关闭窗口后仍可在此恢复。'}{exportJob.job ? ` · ${exportJob.job.progress}%` : ''}</p>
-            {exportJob.job ? <progress aria-label="视频导出进度" max={100} value={exportJob.job.progress} /> : null}
-            <button type="button" className="btn" disabled={exportJob.watching || busy} onClick={() => void resumeExport()}>{exportJob.watching ? '正在查询导出…' : '继续查询导出'}</button>
-            <button type="button" className="btn" disabled={exportJob.cancelling} onClick={() => void exportJob.cancel().then(() => {if (!exportJob.watching) return resumeExport();}).catch(err => setError(err instanceof Error ? err.message : String(err)))}>{exportJob.cancelling ? '正在请求取消…' : '取消导出'}</button>
-            <p>按提交时的时间轴导出，可返回剪辑继续修改。取消须等待确认，未完成文件不会登记为成片。</p>
-          </section> : null}
-          {exportJob.storageError ? <p role="status">{exportJob.storageError}</p> : null}
           {mediaLibraryState === 'error' ? <div className="delivery-library-error"><UserError error={mediaLibraryError} context="读取交付媒体库" compact /><p>目标选择已保留。请重试读取媒体库；仅保存本地文件可选择“不落地”。</p></div> : null}
           {mediaLibraryBlocker && mediaLibraryState !== 'error' ? <p className="delivery-library-warning" role="status">{mediaLibraryBlocker}</p> : null}
-          {publishResult?.state === 'published' ? <div className="timeline-export-quality" data-state="passed" data-testid="timeline-delivery-published" role="status" aria-label="成片保存结果">
-            <div className="timeline-export-quality-head"><strong>成片已保存</strong><span>{publishResult.published_path ? '已保存到指定目录' : '已落地媒体资源库'}</span></div>
-            <p className="break-all">{publishResult.published_path || publishResult.source_path}</p>
-            {publishResult.published_sha256 ? <p>SHA-256：{publishResult.published_sha256}</p> : null}
-            {Number(publishResult?.media_library?.total) > 0 ? <p>已采纳到媒体资源库，新增 {Number(publishResult.media_library.total)} 个条目。</p> : null}
-          </div> : publishResult?.state === 'blocked' && publishResult.published_path ? <div className="timeline-export-quality" data-state="failed" data-testid="timeline-delivery-partial" role="alert" aria-label="成片本地保存结果">
-            <div className="timeline-export-quality-head"><strong>本地已保存，媒体库未落地</strong><span>可修复资源库后重试</span></div>
-            <p className="break-all">{publishResult.published_path}</p>
-            <p>{Array.isArray(publishResult.blockers) ? publishResult.blockers.map((item: any) => String(item?.message || item)).join('；') : '请检查目标资源库状态与权限'}</p>
-          </div> : null}
           </div>
-          <footer className="delivery-actionbar">
-            <span>{exportJob.reference ? `正在导出 · ${exportJob.job?.progress ?? 0}%` : dirty ? '有未保存修改' : `${timeline.canvas.width} × ${timeline.canvas.height} · 第 ${timeline.revision} 版`}</span>
-            <button type="button" className="btn" onClick={() => {if (onModeChange) onModeChange('pro'); else setMode('pro');}}>返回剪辑</button>
-            {selectedDelivery && deliverySection === 'settings' ? <button type="button" className="btn" disabled={busy || Boolean(exportJob.reference) || dirty || Boolean(durationConflictReason)} onClick={() => void renderTimeline()}>按当前设置检查或生成</button> : null}
-            {selectedDelivery ? <button type="button" className="btn btn-primary" data-testid="timeline-publish-bundle"
-              disabled={busy || Boolean(exportJob.reference) || Boolean(mediaLibraryBlocker) || (deliverySection === 'cover' && includeCover && !currentCover)}
-              onClick={() => void publishCurrentDelivery()}>{includeCover ? currentCover || deliverySection === 'cover' ? '保存视频和封面' : '制作配套封面' : '保存视频文件'}</button> :
-              <button type="button" className="btn btn-primary" disabled={busy || Boolean(exportJob.reference) || dirty || Boolean(durationConflictReason)} title={durationConflictReason || (dirty ? '先保存时间轴修改再导出' : '')} onClick={() => void renderTimeline()}>{rendering ? '正在生成视频…' : '生成当前视频'}</button>}
+          {deliverySection === 'settings' ? <footer className="delivery-actionbar">
+            <span>{deliveryOutputDir.trim() || (deliveryLibraryID ? '保存到媒体资源库' : '保存到项目产物库')}</span>
+            {selectedDelivery && <button type="button" className="btn" data-testid="timeline-publish-bundle"
+              disabled={busy || deliveryLocked || !outputSize || deliverySpecMismatch || Boolean(mediaLibraryBlocker)}
+              onClick={() => void publishCurrentDelivery()}>{includeCover && !currentCover ? '制作配套封面' : '保存所选成片'}</button>}
+            {deliveryLocked ? <button type="button" className="btn btn-primary" onClick={() => setDeliveryProgressOpen(true)}>查看导出进度</button> : <>
+              <button type="button" className="btn" disabled={busy || dirty || Boolean(durationConflictReason)}
+                onClick={() => void renderTimeline('independent')}>另存独立版本</button>
+              <button type="button" className="btn btn-primary" disabled={busy || dirty || Boolean(durationConflictReason)}
+                title={durationConflictReason || (dirty ? '先保存时间轴修改再导出' : '渲染成功后替换当前主版本并清理无引用旧工作稿')}
+                onClick={() => void renderTimeline()}><FileDown size={14} />更新主版本</button>
+            </>}
 
-          </footer>
+          </footer> : null}
         </section>
       ) : null}
+
+      {deliveryProgressOpen && (deliveryProgress || exportJob.reference) && <DeliveryProgressDialog task={deliveryProgress} job={exportJob.job}
+        hasReference={Boolean(exportJob.reference)} watching={exportJob.watching} cancelling={exportJob.cancelling} storageError={exportJob.storageError}
+        onClose={() => setDeliveryProgressOpen(false)} onResume={() => void resumeExport()}
+        onCancel={() => void exportJob.cancel().then(() => {if (!exportJob.watching) return resumeExport();}).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)))}
+        onShowVideo={() => {
+          if (!onReview) {showDeliveryResult('settings'); return;}
+          setDeliveryProgressOpen(false);
+          onReview();
+        }} onShowCover={() => showDeliveryResult('cover')} />}
+      {captionTrackEditOpen ? <CaptionTrackEdit timeline={timeline} selectedIds={selectedIds} busy={busy || commandBusy} onClose={() => setCaptionTrackEditOpen(false)} onApply={(commands, revision) => {
+        if (timelineRef.current?.revision !== revision) return Promise.resolve(false);
+        return apply(commands);
+      }} /> : null}
 
       {captionEdit ? <SubtitleEditDialog timeline={timeline} target={captionEdit} busy={busy || commandBusy} onClose={() => setCaptionEdit(null)} onApply={async (commands, revision) => {
         if (timelineRef.current?.revision !== revision || busy || commandBusy) return false;
         return apply(commands);
       }} /> : null}
-      {toolDialog === 'transcription' ? <TranscriptionDialog key={`${workspace}:${projectId}`} timeline={timeline} workspace={workspace} projectId={projectId} mediaPaths={mediaPathMap()} selectedId={selected} busy={busy || commandBusy} onClose={() => setToolDialog(null)} onApply={importRecognizedSubtitles} /> : toolDialog === 'subtitle-replace' ? <SubtitleReplaceDialog timeline={timeline} selectedIds={selectedIds} busy={busy} onClose={() => setToolDialog(null)} onApply={async (commands, revision) => {
+      {toolDialog === 'narration' ? <NarrationDialog key={`${workspace}:${projectId}`} timeline={timeline} workspace={workspace} projectId={projectId} playhead={playhead} onClose={() => setToolDialog(null)} onApply={addNarration} /> : toolDialog === 'transcription' ? <TranscriptionDialog key={`${workspace}:${projectId}`} timeline={timeline} workspace={workspace} projectId={projectId} mediaPaths={mediaPathMap()} selectedId={selected} busy={busy || commandBusy} onClose={() => setToolDialog(null)} onApply={importRecognizedSubtitles} /> : toolDialog === 'subtitle-replace' ? <SubtitleReplaceDialog timeline={timeline} selectedIds={selectedIds} busy={busy} onClose={() => setToolDialog(null)} onApply={async (commands, revision) => {
         if (timelineRef.current?.revision !== revision || busy) return false;
         return apply(commands);
-      }} /> : toolDialog === 'subtitles' ? <SubtitleImportDialog timeline={timeline} busy={busy} onClose={() => setToolDialog(null)} onLoadProject={loadProjectSubtitles} onApply={importSubtitles} /> : toolDialog ? <TimelineToolDialog title={toolDialog === 'auto' ? (generatedPreview ? '初剪预览' : '自动剪辑') : toolDialog === 'media' ? '素材管理' : '序列设置'} onClose={() => setToolDialog(null)}>
+      }} /> : toolDialog === 'subtitles' ? <SubtitleImportDialog timeline={timeline} busy={busy} onClose={() => setToolDialog(null)} onLoadProject={loadProjectSubtitles} onApply={importSubtitles} /> : toolDialog ? <TimelineToolDialog title={toolDialog === 'auto' ? (generatedPreview ? '初剪预览' : '自动剪辑') : toolDialog === 'media' ? '素材管理' : '画布设置'} onClose={() => setToolDialog(null)}>
         {error ? <UserError error={error} context="剪辑操作" compact /> : null}
         {toolDialog === 'auto' ? generatedPreview ? <>
           <p>方案已生成。应用将替换当前时间轴，可撤销；保存前不写入已保存版本。</p>
@@ -1868,11 +1909,9 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
           <details className="timeline-task-section"><summary>剪辑结构</summary><select className="field" value={templateId} onChange={(event) => setTemplateId(event.target.value)} aria-label="剪辑结构"><option value="hook-proof-payoff">钩子-论证-收束</option><option value="six-beat-story">六拍故事</option><option value="explainer-five">五段式讲解</option></select><button type="button" className="btn" disabled={busy || !selectedMedia.length} onClick={() => void applyTemplate()}>预览结构</button></details>
           <details className="timeline-task-section"><summary>按台词组织</summary><label className="timeline-task-field">台词关键词<input className="field" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} /></label><div className="timeline-task-actions"><button type="button" className="btn" disabled={busy || !searchQuery.trim()} onClick={() => void searchTranscript()}>搜索转写</button><button type="button" className="btn" disabled={busy || roughCutBusy || !searchQuery.trim()} onClick={() => void roughCut()}>预览台词粗剪</button></div>{searchHits.length ? <p>{searchHits.length} 段命中</p> : null}</details>
           <details className="timeline-task-section"><summary>按意图选片</summary><label className="timeline-task-field">剪辑要求<textarea className="field" value={autoRequest} onChange={(event) => setAutoRequest(event.target.value)} placeholder="例如：挑出悬念最强的片段，做成 12 秒快节奏粗剪" /></label><button type="button" className="btn" disabled={commandBusy || busy || !autoRequest.trim()} onClick={() => void previewAIRoughCutPlan(autoRequest)}>{commandBusy ? '规划中…' : '生成粗剪计划'}</button>{aiChangePlan?.apply.adapter === 'timeline.replace' ? <button type="button" className="btn" onClick={() => { setToolDialog(null); setAiPlanPreviewOpen(true); }}>查看粗剪差异</button> : null}</details>
-        </> : toolDialog === 'media' ? <><p>管理当前项目素材与预览代理。</p><div className="timeline-task-actions"><button type="button" className="btn" disabled={busy} onClick={() => void inspectMedia()}>重新分析素材</button><button type="button" className="btn" disabled={proxyBusy} onClick={() => void buildProxies()}>{proxyBusy ? '生成中…' : '生成预览代理'}</button><button type="button" className="btn" disabled={busy} onClick={() => void attachSubtitles()}>导入字幕</button></div></> : <><div className="command-group"><span className="command-group-label">构图</span>
-                <select className="field" value={aspect} onChange={(event) => setAspect(event.target.value)} aria-label="画布比例"><option value="9:16">9:16</option><option value="1:1">1:1</option><option value="16:9">16:9</option></select>
-                <button type="button" className="btn" disabled={busy} onClick={() => void reframeTimeline()}>重构画布</button>
-                <button type="button" className="btn" disabled={busy} onClick={() => void autoReframeTimeline()}>内容感知重构</button>
-              </div></>}
+        </> : toolDialog === 'media' ? <><p>管理当前项目素材与预览代理。</p><div className="timeline-task-actions"><button type="button" className="btn" disabled={busy} onClick={() => void inspectMedia()}>重新分析素材</button><button type="button" className="btn" disabled={proxyBusy} onClick={() => void buildProxies()}>{proxyBusy ? '生成中…' : '生成预览代理'}</button><button type="button" className="btn" disabled={busy} onClick={() => void attachSubtitles()}>导入字幕</button></div></> :
+          <CanvasSettings timeline={timeline} workspace={workspace} mediaPaths={mediaPathMap} frame={playhead}
+            onApply={next => {replaceTimeline(next, `画布已调整为 ${next.canvas.width}×${next.canvas.height}`); setToolDialog(null);}} />}
       </TimelineToolDialog> : null}
       {shortcutsOpen ? (
         <div className="fixed inset-0 z-30 flex items-center justify-center" style={{background: 'rgba(0,0,0,.42)'}} onClick={() => setShortcutsOpen(false)}>
@@ -1920,71 +1959,90 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
       ) : null}
       {mode !== 'deliver' ? <>
       <TimelineAudioMixer timeline={timeline} workspace={workspace} playhead={playhead} playing={playing} active={active} onLevels={setAudioLevels} />
-      <div className="timeline-viewers" data-source-open={sourceMonitorOpen}>
-        {sourceMonitorOpen ? <div className="timeline-source-monitor source-monitor nle-monitor">
-          <div className="nle-monitor-head">
-            <div className="nle-monitor-title">
-              <span className="nle-monitor-kicker">素材</span>
-              <strong>源监视器</strong>
+      <div ref={editingRef} className="editing-workspace" data-docked={dock.docked} style={{
+        '--edit-left': `${dock.left}px`, '--edit-right': `${dock.right}px`,
+        '--edit-track-height': `${effectiveTimelineHeight}px`, '--edit-monitor-min': `${monitorMin}px`,
+        '--media-panel-width': `${dock.left || mediaPanelWidth}px`, '--inspector-panel-width': `${dock.right || inspectorPanelWidth}px`,
+      } as React.CSSProperties}>
+      <div className="editing-center" inert={drawerOpen}>
+        <div className="timeline-viewers" data-source-open={showSource} data-split-monitors={splitMonitors} style={{'--source-share': `${sourcePercent}%`} as React.CSSProperties}>
+          {showSource ? <div id="editing-source-monitor" className="timeline-source-monitor source-monitor nle-monitor">
+            <div className="nle-monitor-head">
+              <div className="nle-monitor-title">
+                <span className="nle-monitor-kicker">素材</span>
+                <strong>源监视器</strong>
+              </div>
+              <div className="nle-monitor-head-meta">
+                <span title={selectedMediaLabel}>{selectedMediaLabel}</span>
+                <button className="icon-btn" type="button" aria-label="关闭源监视器" onClick={() => setSourceMonitorOpen(false)}><X size={14} /></button>
+              </div>
             </div>
-            <div className="nle-monitor-head-meta">
-              <span>{selectedClip ? selectedMediaLabel : '未选择片段'}</span>
+            <div className="nle-monitor-stage-shell">
+              <div className="source-monitor-stage nle-monitor-stage" style={{aspectRatio: sourceAspect, maxHeight: 240}}>
+                {selectedClip && mediaUrl ? (
+                  selectedKind?.startsWith('video')
+                    ? <video src={mediaUrl} controls muted playsInline preload="metadata" onLoadedMetadata={(event) => setSourceVideoMeta({width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight})} />
+                    : <img src={mediaUrl} alt="源片段画面" />
+                ) : null}
+                {!selectedClip ? <div className="nle-monitor-empty"><Film size={22} /><span>从时间线选择一个片段</span></div> : null}
+                {selectedClip && !mediaUrl && !mediaError ? <div className="nle-monitor-empty"><span>正在载入源画面…</span></div> : null}
+                {selectedClip && mediaError ? <UserError error={mediaError} context="源监视器加载素材" compact /> : null}
+                {selectedClip ? <div className="nle-stage-label">{selectedMediaLabel}<span>源片段</span></div> : null}
+                <div className="nle-stage-format">IN {sourceIn}f · OUT {sourceOut}f</div>
+              </div>
             </div>
-          </div>
-          <div className="nle-monitor-stage-shell">
-            <div className="source-monitor-stage nle-monitor-stage" style={{aspectRatio: sourceAspect, maxHeight: 240}}>
-              {selectedClip && mediaUrl ? (
-                selectedClip.media_id?.startsWith('video') || artifacts.find((item) => item.artifact_id === selectedClip.media_id)?.kind.startsWith('video/')
-                  ? <video src={mediaUrl} controls muted playsInline preload="metadata" onLoadedMetadata={(event) => setSourceVideoMeta({width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight})} />
-                  : <img src={mediaUrl} alt="源片段画面" />
-              ) : null}
-              {!selectedClip ? <div className="nle-monitor-empty"><Film size={22} /><span>从时间线选择一个片段</span></div> : null}
-              {selectedClip && !mediaUrl && !mediaError ? <div className="nle-monitor-empty"><span>正在载入源画面…</span></div> : null}
-              {selectedClip && mediaError ? <UserError error={mediaError} context="源监视器加载素材" compact /> : null}
-              {selectedClip ? <div className="nle-stage-label">{selectedMediaLabel}<span>源片段</span></div> : null}
-              <div className="nle-stage-format">IN {sourceIn}f · OUT {sourceOut}f</div>
+            <div className="nle-transport source-monitor-transport">
+              <label className="source-range-field"><span>入点</span><input type="number" min={0} value={sourceIn} onChange={(event) => setSourceIn(Number(event.target.value) || 0)} aria-label="源入点" /></label>
+              <label className="source-range-field"><span>出点</span><input type="number" min={1} value={sourceOut} onChange={(event) => setSourceOut(Number(event.target.value) || 1)} aria-label="源出点" /></label>
+              <span className="nle-transport-duration">{selectedClip ? `${((selectedClip.duration_frames || 0) / timelineFps(timeline?.timebase)).toFixed(1)} 秒` : '—'}</span>
+              <button type="button" className="btn" disabled={busy || !selectedClip} onClick={insertWithRange}>插入源范围</button>
             </div>
-          </div>
-          <div className="nle-transport source-monitor-transport">
-            <label className="source-range-field"><span>入点</span><input type="number" min={0} value={sourceIn} onChange={(event) => setSourceIn(Number(event.target.value) || 0)} aria-label="源入点" /></label>
-            <label className="source-range-field"><span>出点</span><input type="number" min={1} value={sourceOut} onChange={(event) => setSourceOut(Number(event.target.value) || 1)} aria-label="源出点" /></label>
-            <span className="nle-transport-duration">{selectedClip ? `${((selectedClip.duration_frames || 0) / timelineFps(timeline?.timebase)).toFixed(1)} 秒` : '—'}</span>
-            <button type="button" className="btn" disabled={busy || !selectedClip} onClick={insertWithRange}>插入源范围</button>
-          </div>
-        </div> : null}        <ProgramMonitor verifySignal={colorVerifySignal} deliveryPreset={deliveryPreset} burnSubtitles={burnSubtitles} timeline={timeline} artifacts={artifacts as Artifact[]} workspace={workspace} playhead={playhead} onPlayhead={setPlayhead} playing={playing} onPlaying={setPlaying} height={240} previewPaths={previewPaths} previewSizes={previewSizes} previewPending={previewPending || (timeline.media ?? []).some((item) => item.kind === 'video' && !previewPaths[item.id])} selectedText={selected} textBusy={busy || commandBusy} onSelectText={id => selectMonitorText(id)} onEditText={id => selectMonitorText(id, true)} onUpdateText={updateMonitorText} onSelectPicture={selectClip} onUpdatePicture={updateMonitorPicture} />
+          </div> : null}
+          {splitMonitors && <EditingSplitter vertical label="调整源监视器宽度" controls="editing-source-monitor" className="editing-source-splitter" value={sourcePercent} min={editingLayout.sourceMin} max={editingLayout.sourceMax} reset={editingLayout.sourceDefault} unit="%" pixelsPerUnit={Math.max(1,(centerWidth - 28) / 100)} onPreview={setSourceDraft} onCommit={setSourceWidth} />}
+          <ProgramMonitor verifySignal={colorVerifySignal} deliveryPreset={deliveryPreset} burnSubtitles={burnSubtitles} timeline={timeline} artifacts={artifacts as Artifact[]} workspace={workspace} playhead={playhead} onPlayhead={setPlayhead} playing={playing} onPlaying={setPlaying} height={240} previewPaths={previewPaths} previewSizes={previewSizes} previewPending={previewPending || (timeline.media ?? []).some((item) => item.kind === 'video' && !previewPaths[item.id])} selectedText={selected} textBusy={busy || commandBusy} onSelectText={id => selectMonitorText(id)} onEditText={id => selectMonitorText(id, true)} onUpdateText={updateMonitorText} onSelectPicture={selectClip} onUpdatePicture={updateMonitorPicture} />
+        </div>
+      {aiDialogOpen && <TimelineToolDialog title="AI 修改" onClose={() => setAiDialogOpen(false)}>
+          <div className="timeline-ai-dialog">{aiEditor}</div>
+      </TimelineToolDialog>}
+        <EditingSplitter vertical={false} inverse label="调整时间线高度" controls="editing-timeline" className="editing-row-splitter" value={effectiveTimelineHeight} min={editingLayout.timelineMin} max={maxTimelineHeight} reset={editingLayout.timelineDefault} onPreview={setHeightDraft} onCommit={setTimelineHeight} />
+        <div id="editing-timeline" className="timeline-canvas-host">
+          {renderedTimeline ? <TimelineCanvas
+            timeline={renderedTimeline}
+            rippleFollow={rippleFollow}
+            onRippleFollow={setRippleFollow}
+            artifacts={artifacts as Artifact[]}
+            workspace={workspace}
+            playhead={playhead}
+            onPlayhead={(frame) => { setPlaying(false); setPlayhead(frame); }}
+            selectedIds={selectedIds.length ? selectedIds : selectedClip ? [selectedClip.id] : []}
+            onSelect={selectClips}
+            tool={tool}
+            onTool={setTool}
+            snap={snap}
+            onSnap={setSnap}
+            onApply={(commands) => { void apply(commands); }}
+            onSplitCaption={(clipId, frame) => {setPlaying(false); setCaptionEdit({mode: 'split', clipId, frame});}}
+            onEditTransition={clipId => {setPlaying(false); setTransitionClipId(clipId);}}
+            onInsertAt={insertArtifactAt}
+            diff={pendingCommands?.diff ?? historyDiff}
+            audioLevels={audioLevels}
+            onToast={(message) => setNotice(message)}
+          /> : null}
+        </div>
       </div>
-      {compactEditing ? aiDialogOpen && <TimelineToolDialog title="AI 修改" onClose={() => setAiDialogOpen(false)}>
-        <div className="timeline-ai-dialog">{aiEditor}</div>
-      </TimelineToolDialog> : <div className="timeline-ai-dock">{aiEditor}</div>}
-      <div className="timeline-height-handle" onPointerDown={(event) => beginPanelResize('timeline', event)} title="拖动调整时间轴高度" />
-      <div className="timeline-canvas-host" style={{flex: timelineHeight ? `0 1 ${timelineHeight}px` : '1 1 190px', minHeight: 120}}>
-        {renderedTimeline ? <TimelineCanvas
-          timeline={renderedTimeline}
-          rippleFollow={rippleFollow}
-          onRippleFollow={setRippleFollow}
-          artifacts={artifacts as Artifact[]}
-          workspace={workspace}
-          playhead={playhead}
-          onPlayhead={(frame) => { setPlaying(false); setPlayhead(frame); }}
-          selectedIds={selectedIds.length ? selectedIds : selectedClip ? [selectedClip.id] : []}
-          onSelect={selectClips}
-          tool={tool}
-          onTool={setTool}
-          snap={snap}
-          onSnap={setSnap}
-          onApply={(commands) => { void apply(commands); }}
-          onSplitCaption={(clipId, frame) => {setPlaying(false); setCaptionEdit({mode: 'split', clipId, frame});}}
-          onInsertAt={insertArtifactAt}
-          diff={pendingCommands?.diff ?? historyDiff}
-          audioLevels={audioLevels}
-          onToast={(message) => setNotice(message)}
-        /> : null}
-      </div>
-      {mediaPanelOpen || inspectorPanelOpen || historyOpen || transcriptOpen || assetOpen || semanticOpen ? <div className="timeline-panel-backdrop" onClick={() => { setMediaPanelOpen(false); setInspectorPanelOpen(false); setHistoryOpen(false); setTranscriptOpen(false); setAssetOpen(false); setSemanticOpen(false); }} /> : null}
-      {mediaPanelOpen ? <MediaLibraryPanel artifacts={artifacts as Artifact[]} workspace={workspace} actions={<><button type="button" className="btn" disabled={busy || commandBusy} onClick={() => {setPlaying(false); setExternalLibraryOpen('music');}}><Music2 size={13} />找音频</button><button type="button" className="btn" onClick={() => setToolDialog('auto')}>自动剪辑</button><button type="button" className="btn" disabled={busy} onClick={() => void attachSubtitles()}>导入字幕</button><button type="button" className="btn" onClick={() => setToolDialog('media')}>素材管理</button></>} onClose={() => setMediaPanelOpen(false)} onInsert={(artifact) => insertArtifact(artifact)} onDragStart={(event, artifact) => { event.dataTransfer.setData('application/x-himind-artifact', artifact.artifact_id); event.dataTransfer.effectAllowed = 'copy'; }} onSemantic={(query) => { setSemanticQuery(query); setSemanticOpen(true); }} onOpenExternal={() => setExternalLibraryOpen('media')} /> : null}
-      {externalLibraryOpen ? <ExternalMediaLibraryPicker workspace={workspace} projectId={projectId} music={externalLibraryOpen === 'music' ? {scene: projectName, durationMS: Math.round(timeline.duration_frames / timelineFps(timeline.timebase) * 1000)} : undefined} onClose={() => setExternalLibraryOpen(false)} onImported={(artifact, purpose) => importedMedia(artifact as Artifact, purpose)} /> : null}
-      {davinciOpen && timeline ? <DavinciHandoffPanel key={workspace + ":" + projectId} workspace={workspace} projectId={projectId} projectName={projectName} timeline={timeline} dirty={dirty} returnFocusRef={davinciTriggerRef} onClose={() => setDavinciOpen(false)} onPrepared={(result) => setNotice('DaVinci 精剪包已准备：' + result.clip_count + ' 个片段，' + result.media_count + ' 个媒体')} onRoundtrip={(next) => { setTimeline(next); timelineRef.current = next; savedTimelineRef.current = next; setSavedRevision(next.revision); setDirty(false); pendingCommandsRef.current = []; setUndoStack([]); setRedoStack([]); setNotice('Resolve 修改已回导为第 ' + next.revision + ' 版'); void onSaved?.(); }} /> : null}
-      {inspectorPanelOpen ? <ClipInspectorPanel clipTitle={selectedArtifact?.title || selectedMediaLabel} onPreviewColor={() => { if (!selectedClip) return; setPlaying(false); setPlayhead(Math.max(selectedClip.start_frame, Math.min(playhead, selectedClip.start_frame + selectedClip.duration_frames - 1))); setColorVerifySignal(value => value + 1); }} busy={busy} contextActions={{clip: selectedClip ? <><div className="command-group"><span className="command-group-label">编辑</span>
+      {transitionPair && <CutTransitionDialog key={transitionPair.right.id} timeline={timeline} left={transitionPair.left} right={transitionPair.right} workspace={workspace} artifacts={artifacts as Artifact[]} captions={burnSubtitles} onClose={() => setTransitionClipId('')} onApply={transition => apply([{op: 'update_clip', track_id: transitionPair.track.id, clip_id: transitionPair.right.id, clip: {...transitionPair.right, transition_in: transition}}])} />}
+      {drawerOpen && <div className="editing-panel-backdrop" onClick={() => setDrawer(null)} aria-hidden="true" />}
+      {visibleLeft && <div id="editing-left-panel" className="editing-dock editing-dock-left">
+      {visibleLeft === 'media' ? <MediaLibraryPanel artifacts={artifacts as Artifact[]} workspace={workspace} actions={<><button type="button" className="btn" disabled={busy || commandBusy} onClick={() => {setPlaying(false); setExternalLibraryOpen('music');}}><Music2 size={13} />找音频</button><button type="button" className="btn" onClick={() => setToolDialog('auto')}>自动剪辑</button><button type="button" className="btn" disabled={busy} onClick={() => void attachSubtitles()}>导入字幕</button><button type="button" className="btn" onClick={() => setToolDialog('media')}>素材管理</button></>} onClose={() => toggleSidePanel('media', false)} onInsert={(artifact) => insertArtifact(artifact)} onDragStart={(event, artifact) => { event.dataTransfer.setData('application/x-himind-artifact', artifact.artifact_id); event.dataTransfer.effectAllowed = 'copy'; }} onSemantic={(query) => { setSemanticQuery(query); toggleSidePanel('semantic', true); }} onOpenExternal={() => setExternalLibraryOpen('media')} /> : null}
+
+      {visibleLeft === 'history' ? <HistoryPanel entries={historyEntries} currentRevision={timeline.revision} diff={historyDiff} onCompare={(entry) => void compareHistory(entry)} onRestore={restoreHistory} onClose={() => setHistoryOpen(false)} /> : null}
+      {visibleLeft === 'transcript' && textPanelMode === 'text' ? <TextPanel timeline={timeline} selectedIds={selectedIds} busy={busy} onClose={() => toggleSidePanel('transcript', false)} onAdd={() => void addText()} onSelect={clip => {selectClip(clip.id); setSourceMonitorOpen(false); setPlayhead(clip.start_frame); setPlaying(false); toggleSidePanel('inspector', true);}} onCaptions={() => setTextPanelMode('captions')} /> : null}
+      {visibleLeft === 'transcript' && textPanelMode === 'captions' ? <TranscriptPanel actions={<><button type="button" className="btn" data-testid="timeline-transcribe" disabled={busy || commandBusy} onClick={() => {setPlaying(false); setToolDialog('transcription');}}>识别字幕</button><button type="button" className="btn btn-ghost" onClick={() => setTextPanelMode('text')}>返回文本</button><button type="button" className="btn" disabled={busy} onClick={() => void attachSubtitles()}>导入字幕</button><button type="button" className="btn btn-ghost" disabled={busy || commandBusy || !timeline.tracks.some(track => track.kind === 'subtitle' && track.role !== 'text' && track.clips.length > 0)} onClick={() => setToolDialog('subtitle-replace')}>查找替换</button><button type="button" data-testid="timeline-subtitle-export-srt" className="btn btn-ghost" disabled={busy || commandBusy || !timeline.tracks.some(track => track.kind === 'subtitle' && track.role !== 'text' && !track.muted && track.clips.some(clip => Boolean(clip.text?.trim())))} onClick={() => void exportSubtitleSrt()} title="导出未静音字幕到当前工作区"><FileDown size={13} />导出 SRT</button></>} timeline={timeline} busy={busy || commandBusy} onTrackEdit={() => {setPlaying(false); setCaptionTrackEditOpen(true);}} onUpdateFont={(track_id, font_family) => { void apply([{op: 'set_track_font', track_id, font_family}]); }} selectedIds={selectedIds.length ? selectedIds : selectedClip ? [selectedClip.id] : []} onClose={() => toggleSidePanel('transcript', false)} onSeek={(frame) => { setPlaying(false); setPlayhead(frame); }} onSelect={selectClip} onUpdateText={(clip, text) => { void apply([{op: 'update_clip', track_id: clip.track_id, clip_id: clip.id, clip: {...clip, text}}]); }} onUpdateTiming={(clip, startFrame, durationFrames) => { if (startFrame !== clip.start_frame || durationFrames !== clip.duration_frames) void updateSubtitleTiming(clip, startFrame, durationFrames); }} onSplit={clipId => {setPlaying(false); setCaptionEdit({mode: 'split', clipId, frame: playhead});}} onMerge={clipId => {setPlaying(false); setCaptionEdit({mode: 'merge', clipId, frame: playhead});}} /> : null}
+      {visibleLeft === 'asset' ? <AssetBrowserPanel workspace={workspace} onClose={() => setAssetOpen(false)} onApplyTemplate={(id) => { setTemplateId(id); setAssetOpen(false); void applyTemplate(id); }} onToast={(message) => setNotice(message)} /> : null}
+      {visibleLeft === 'semantic' ? <SemanticPanel workspace={workspace} timeline={timeline} mediaPaths={mediaPathMap()} initialQuery={semanticQuery} onClose={() => setSemanticOpen(false)} onSeek={(frame) => { setPlaying(false); setPlayhead(frame); }} onSelect={selectClip} /> : null}
+      </div>}
+      {visibleRight && <div id="editing-right-panel" className="editing-dock editing-dock-right">
+      {visibleRight ? <ClipInspectorPanel clipTitle={selectedArtifact?.title || selectedMediaLabel} onEditTransition={clipId => {setPlaying(false); setTransitionClipId(clipId);}} onPreviewColor={() => { if (!selectedClip) return; setPlaying(false); setPlayhead(Math.max(selectedClip.start_frame, Math.min(playhead, selectedClip.start_frame + selectedClip.duration_frames - 1))); setColorVerifySignal(value => value + 1); }} busy={busy} contextActions={{clip: selectedClip ? <><div className="command-group"><span className="command-group-label">编辑</span>
                 <button type="button" data-testid="timeline-blade" className="btn" disabled={busy || !splitAtPlayhead.command} title={splitAtPlayhead.reason || '在播放头分割所选片段（B）'} onClick={splitSelectedAtPlayhead}>在播放头分割</button>
                 <button type="button" data-testid="timeline-lift" className="btn" disabled={busy || !deletePlan.commands.length} title={deletePlan.reason || '删除所选片段，保留空隙（Delete）'} onClick={() => void deleteSelected()}>删除（留空）</button>
                 <button type="button" data-testid="timeline-ripple-delete" className="btn" disabled={busy || !rippleDeletePlan.commands.length} title={rippleDeletePlan.reason || `波纹删除（Shift+Delete）：${rippleDeletePlan.commands[0]?.ripple_follow ? rippleFollowScope : rippleDeleteScope}`} onClick={() => void deleteSelected(true)}>波纹删除</button>
@@ -2007,16 +2065,15 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
               </div><div className="command-group"><span className="command-group-label">联动</span>
                 <button type="button" className="btn" disabled={busy} onClick={linkSelected}>联动 A/V</button>
                 <button type="button" className="btn" disabled={busy} onClick={() => void apply([{op: 'unlink', clip_ids: [selectedClip.id]}])}>解除</button>
-              </div></> : null, audio: <><div className="command-group"><span className="command-group-label">音频分析</span><button type="button" className="btn" disabled={busy} onClick={() => void removeSilence()}>预览去静音</button><label className="inspector-field inspector-field-block"><span>节奏点音频</span><select className="field" value={beatPath} onChange={(event) => setBeatPath(event.target.value)}><option value="">选择项目音频</option>{artifacts.filter((item) => item.kind.startsWith('audio/') || item.kind.startsWith('video/')).map((item, index) => <option key={item.artifact_id} value={item.path}>{friendlyMediaLabel({id: item.artifact_id, kind: item.kind, title: item.title, index})}</option>)}</select></label><button type="button" className="btn" disabled={busy || !beatPath} onClick={() => void addBeatMarkers()}>标记节奏点</button></div></>}} clip={selectedClip} timeline={timeline} selectedIds={selectedIds.length ? selectedIds : selectedClip ? [selectedClip.id] : []} workspace={workspace} playhead={playhead} onClose={() => { if (window.matchMedia('(max-width: 999px)').matches) setInspectorPanelOpen(false); }} onUpdate={updateSelected} onMove={(atFrame) => { if (selectedClip) void apply([{op: 'move', track_id: selectedClip.track_id, clip_id: selectedClip.id, at_frame: Math.max(0, Math.round(atFrame))}]); }} onTrim={(edge, delta) => { if (selectedClip && delta !== 0) void apply([{op: 'trim_edge', track_id: selectedClip.track_id, clip_id: selectedClip.id, edge, delta_frames: Math.round(delta)}]); }} onRetime={(speed) => { if (selectedClip) void apply([{op: 'retime', track_id: selectedClip.track_id, clip_id: selectedClip.id, speed, ripple: true}]); }} onSpeedCurve={() => void applySpeedCurve()} onPip={(placementOnly) => void addPictureInPicture(placementOnly)} onDelete={() => void deleteSelected()} onBatch={(action) => void batchApply(action)} onSeek={(frame) => { setPlaying(false); setPlayhead(frame); }} onApply={(commands) => { void apply(commands); }} /> : null}
-      {historyOpen ? <HistoryPanel entries={historyEntries} currentRevision={timeline.revision} diff={historyDiff} onCompare={(entry) => void compareHistory(entry)} onRestore={restoreHistory} onClose={() => setHistoryOpen(false)} /> : null}
-      {transcriptOpen && textPanelMode === 'text' ? <TextPanel timeline={timeline} selectedIds={selectedIds} busy={busy} onClose={() => setTranscriptOpen(false)} onAdd={() => void addText()} onSelect={clip => {selectClip(clip.id); setSourceMonitorOpen(false); setPlayhead(clip.start_frame); setPlaying(false); setInspectorPanelOpen(true);}} onCaptions={() => setTextPanelMode('captions')} /> : null}
-      {transcriptOpen && textPanelMode === 'captions' ? <TranscriptPanel actions={<><button type="button" className="btn" data-testid="timeline-transcribe" disabled={busy || commandBusy} onClick={() => {setPlaying(false); setToolDialog('transcription');}}>识别字幕</button><button type="button" className="btn btn-ghost" onClick={() => setTextPanelMode('text')}>返回文本</button><button type="button" className="btn" disabled={busy} onClick={() => void attachSubtitles()}>导入字幕</button><button type="button" className="btn btn-ghost" disabled={busy || commandBusy || !timeline.tracks.some(track => track.kind === 'subtitle' && track.role !== 'text' && track.clips.length > 0)} onClick={() => setToolDialog('subtitle-replace')}>查找替换</button><button type="button" data-testid="timeline-subtitle-export-srt" className="btn btn-ghost" disabled={busy || commandBusy || !timeline.tracks.some(track => track.kind === 'subtitle' && track.role !== 'text' && !track.muted && track.clips.some(clip => Boolean(clip.text?.trim())))} onClick={() => void exportSubtitleSrt()} title="导出未静音字幕到当前工作区"><FileDown size={13} />导出 SRT</button></>} timeline={timeline} busy={busy || commandBusy} onUpdateFont={(track_id, font_family) => { void apply([{op: 'set_track_font', track_id, font_family}]); }} selectedIds={selectedIds.length ? selectedIds : selectedClip ? [selectedClip.id] : []} onClose={() => setTranscriptOpen(false)} onSeek={(frame) => { setPlaying(false); setPlayhead(frame); }} onSelect={selectClip} onUpdateText={(clip, text) => { void apply([{op: 'update_clip', track_id: clip.track_id, clip_id: clip.id, clip: {...clip, text}}]); }} onUpdateTiming={(clip, startFrame, durationFrames) => { if (startFrame !== clip.start_frame || durationFrames !== clip.duration_frames) void updateSubtitleTiming(clip, startFrame, durationFrames); }} onSplit={clipId => {setPlaying(false); setCaptionEdit({mode: 'split', clipId, frame: playhead});}} onMerge={clipId => {setPlaying(false); setCaptionEdit({mode: 'merge', clipId, frame: playhead});}} /> : null}
-      {assetOpen ? <AssetBrowserPanel workspace={workspace} onClose={() => setAssetOpen(false)} onApplyTemplate={(id) => { setTemplateId(id); setAssetOpen(false); void applyTemplate(id); }} onToast={(message) => setNotice(message)} /> : null}
-      {semanticOpen ? <SemanticPanel workspace={workspace} timeline={timeline} mediaPaths={mediaPathMap()} initialQuery={semanticQuery} onClose={() => setSemanticOpen(false)} onSeek={(frame) => { setPlaying(false); setPlayhead(frame); }} onSelect={selectClip} /> : null}
+              </div></> : null, audio: <><div className="command-group"><span className="command-group-label">音频分析</span><button type="button" className="btn" disabled={busy} onClick={() => void removeSilence()}>预览去静音</button><label className="inspector-field inspector-field-block"><span>节奏点音频</span><select className="field" value={beatPath} onChange={(event) => setBeatPath(event.target.value)}><option value="">选择项目音频</option>{artifacts.filter((item) => item.kind.startsWith('audio/') || item.kind.startsWith('video/')).map((item, index) => <option key={item.artifact_id} value={item.path}>{friendlyMediaLabel({id: item.artifact_id, kind: item.kind, title: item.title, index})}</option>)}</select></label><button type="button" className="btn" disabled={busy || !beatPath} onClick={() => void addBeatMarkers()}>标记节奏点</button></div></>}} clip={selectedClip} timeline={timeline} selectedIds={selectedIds.length ? selectedIds : selectedClip ? [selectedClip.id] : []} workspace={workspace} playhead={playhead} onClose={() => toggleSidePanel('inspector', false)} onUpdate={updateSelected} onMove={(atFrame) => { if (selectedClip) void apply([{op: 'move', track_id: selectedClip.track_id, clip_id: selectedClip.id, at_frame: Math.max(0, Math.round(atFrame))}]); }} onTrim={(edge, delta) => { if (selectedClip && delta !== 0) void apply([{op: 'trim_edge', track_id: selectedClip.track_id, clip_id: selectedClip.id, edge, delta_frames: Math.round(delta)}]); }} onRetime={(speed) => { if (selectedClip) void apply([{op: 'retime', track_id: selectedClip.track_id, clip_id: selectedClip.id, speed, ripple: true}]); }} onSpeedCurve={() => void applySpeedCurve()} onPip={(placementOnly) => void addPictureInPicture(placementOnly)} onDelete={() => void deleteSelected()} onBatch={(action) => void batchApply(action)} onSeek={(frame) => { setPlaying(false); setPlayhead(frame); }} onApply={(commands) => { void apply(commands); }} /> : null}
+      </div>}
+      {dock.docked && visibleLeft && <EditingSplitter label="调整左侧面板宽度" controls="editing-left-panel" className="editing-left-splitter" value={dock.left} min={editingLayout.leftMin} max={dock.leftMax} reset={editingLayout.leftDefault} onPreview={setLeftDraft} onCommit={setMediaPanelWidth} />}
+      {dock.docked && visibleRight && <EditingSplitter inverse label="调整属性面板宽度" controls="editing-right-panel" className="editing-right-splitter" value={dock.right} min={editingLayout.rightMin} max={dock.rightMax} reset={editingLayout.rightDefault} onPreview={setRightDraft} onCommit={setInspectorPanelWidth} />}
+      </div>
+      {externalLibraryOpen ? <ExternalMediaLibraryPicker workspace={workspace} projectId={projectId} music={externalLibraryOpen === 'music' ? {scene: projectName, durationMS: Math.round(timeline.duration_frames / timelineFps(timeline.timebase) * 1000)} : undefined} onClose={() => setExternalLibraryOpen(false)} onImported={(artifact, purpose) => importedMedia(artifact as Artifact, purpose)} /> : null}
+      {davinciOpen && timeline ? <DavinciHandoffPanel key={workspace + ":" + projectId} workspace={workspace} projectId={projectId} projectName={projectName} timeline={timeline} dirty={dirty} returnFocusRef={davinciTriggerRef} onClose={() => setDavinciOpen(false)} onPrepared={(result) => setNotice('DaVinci 精剪包已准备：' + result.clip_count + ' 个片段，' + result.media_count + ' 个媒体')} onRoundtrip={(next) => { setTimeline(next); timelineRef.current = next; savedTimelineRef.current = next; setSavedRevision(next.revision); setDirty(false); pendingCommandsRef.current = []; setUndoStack([]); setRedoStack([]); setNotice('Resolve 修改已回导为第 ' + next.revision + ' 版'); void onSaved?.(); }} /> : null}
       {pendingCommands && aiPlanPreviewOpen ? <DiffPanel diff={pendingCommands.diff} onApply={(selected) => void applyPendingCommands(selected)} onDiscard={discardAiPlan} onClose={() => setAiPlanPreviewOpen(false)} /> : null}
       {aiPlanPreviewOpen && aiChangePlan?.apply.adapter === 'timeline.replace' ? <TimelineRoughCutPreview plan={aiChangePlan as TimelineAIRoughCutPlan} busy={commandBusy} error={aiPlanError} onApply={applyAIRoughCutPlan} onClose={() => setAiPlanPreviewOpen(false)} /> : null}
-      {mediaPanelOpen ? <div className="panel-resize-handle media-panel-handle" onPointerDown={(event) => beginPanelResize('media', event)} /> : null}
-      {inspectorPanelOpen ? <div className="panel-resize-handle inspector-panel-handle" onPointerDown={(event) => beginPanelResize('inspector', event)} /> : null}
       </> : null}
       {missingMedia.length ? (
         <div className="fixed inset-0 z-40 flex items-center justify-center" style={{background: 'rgba(0,0,0,.48)'}} onClick={() => setMissingMedia([])}>
@@ -2053,7 +2110,7 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
             <div className="mt-2 text-[11px]" style={{color: 'var(--fg-dim)'}}>跳过只影响本次导出，不修改已保存的时间轴。</div>
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" className="btn" onClick={() => setMissingMedia([])}>取消</button>
-              <button type="button" className="btn btn-primary" disabled={!missingMedia.every((id) => relinkMap[id] || skipMissing[id])} onClick={() => { if (timeline) void performRender(timeline, missingMedia, reuseMissingRender); }}>继续导出</button>
+              <button type="button" className="btn btn-primary" disabled={!missingMedia.every((id) => relinkMap[id] || skipMissing[id])} onClick={() => { if (timeline) void performRender(timeline, missingMedia, pendingRenderRetention); }}>继续导出</button>
             </div>
           </div>
         </div>

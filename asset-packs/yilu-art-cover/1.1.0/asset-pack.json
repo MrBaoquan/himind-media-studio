@@ -1,0 +1,75 @@
+{
+  "schema": "himind.asset-pack.v1",
+  "id": "yilu-art-cover",
+  "version": "1.1.0",
+  "name": "艺路繁华 · 封面品牌素材包",
+  "description": "3:4 满版封面。顶部品牌名逐字等距排列，字间以斜杠分隔。",
+  "license": "LicenseRef-Brand-Assets",
+  "attribution": "Noto Serif SC / Noto Sans SC: SIL Open Font License 1.1；品牌标识仅用于对应品牌。",
+  "resources": [
+    {
+      "id": "cover-template",
+      "type": "template",
+      "path": "cover-template.json",
+      "role": "cover-template",
+      "runtime": "himind-cover-v1",
+      "format": "json",
+      "mime": "application/json"
+    },
+    {
+      "id": "fonts",
+      "type": "font",
+      "path": "fonts",
+      "role": "typography"
+    },
+    {
+      "id": "preview",
+      "type": "image",
+      "path": "preview-ink-gold.png",
+      "role": "preview",
+      "mime": "image/png"
+    },
+    {
+      "id": "preview-jade-mist",
+      "type": "image",
+      "path": "preview-jade-mist.png",
+      "role": "preview",
+      "mime": "image/png"
+    },
+    {
+      "id": "preview-burgundy-silk",
+      "type": "image",
+      "path": "preview-burgundy-silk.png",
+      "role": "preview",
+      "mime": "image/png"
+    },
+    {
+      "id": "preview-slate-poetry",
+      "type": "image",
+      "path": "preview-slate-poetry.png",
+      "role": "preview",
+      "mime": "image/png"
+    },
+    {
+      "id": "readme",
+      "type": "document",
+      "path": "README.md",
+      "role": "documentation"
+    }
+  ],
+  "consumers": [
+    "com.himind.video-cover"
+  ],
+  "permissions": {
+    "network": {
+      "mode": "none",
+      "allow": []
+    }
+  },
+  "tags": [
+    "cover",
+    "brand",
+    "3:4",
+    "yilu-fanhua"
+  ]
+}

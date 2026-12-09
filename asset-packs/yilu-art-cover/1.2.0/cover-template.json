@@ -1,0 +1,33 @@
+{
+  "schema": "himind.cover-template.v1",
+  "renderer": "fullbleed-v1",
+  "engine_version": "1.0.0",
+  "brand": {"id":"yilu-fanhua","cn":"艺　　 /　　路　　 /　　繁　　 /　　华"},
+  "fonts": {
+    "serif": "fonts/MaShanZheng-Regular.ttf",
+    "sans": "fonts/NotoSansSC-VF.ttf",
+    "overrides": {"ma-shan-zheng":"fonts/MaShanZheng-Regular.ttf"}
+  },
+  "styles": [
+    {
+      "id": "chinese-dance",
+      "name": "中国舞 · 蓝字实拍",
+      "title": {"x":0.5,"y":0.15,"width":0.92,"size":0.08984375,"min_size":0.052083333333333336,"line_height":1.29,"max_lines":2,"color":"#002FA7","align":"center"},
+      "detail": {"x":0.5,"y":0.85,"width":0.92,"size":0.05555555555555555,"min_size":0.05555555555555555,"line_height":1.55,"max_lines":2,"color":"#DBE4FF","align":"center"},
+      "signature": {"x":0.5,"y":0.03,"width":0.92,"size":0.046296296296296294,"min_size":0.046296296296296294,"line_height":1.29,"max_lines":1,"color":"#FFFFFF","align":"center"},
+      "detail_gap": 0.037109375,
+      "text_bottom": 0.55,
+      "veil_color": "#000000",
+      "veil_strength": 0,
+      "veil_center": 0.5,
+      "veil_spread": 0.12,
+      "default_detail": "— 中国舞 —",
+      "fixed_typography": {
+        "title": {"x":50,"y":15,"color":"#002FA7","bold":true,"outline":true,"outline_width":3,"outline_color":"#F6F3ED"},
+        "detail": {"font":"ma-shan-zheng","font_size":60,"x":50,"y":87,"color":"#dbe4ff","bold":true},
+        "brand": {"font_size":50,"x":50,"y":3,"color":"#FFFFFF","bold":true},
+        "plain_background": true
+      }
+    }
+  ]
+}

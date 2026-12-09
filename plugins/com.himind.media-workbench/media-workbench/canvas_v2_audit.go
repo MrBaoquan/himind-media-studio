@@ -131,18 +131,6 @@ func canvasLineagePairs(document map[string]any) []canvasLineagePair {
 	return pairs
 }
 func findCanvasArtifact(root, artifactID string) (artifact, bool) {
-	entries, err := os.ReadDir(filepath.Join(root, metadataDir, artifactDir))
-	if err != nil {
-		return artifact{}, false
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		var item artifact
-		if readJSON(filepath.Join(root, metadataDir, artifactDir, entry.Name()), &item) == nil && item.ID == artifactID {
-			return item, true
-		}
-	}
-	return artifact{}, false
+	item, _, err := findArtifactRecord(root, "", artifactID)
+	return item, err == nil
 }

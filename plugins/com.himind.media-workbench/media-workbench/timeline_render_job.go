@@ -124,6 +124,11 @@ func sameTimelineRenderInput(prior timelineWorkerSpec, in requestInput, hashes m
 }
 
 func startTimelineBackgroundRender(root string, in requestInput) (any, *himindjsonrpc.Error) {
+	switch in.RenderRetention {
+	case "", renderWorkingDraft, "independent":
+	default:
+		return nil, himindjsonrpc.InvalidParams("render_retention must be working_draft or independent")
+	}
 	if !idPattern.MatchString(in.ProjectID) {
 		return nil, himindjsonrpc.InvalidParams("后台导出需要已保存项目")
 	}
@@ -166,8 +171,20 @@ func startTimelineBackgroundRender(root string, in requestInput) (any, *himindjs
 		}
 	}
 	if in.ReuseCompleted {
+		workingID := ""
+		if in.RenderRetention == renderWorkingDraft {
+			for _, candidate := range projectArtifacts(root, in.ProjectID) {
+				if candidate.RenderDraftJob != "" {
+					workingID = candidate.ID
+					break
+				}
+			}
+		}
 		for _, existing := range jobs {
 			if existing.Adapter != "timeline-ffmpeg" || existing.Status != "completed" || !idPattern.MatchString(existing.ArtifactID) {
+				continue
+			}
+			if in.RenderRetention == renderWorkingDraft && existing.ArtifactID != workingID {
 				continue
 			}
 			digest, hashErr := fileSHA256(existing.RecipePath)
@@ -178,13 +195,30 @@ func startTimelineBackgroundRender(root string, in requestInput) (any, *himindjs
 			}
 			path := filepath.Join(root, metadataDir, artifactDir, existing.ArtifactID+".mp4")
 			var artifactItem artifact
-			if readJSON(path+".json", &artifactItem) != nil || artifactItem.ID != existing.ArtifactID ||
+			if readArtifactIndex(root, path+".json", &artifactItem) != nil || artifactItem.ID != existing.ArtifactID ||
 				!artifactItem.Ready || artifactItem.ProjectID != in.ProjectID || !jsonValuesEqual(artifactItem.Lineage, lineage) {
+				continue
+			}
+			if resolveArtifactRecord(root, &artifactItem) != nil || !sameArtifactFile(artifactItem.Path, path) {
+				continue
+			}
+			if in.RenderRetention == renderWorkingDraft && artifactItem.DeliverySpec == nil {
 				continue
 			}
 			hash, err := fileSHA256Stream(path)
 			if err == nil && hash == artifactItem.SHA256 {
-				return map[string]any{"state": "completed", "reused": true, "adapter": "timeline-ffmpeg", "job": existing, "artifact": artifactItem}, nil
+				existing.ArtifactPath = workspaceRelativePath(root, artifactItem.Path)
+				result := map[string]any{"state": "completed", "reused": true, "adapter": "timeline-ffmpeg", "job": existing, "artifact": artifactItem}
+				if in.RenderRetention == renderWorkingDraft {
+					cleanup := pruneSupersededTimelineRenders(root, in.ProjectID, artifactItem.ID)
+					if cleanup.RemovedArtifacts > 0 || cleanup.StaleCovers > 0 || len(cleanup.Warnings) > 0 {
+						existing.Cleanup = &cleanup
+						result["cleanup"] = cleanup
+						_ = writeTimelineRenderJob(filepath.Join(jobRoot, existing.ID+".json"), existing)
+						result["job"] = existing
+					}
+				}
+				return result, nil
 			}
 		}
 	}
@@ -359,6 +393,10 @@ func runTimelineWorkerWithWriter(specPath string, writeJob func(string, job) err
 		return fail(fmt.Errorf("导出检查未通过: %v", result))
 	}
 	update("verifying", 95, "正在核对素材与成片")
+	deliverySpec, err := verifyRenderedVideo(root, spec.Input)
+	if err != nil {
+		return fail(err)
+	}
 	if err := validateTimelineRenderHashes(spec); err != nil {
 		return fail(err)
 	}
@@ -374,7 +412,14 @@ func runTimelineWorkerWithWriter(specPath string, writeJob func(string, job) err
 		}
 		return writeJob(jobPath, item)
 	}
-	artifactItem, err := makeArtifactWithLineage(spec.ArtifactID, "video/mp4", output, item.ProjectID, "timeline-ffmpeg", true, spec.Lineage)
+	artifactItem, err := describeArtifact(spec.ArtifactID, "video/mp4", output, item.ProjectID, "timeline-ffmpeg", true, spec.Lineage)
+	if err == nil {
+		artifactItem.DeliverySpec = deliverySpec
+		if spec.Input.RenderRetention == renderWorkingDraft {
+			artifactItem.RenderDraftJob = item.ID
+		}
+		err = writeArtifactRecord(output+".json", artifactItem)
+	}
 	if err != nil {
 		_ = os.Remove(output)
 		_ = os.Remove(output + ".json")
@@ -382,7 +427,7 @@ func runTimelineWorkerWithWriter(specPath string, writeJob func(string, job) err
 		return writeJob(jobPath, item)
 	}
 	item.Status, item.Progress, item.Message, item.UpdatedAt = "completed", 100, "成片已导出并登记", now()
-	item.ArtifactID, item.ArtifactPath = artifactItem.ID, output
+	item.ArtifactID, item.ArtifactPath = artifactItem.ID, workspaceRelativePath(root, output)
 	item.QualityStatus = asString(payload["quality_state"])
 	item.QualityReport = map[string]any{"warnings": payload["warnings"], "mastering": payload["mastering"]}
 	if err := writeJob(jobPath, item); err != nil {
@@ -392,6 +437,13 @@ func runTimelineWorkerWithWriter(specPath string, writeJob func(string, job) err
 		item.ArtifactID, item.ArtifactPath = "", ""
 		_ = writeJob(jobPath, item)
 		return err
+	}
+	if spec.Input.RenderRetention == renderWorkingDraft {
+		cleanup := pruneSupersededTimelineRenders(root, spec.Input.ProjectID, artifactItem.ID)
+		if cleanup.RemovedArtifacts > 0 || cleanup.StaleCovers > 0 || len(cleanup.Warnings) > 0 {
+			item.Cleanup = &cleanup
+			_ = writeJob(jobPath, item)
+		}
 	}
 	return nil
 }

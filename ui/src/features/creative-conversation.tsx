@@ -1,4 +1,6 @@
-import {useEffect, useId, useRef, useState} from 'react';
+import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
+import {ArrowLeft, Palette, X} from 'lucide-react';
+import {creativeConversationMessage, styleReferenceText, type StyleContext} from './style-conversation';
 import './creative-conversation.css';
 
 type Target = {kind: string; id: string; version: string};
@@ -31,14 +33,19 @@ function errorMessage(error: unknown) {
   return reason;
 }
 
-export function CreativeConversation({workspace, draftId, title, revision, goal, open, onClose, onReview}: {
+export function CreativeConversation({workspace, draftId, title, revision, goal, open, returnToLibrary, style, onStyleChange, onStyleSent, onClose, onReturnToShot, onReview}: {
   workspace: string;
   draftId: string;
   title: string;
   revision: number;
   goal: string;
   open: boolean;
+  returnToLibrary: boolean;
+  style?: StyleContext;
+  onStyleChange(style?: StyleContext): void;
+  onStyleSent(style: StyleContext): void;
   onClose(): void;
+  onReturnToShot?(id: string): void;
   onReview(proposal: CreativeConversationProposal): Promise<void>;
 }) {
   const nameId = useId();
@@ -58,7 +65,7 @@ export function CreativeConversation({workspace, draftId, title, revision, goal,
   const [stopping, setStopping] = useState(false);
   const [reviewing, setReviewing] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = dialog.current;
     if (open && node && !node.open) {
       node.showModal();
@@ -106,7 +113,7 @@ export function CreativeConversation({workspace, draftId, title, revision, goal,
 
   async function send() {
     const sdk = creativeConversationSDK();
-    const message = draft.trim();
+    const message = creativeConversationMessage(draft, style?.reference, style?.scope === 'shot' ? style.shot : undefined);
     if (!sdk || !message || busy || turn || reviewing) return;
     setBusy(true);
     setError('');
@@ -124,6 +131,7 @@ export function CreativeConversation({workspace, draftId, title, revision, goal,
       }
       setMessages((rows) => [...rows, {query: message, revision: context.target.version}]);
       setDraft('');
+      if (style) onStyleSent(style);
       setTurn(active);
       void watch(active);
     } catch (cause) {
@@ -166,11 +174,11 @@ export function CreativeConversation({workspace, draftId, title, revision, goal,
   }
 
   return (
-    <dialog ref={dialog} className="creative-conversation" aria-labelledby={nameId}
+    <dialog ref={dialog} className="creative-conversation" aria-labelledby={nameId} aria-modal={open || undefined}
       onCancel={(event) => { event.preventDefault(); onClose(); }}>
       <header className="creative-conversation-header">
         <div><h2 id={nameId}>改写创作目标</h2><p>{title} · 第 {revision} 版</p></div>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>关闭</button>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>{returnToLibrary ? <><ArrowLeft size={14} />返回风格库</> : '关闭'}</button>
       </header>
       <div className="creative-conversation-body">
         <section aria-label="当前创作目标" className="creative-conversation-goal"><strong>当前目标</strong><p>{goal || '尚未填写。'}</p></section>
@@ -191,14 +199,32 @@ export function CreativeConversation({workspace, draftId, title, revision, goal,
         </section>
       </div>
       <form className="creative-conversation-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+        {style ? <div className="creative-conversation-style" aria-label="已带入风格">
+          <div className="creative-style-selection">
+            <Palette size={16} aria-hidden="true" />
+            <strong>{style.reference.name}</strong>
+            <select aria-label="风格使用范围" className="field-input" value={style.scope} disabled={busy}
+              onChange={event => onStyleChange({...style, scope: event.target.value === 'shot' ? 'shot' : 'project'})}>
+              <option value="project">全片</option>
+              {style.shot ? <option value="shot">{style.shot.label}</option> : null}
+            </select>
+            <button type="button" className="icon-btn" aria-label="移除风格" title="移除风格" disabled={busy}
+              onClick={() => {onStyleChange(undefined); input.current?.focus();}}><X size={15} /></button>
+          </div>
+          <details><summary>查看发送的风格信息</summary>
+            <p>{styleReferenceText(style.reference, style.scope === 'shot' ? style.shot : undefined)}</p>
+          </details>
+          {style.scope === 'shot' && style.shot && onReturnToShot ? <button type="button" className="btn btn-ghost"
+            onClick={() => onReturnToShot(style.shot!.id)}><ArrowLeft size={14} />返回镜头</button> : null}
+        </div> : null}
         <label htmlFor={inputId}>修改要求</label>
-        <textarea ref={input} id={inputId} className="field-textarea" rows={3} maxLength={2000}
-          value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="例如：把目标写得更具体，明确观众和故事落点" />
+        <textarea ref={input} id={inputId} className="field-textarea" rows={3} maxLength={2000} disabled={busy}
+          value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={style ? '补充主题、想保留的效果或需要强调的镜头' : '例如：把目标写得更具体，明确观众和故事落点'} />
         <div className="creative-conversation-actions">
           <p role="status">{status}</p>
           {turn ? watching ? <button type="button" className="btn" disabled={stopping} onClick={() => void stop()}>停止</button>
             : <button type="button" className="btn" onClick={() => void watch(turn)}>核对状态</button>
-            : <button type="submit" className="btn btn-primary" disabled={busy || reviewing || !draft.trim()}>发送</button>}
+            : <button type="submit" className="btn btn-primary" disabled={busy || reviewing || (!style && !draft.trim())}>发送</button>}
         </div>
         {error ? <p role="alert" className="creative-conversation-error">{error}</p> : null}
       </form>

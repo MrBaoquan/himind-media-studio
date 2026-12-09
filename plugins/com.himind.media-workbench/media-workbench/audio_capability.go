@@ -175,11 +175,12 @@ type voiceClipInput struct {
 }
 
 type subtitleCue struct {
-	FontFamily string  `json:"font_family,omitempty"`
-	Start      float64 `json:"start"`
-	End        float64 `json:"end"`
-	Text       string  `json:"text"`
-	BeatID     string  `json:"beat_id,omitempty"`
+	TextStyle  *timelineTextStyle `json:"-"`
+	FontFamily string             `json:"font_family,omitempty"`
+	Start      float64            `json:"start"`
+	End        float64            `json:"end"`
+	Text       string             `json:"text"`
+	BeatID     string             `json:"beat_id,omitempty"`
 }
 
 type bgmAsset struct {

@@ -17,7 +17,7 @@ import (
 // 它不会自动渲染，也不会绕过审批。用户确认预览后再调用 render.start。
 
 func generateRun(in requestInput) (any, *himindjsonrpc.Error) {
-	root, err := workspace(in.WorkspaceRoot)
+	root, err := validateProjectLocation(in.WorkspaceRoot)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}

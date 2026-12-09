@@ -1,4 +1,4 @@
-import {readWorkspaceContext, workspaceContextKey} from './utils/workspace-context';
+import {isEditingStage, readWorkspaceContext, workspaceContextKey} from './utils/workspace-context';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Activity,
@@ -9,6 +9,7 @@ import {
   Command,
   Eye,
   Film,
+  FolderKanban,
   FolderOpen,
   GitBranch,
   PanelLeft,
@@ -16,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -23,9 +25,13 @@ import {callCapability, hostInvoke, hosted} from './api/capability';
 import type {Artifact, CatalogOption, ConstraintPayload, CreativeList, CreativeSummary, ProjectDetail, ProjectDurationAudit, ProjectList, ProjectSummary} from './types';
 import type {StudioMode} from './features/timeline/types';
 import {WorkspaceRail} from './features/project-tree';
+import {ProjectLibrary, ProjectLinkDialog, UNFILED_ALBUM, type ProjectLibraryStatus} from './features/project-library';
+import type {ProjectPreviewAction} from './features/project-library-preview';
+import {WorkbenchSettings} from './features/workbench-settings';
 import {PreviewPane} from './features/storyboard';
 import {CodeStoryboardPane, ReviewPane} from './features/review';
 import {StyleLibrary} from './features/style-library';
+import {CreationLibrary} from './features/creation-library';
 import type {AssetReuseContext} from './features/asset-reuse';
 import {CreativeWorkspace, type CreativeSelectionSnapshot} from './features/creative';
 import {isCreativeObjectRef, TIMELINE_FOCUS_EVENT, type CreativeObjectRef, type TimelineFocusDetail} from './features/cross-view-selection';
@@ -34,6 +40,7 @@ import {StoryboardEditor} from './features/storyboard-editor';
 import {PlanPane} from './features/plan';
 import {BriefPane} from './features/brief-pane';
 import {BoardPane} from './features/board-pane';
+import {SoundWorkspace} from './features/sound-workspace';
 import {ContextInspector} from './features/context-inspector';
 import type {WorkspaceSelection} from './features/context-inspector';
 import {TimelineEditor} from './features/timeline-editor';
@@ -111,9 +118,58 @@ export function App() {
   const [workspace, setWorkspace] = useState('');
   const [systemProjectFolder, setSystemProjectFolder] = useState('');
   const [defaultProjectFolder, setDefaultProjectFolder] = useState('');
+  const [projectBrowserList, setProjectBrowserList] = useState<{root: string; list: ProjectList} | null>(null);
+  const [projectBrowserRefresh, setProjectBrowserRefresh] = useState(0);
+  const [projectLibraryRequest, setProjectLibraryRequest] = useState<{root: string; status: ProjectLibraryStatus; error: string}>({root: '', status: 'loading', error: ''});
+  const [libraryOpen, setLibraryOpen] = useState(true);
+  const [previewHandoff, setPreviewHandoff] = useState<{projectId: string; workspace: string; kind: 'review' | 'cover'; artifactId: string; seconds: number} | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState<'edit' | 'create-account' | null>(null);
+  const [linkProject, setLinkProject] = useState<ProjectSummary | null>(null);
+  const [creationAccountId, setCreationAccountId] = useState('');
+  const [creationAlbumId, setCreationAlbumId] = useState('');
+  const browseRoot = defaultProjectFolder;
+  const libraryStatus = projectLibraryRequest.root === browseRoot ? projectLibraryRequest.status : 'loading';
+  const browserList = projectBrowserList?.root === browseRoot ? projectBrowserList.list : null;
+  const accountSpaces = browserList?.accounts || [];
+  const creationAccount = accountSpaces.find(item => item.id === creationAccountId);
+  const creationAlbum = creationAccount?.albums.find(item => item.id === creationAlbumId);
+  const albumFilter = creationAlbum || creationAlbumId === UNFILED_ALBUM ? creationAlbumId : '';
+  const projectRows = new Map<string, ProjectSummary>();
+  for (const item of [...projects, ...(browserList?.items || [])]) {
+    if (item.project_link_state !== 'missing') projectRows.set(JSON.stringify([item.workspace_root, item.id]), item);
+  }
+  const libraryProjects = (browserList?.items || []).filter(item =>
+    (!creationAccount || item.owner_account_id === creationAccount.id) &&
+    (!albumFilter || (albumFilter === UNFILED_ALBUM ? !item.album_id : item.album_id === albumFilter)));
+
+  useEffect(() => {
+    if (!browseRoot) return;
+    let current = true;
+    setProjectLibraryRequest({root: browseRoot, status: 'loading', error: ''});
+    void retryCapacity(() => callCapability<ProjectList>('media.workbench.project.list', {workspace_root: browseRoot, include_library_details: true}), () => current)
+      .then(list => {
+        if (!current || !list) return;
+        setProjectBrowserList({root: browseRoot, list});
+        setProjectLibraryRequest({root: browseRoot, status: 'ready', error: ''});
+      })
+      .catch(reason => {
+        if (current) setProjectLibraryRequest({root: browseRoot, status: 'error', error: reason instanceof Error ? reason.message : String(reason)});
+      });
+    return () => { current = false; };
+  }, [browseRoot, projectBrowserRefresh]);
+
+  async function retryProjectLibrary() {
+    if (browseRoot) {setProjectBrowserRefresh(value => value + 1); return;}
+    setProjectLibraryRequest({root: '', status: 'loading', error: ''});
+    try {
+      const location = await readProjectLocation();
+      setSystemProjectFolder(location.system_path);
+      setDefaultProjectFolder(location.path);
+    } catch (reason) { setProjectLibraryRequest({root: '', status: 'error', error: reason instanceof Error ? reason.message : String(reason)}); }
+  }
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
-  const [timelineSummary, setTimelineSummary] = useState<{projectId: string; hasClips: boolean} | null>(null);
+  const [timelineSummary, setTimelineSummary] = useState<{projectId: string; revision?: number; hasClips: boolean} | null>(null);
   const [constraints, setConstraints] = useState<ConstraintPayload | null>(null);
   const [durationAudit, setDurationAudit] = useState<ProjectDurationAudit | null>(null);
   const [loading, setLoading] = useState(true);
@@ -132,11 +188,12 @@ export function App() {
   const [catalog, setCatalog] = useState<{templates: CatalogOption[]; styles: CatalogOption[]}>({templates: [], styles: []});
   const [leftOpen, setLeftOpen] = useState(true);
   const [compactLayout, setCompactLayout] = useState(() => typeof window === 'undefined' ? false : window.matchMedia('(max-width: 1100px)').matches);
-  const [rightOpen, setRightOpen] = useState(true);
-  const [compactInspectorOpen, setCompactInspectorOpen] = useState(false);
+  const [contextInspectorOpen, setContextInspectorOpen] = useState<boolean | null>(null);
   const [previewSignal, setPreviewSignal] = useState(0);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [stage, setStage] = useState<WorkspaceStage>('brief');
+  const [soundBoard, setSoundBoard] = useState('');
+  const [boardCue, setBoardCue] = useState<{scope: string; id: string} | null>(null);
   const saveUiDiagnostics = useCallback(() => {
     // Capture after the command palette has closed so it does not obscure the target.
     window.setTimeout(() => {
@@ -154,6 +211,7 @@ export function App() {
   }, [workspace, saveUiDiagnostics]);
   const [selection, setSelection] = useState<WorkspaceSelection>({kind: 'project'});
   const [styleLibraryOpen, setStyleLibraryOpen] = useState(false);
+  const [creationLibraryOpen, setCreationLibraryOpen] = useState(false);
   const [creativeOpen, setCreativeOpen] = useState(false);
   const [styleLibraryInitialView, setStyleLibraryInitialView] = useState<'styles' | 'media' | 'candidates'>('styles');
   const [styleLibraryContext, setStyleLibraryContext] = useState<AssetReuseContext | null>(null);
@@ -166,7 +224,11 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!workspace || !selectedId || detail?.project.id !== selectedId || loading) return;
-    try { localStorage.setItem(workspaceContextKey(workspace), JSON.stringify({projectId: selectedId, stage, creativeId: creativeTargetId, creativeOpen})); } catch { /* Context memory is optional; drafts report storage failures separately. */ }
+    try {
+      const previous = readWorkspaceContext(workspace);
+      const editStage = isEditingStage(stage) ? stage : previous.projectId === selectedId ? previous.editStage : undefined;
+      localStorage.setItem(workspaceContextKey(workspace), JSON.stringify({projectId: selectedId, stage, editStage, creativeId: creativeTargetId, creativeOpen}));
+    } catch { /* Context memory is optional; drafts report storage failures separately. */ }
   }, [workspace, selectedId, detail?.project.id, loading, stage, creativeTargetId, creativeOpen]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [taskCenterOpen, setTaskCenterOpen] = useState(false);
@@ -205,8 +267,14 @@ export function App() {
     return () => window.removeEventListener(TIMELINE_FOCUS_EVENT, focusTimelineObject);
   }, [selectedId, navigate]);
   const leftToggleRef = useRef<HTMLButtonElement | null>(null);
+  const inspectorToggleRef = useRef<HTMLButtonElement | null>(null);
+  const contextInspectorRef = useRef<HTMLElement | null>(null);
   const mediaFactsButtonRef = useRef<HTMLButtonElement | null>(null);
   const leftDrawerRef = useRef<HTMLElement | null>(null);
+  const closeContextInspector = useCallback(() => {
+    setContextInspectorOpen(false);
+    requestAnimationFrame(() => inspectorToggleRef.current?.focus());
+  }, []);
 
   const wasNarrow = useRef(false);
   const pendingStageRef = useRef<WorkspaceStage | null>(null);
@@ -216,10 +284,8 @@ export function App() {
       setCompactLayout(query.matches);
       if (query.matches) {
         setLeftOpen(false);
-        setRightOpen(false);
       } else if (wasNarrow.current) {
         setLeftOpen(true);
-        setRightOpen(true);
       }
       wasNarrow.current = query.matches;
     };
@@ -242,8 +308,8 @@ export function App() {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
-      if (compactInspectorOpen) {
-        setCompactInspectorOpen(false);
+      if (contextInspectorOpen === true) {
+        closeContextInspector();
         return;
       }
       if (compactLayout && leftOpen) {
@@ -253,30 +319,47 @@ export function App() {
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [compactInspectorOpen, compactLayout, leftOpen]);
+  }, [closeContextInspector, contextInspectorOpen, compactLayout, leftOpen]);
 
-  const loadProjects = useCallback(async (root: string) => {
+  const projectListRequestRef = useRef(0);
+  const loadProjects = useCallback(async (root: string, openFolder = false) => {
+    const request = ++projectListRequestRef.current;
     if (!root) {
       setProjects([]);
       setSelectedId(null);
       setDetail(null);
       setLoading(false);
-      return;
+      return root;
     }
     setLoading(true);
     setError(null);
     try {
       const list = await retryCapacity(() => callCapability<ProjectList>('media.workbench.project.list', {workspace_root: root}));
-      setProjects(list.items ?? []);
+      if (projectListRequestRef.current !== request) return root;
+      const rows = list.items ?? [];
+      setProjects(rows);
+      const local = rows.filter(project => !project.workspace_root || project.workspace_root === list.workspace_root);
+      if (openFolder) {
+        const preferred = readWorkspaceContext(root).projectId;
+        const target = rows.find(project => project.id === preferred) || local[0] || rows[0];
+        const targetRoot = target?.workspace_root || root;
+        if (targetRoot !== root) {
+          setWorkspace(targetRoot);
+          rememberWorkspace(targetRoot);
+        }
+        setSelectedId(target?.id ?? null);
+        return targetRoot;
+      }
       setSelectedId((current) => {
         const preferred = current || readWorkspaceContext(root).projectId;
-        return preferred && list.items?.some((project) => project.id === preferred) ? preferred : list.items?.[0]?.id ?? null;
+        return preferred && local.some(project => project.id === preferred) ? preferred : local[0]?.id ?? null;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (projectListRequestRef.current === request) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (projectListRequestRef.current === request) setLoading(false);
     }
+    return root;
   }, []);
 
   const loadCreatives = useCallback(async (root: string) => {
@@ -321,8 +404,8 @@ export function App() {
     let cancelled = false;
     setTimelineSummary(null);
     if (!selectedId || !workspace) return;
-    void callCapability<{timeline?: {tracks?: Array<{clips?: unknown[]}>}}>('media.workbench.timeline.get', {workspace_root: workspace, project_id: selectedId})
-      .then((result) => { if (!cancelled) setTimelineSummary({projectId: selectedId, hasClips: Boolean(result.timeline?.tracks?.some((track) => track.clips?.length))}); })
+    void callCapability<{timeline?: {revision: number; tracks?: Array<{clips?: unknown[]}>}}>('media.workbench.timeline.get', {workspace_root: workspace, project_id: selectedId})
+      .then((result) => { if (!cancelled) setTimelineSummary({projectId: selectedId, revision: result.timeline?.revision, hasClips: Boolean(result.timeline?.tracks?.some((track) => track.clips?.length))}); })
       .catch(() => { /* An unreadable timeline must not count as ready. */ });
     return () => { cancelled = true; };
   }, [selectedId, workspace, detail]);
@@ -350,7 +433,10 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const {path, system_path} = await readProjectLocation().catch(() => ({path: '', system_path: ''}));
+      const {path, system_path} = await readProjectLocation().catch(reason => {
+        if (!cancelled) setProjectLibraryRequest({root: '', status: 'error', error: reason instanceof Error ? reason.message : String(reason)});
+        return {path: '', system_path: ''};
+      });
       if (cancelled) return;
       setSystemProjectFolder(system_path);
       setDefaultProjectFolder(path);
@@ -366,7 +452,8 @@ export function App() {
       if (previous.creativeOpen && previous.creativeId) { setCreativeTargetId(previous.creativeId); setCreativeOpen(true); }
       setWorkspace(root);
       rememberWorkspace(root);
-      await Promise.all([loadProjects(root), loadCreatives(root)]);
+      const activeRoot = await loadProjects(root, true);
+      if (!cancelled) await loadCreatives(activeRoot);
     })().catch((err) => {
       if (!cancelled) {
         setError(err instanceof Error ? err.message : String(err));
@@ -453,13 +540,16 @@ export function App() {
     setNotice(null);
     try {
       const picked = await hostInvoke<{path?: string | null}>('pick_workspace_directory');
-      const root = typeof picked?.path === 'string' ? picked.path.trim() : '';
-      if (!root) return;
+      const folder = typeof picked?.path === 'string' ? picked.path.trim() : '';
+      if (!folder) return;
+      const {path: root} = await callCapability<{path: string}>('media.workbench.project.location', {workspace_root: folder});
       await navigate(async () => {
       setWorkspace(root);
       rememberWorkspace(root);
       setSelectedId(null);
-      await Promise.all([loadProjects(root), loadCreatives(root)]);
+      const activeRoot = await loadProjects(root, true);
+      await loadCreatives(activeRoot);
+      setLibraryOpen(false);
       });
     } catch (err) {
       setNotice(friendlyError(err instanceof Error ? err.message : String(err), '打开项目文件夹失败，请重试。'));
@@ -470,17 +560,58 @@ export function App() {
     const location = await callCapability<ProjectLocation>('media.workbench.project.location.set', {workspace_root: path});
     setSystemProjectFolder(location.system_path);
     setDefaultProjectFolder(location.path);
+    setCreationAccountId('');
+    setCreationAlbumId('');
+    setProjectBrowserRefresh(value => value + 1);
+  }
+
+  function openLibraryProject(id: string, folder?: string, action?: ProjectPreviewAction) {
+    const target = folder || workspace;
+    const sameProject = id === selectedId && target === workspace;
+    if (sameProject && !libraryOpen) return;
+    void navigate(() => {
+      const previous = action?.kind === 'continue' ? readWorkspaceContext(target) : null;
+      const lastEditStage = previous?.projectId === id ? previous.editStage : undefined;
+      const next: WorkspaceStage = action?.kind === 'review' ? 'review' : action?.kind === 'cover' ? 'deliver' :
+        action?.kind === 'continue' ? (lastEditStage && lastEditStage !== 'brief' ? lastEditStage : action.hasTimeline ? 'cut' : 'brief') : 'brief';
+      setPreviewHandoff(action && action.kind !== 'continue' ? {
+        projectId: id, workspace: target, kind: action.kind, artifactId: action.artifact.artifact_id, seconds: action.seconds,
+      } : null);
+      if (target !== workspace) {
+        setWorkspace(target);
+        rememberWorkspace(target);
+        void loadCreatives(target);
+      }
+      if (!sameProject) {
+        setDetail(null);
+        pendingStageRef.current = next;
+        setSelectedId(id);
+      }
+      setStage(next);
+      setSelection({kind: 'project'});
+      setContextInspectorOpen(null);
+      setLibraryOpen(false);
+      if (compactLayout) setLeftOpen(false);
+    });
   }
 
   const recipe = detail?.project.recipe;
   const isCode = detail?.project.mode === 'code';
+  const activeHandoff = previewHandoff?.workspace === workspace && previewHandoff.projectId === detail?.project.id ? previewHandoff : null;
   const isStoryboard = recipe?.template_id === 'storyboard';
   const planShots = detail?.plan?.storyboard?.shots ?? [];
   const recipeStoryboard = Array.isArray((recipe?.data as any)?.storyboard) ? (recipe?.data as any).storyboard : [];
+  const boardScope = JSON.stringify([workspace, detail?.project.id]);
+  const soundOpen = soundBoard === boardScope;
+  const selectedCueId = boardCue?.scope === boardScope ? boardCue.id : undefined;
+  const selectBoardCue = (id: string) => setBoardCue({scope: boardScope, id});
   const hasPlan = Boolean(detail?.plan);
+  const visibleStages = useMemo(() => isCode && !hasPlan ? STAGE_ORDER.filter(value => value !== 'plan') : STAGE_ORDER, [isCode, hasPlan]);
   const hasBoard = Boolean(detail && (isCode || isStoryboard || planShots.length || recipeStoryboard.length || detail.storyboard));
   const hasPreview = detail?.project.preview_status === 'ready' || (detail?.artifacts ?? []).some((item) => item.kind.startsWith('preview/'));
-  const hasVideo = videoArtifacts(detail?.artifacts ?? []).length > 0;
+  const currentTimeline = detail && timelineSummary?.projectId === detail.project.id ? timelineSummary : null;
+  const hasCurrentVideo = currentTimeline?.revision !== undefined && videoArtifacts(detail?.artifacts ?? [])
+    .some(artifact => artifact.ready !== false && artifact.lineage?.timeline_revision === currentTimeline.revision);
   const currentDurationAudit = scopedDurationAudit(durationAudit, detail?.project.id);
   const durationConflict = currentDurationAudit?.state === 'conflict';
 
@@ -497,9 +628,9 @@ export function App() {
     brief: Boolean(detail?.plan?.brief || detail?.project.source_creative_id || recipe),
     plan: hasPlan,
     board: hasBoard,
-    cut: timelineSummary?.projectId === detail?.project.id && timelineSummary?.hasClips === true,
+    cut: currentTimeline?.hasClips === true,
     review: hasPreview,
-    deliver: hasVideo,
+    deliver: hasCurrentVideo,
   };
 
   useEffect(() => {
@@ -510,9 +641,14 @@ export function App() {
   }, [currentDurationAudit?.reason, durationConflict, stage]);
   const activeTasks = detail?.jobs?.filter(isActiveProductionJob).length ?? 0;
   const creativeProjectDetail = scopedCreativeProject(detail, creativeTargetId, creativeSelection);
-  const compactInspector = compactLayout && compactInspectorOpen && (selection.kind === 'asset' || selection.kind === 'project');
-  const compactProjectInspector = compactLayout && selection.kind === 'project' && compactInspector;
-  const showContextInspector = (compactLayout ? compactInspector : rightOpen) && (stage !== 'cut' && stage !== 'deliver' && stage !== 'review' || selection.kind === 'asset');
+  const defaultInspectorOpen = !compactLayout && (stage === 'brief' || stage === 'plan' || (stage === 'board' && !isCode));
+  const showContextInspector = Boolean(detail) && (contextInspectorOpen ?? defaultInspectorOpen);
+  const compactInspector = compactLayout && showContextInspector;
+  const inspectorLabel = selection.kind === 'asset' ? (isDeliveryArtifact(selection.artifact) ? '成片属性' : '素材属性') : selection.kind === 'shot' ? '镜头属性' : '项目属性';
+  function openContextInspector() {
+    setContextInspectorOpen(true);
+    if (compactLayout) requestAnimationFrame(() => contextInspectorRef.current?.focus());
+  }
 
   function closeLeftDrawer() {
     setLeftOpen(false);
@@ -532,6 +668,7 @@ export function App() {
     if (next === stage) return;
     void navigate(() => {
     setStage(next);
+    setContextInspectorOpen(null);
     setPreviewOpen(false);
     setSelection({kind: 'project'});
     });
@@ -542,7 +679,7 @@ export function App() {
     if (!artifact) return;
     void navigate(() => {
       setTaskCenterOpen(false); setCreativeOpen(false); setStage('deliver');
-      setSelection({kind: 'asset', artifact}); setCompactInspectorOpen(false);
+      setSelection({kind: 'asset', artifact}); setContextInspectorOpen(false);
       if (compactLayout) setLeftOpen(false);
     });
   };
@@ -565,18 +702,12 @@ export function App() {
   }, [detail?.project.source_creative_id, selectedId, navigate]);
 
   const newProject = useCallback(() => {
-    void navigate(async () => {
-      try {
-        const location = await readProjectLocation();
-        setSystemProjectFolder(location.system_path);
-        setDefaultProjectFolder(location.path);
-      } catch (err) {
-        setDefaultProjectFolder('');
-        setNotice(err instanceof Error ? err.message : String(err));
-      }
-      setDialogOpen(true);
-    });
-  }, [navigate]);
+    if (libraryStatus !== 'ready') {
+      setNotice(libraryStatus === 'loading' ? '正在读取项目库，请稍后再试。' : '项目库读取失败，请返回项目库重试。');
+      return;
+    }
+    void navigate(() => setDialogOpen(true));
+  }, [navigate, libraryStatus]);
   const openShotFromTask = (shotId: string, action?: ShotJobQueueItem['action']) => {
     void navigate(() => {
       suppressTaskFocusRestoreRef.current = true;
@@ -606,7 +737,7 @@ export function App() {
   const closeTaskCenter = useCallback(() => setTaskCenterOpen(false), []);
 
   const commands = useMemo<CommandItem[]>(() => {
-    const stageCommands = STAGE_ORDER.map((value): CommandItem => ({
+    const stageCommands = visibleStages.map((value): CommandItem => ({
       id: `stage-${value}`,
       label: `前往${STAGE_LABELS[value]}阶段`,
       keywords: `${value} ${STAGE_LABELS[value]}`,
@@ -619,12 +750,13 @@ export function App() {
       {id: 'preview', label: '预览当前项目', keywords: '播放 预览 preview', disabled: !detail, reason: !detail ? '请先选择项目' : undefined, run: openPreview},
       {id: 'creative', label: '打开创作稿', keywords: '创作稿 需求 脚本 分镜', disabled: !workspace, reason: !workspace ? '请先绑定工作区' : undefined, run: () => openCreative()},
       {id: 'style', label: '打开资产库', keywords: '资产 样式 style asset', disabled: !workspace, reason: !workspace ? '请先绑定工作区' : undefined, run: () => setStyleLibraryOpen(true)},
+      {id: 'creation-library', label: '打开创作库', keywords: '项目模板 项目风格 镜头模板', run: () => setCreationLibraryOpen(true)},
       {id: 'new', label: '新建项目', keywords: 'create project', shortcut: 'N', run: newProject},
       {id: 'tasks', label: '打开任务中心', keywords: 'job render qa task', disabled: !detail, reason: !detail ? '请先选择项目' : undefined, run: () => setTaskCenterOpen(true)},
       {id: 'panels', label: leftOpen ? '收起项目与素材' : '打开项目与素材', keywords: '项目 切换 创作稿 素材 成片 panel left rail', run: () => setLeftOpen((value) => !value)},
       {id: 'ui-diagnostics', label: '保存界面诊断', keywords: '支持 布局 几何 diagnostics', shortcut: 'Ctrl+Alt+Shift+D', disabled: !workspace, run: saveUiDiagnostics},
     ];
-  }, [creativeOpen, detail, goStage, leftOpen, openCreative, openPreview, stageAvailability, workspace, newProject, saveUiDiagnostics]);
+  }, [creativeOpen, detail, goStage, leftOpen, openCreative, openPreview, stageAvailability, visibleStages, workspace, newProject, saveUiDiagnostics]);
 
   if (creativeOpen) {
     return (
@@ -667,7 +799,7 @@ export function App() {
             }}
           />
         </main>
-        <StatusBar detail={creativeProjectDetail} hosted={hosted} stageDone={stageDone} contextLabel={!creativeProjectDetail ? '创作稿' : undefined} />
+        <StatusBar detail={creativeProjectDetail} hosted={hosted} timelineRevision={creativeProjectDetail?.project.id === currentTimeline?.projectId ? currentTimeline?.revision : undefined} contextLabel={!creativeProjectDetail ? '创作稿' : undefined} />
         <CommandPalette open={commandOpen} commands={commands} onClose={closeCommand} />
         {styleLibraryOpen ? (
           <StyleLibrary
@@ -690,7 +822,7 @@ export function App() {
   }
 
   return (
-    <div className="workbench-shell grid h-full min-h-0 min-w-0" style={{gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: '96px 1fr 28px'}}>
+    <div className="workbench-shell grid h-full min-h-0 min-w-0" data-stage={libraryOpen ? 'library' : stage} style={{gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: libraryOpen ? '48px minmax(0, 1fr) 28px' : '96px minmax(0, 1fr) 28px'}}>
       <h1 className="sr-only">自媒体创作台</h1>
       <div className="workbench-topbar">
       <GlobalHeader
@@ -699,25 +831,34 @@ export function App() {
         sourceCreativeRevision={creatives.find((item) => item.id === detail?.project.source_creative_id)?.revision}
         activeTasks={activeTasks}
         onChooseWorkspace={() => void chooseWorkspace()}
+        libraryOpen={libraryOpen}
+        onOpenLibrary={() => void navigate(() => {
+          if (!libraryOpen) setProjectBrowserRefresh(value => value + 1);
+          setLibraryOpen(true);
+          setLeftOpen(false);
+        })}
+        onOpenSettings={() => setSettingsOpen('edit')}
+        onOpenCreationLibrary={() => setCreationLibraryOpen(true)}
         leftOpen={leftOpen}
         leftToggleRef={leftToggleRef}
         onToggleLeft={toggleLeftDrawer}
         onOpenCommand={() => setCommandOpen(true)}
         onOpenTasks={() => setTaskCenterOpen(true)}
         onNewProject={newProject}
-        onRefresh={() => { void refreshDetail(); void loadProjects(workspace); void loadCreatives(workspace); }}
+        onRefresh={() => { void refreshDetail(); void loadProjects(workspace); void loadCreatives(workspace); setProjectBrowserRefresh(value => value + 1); }}
         onOpenCreative={() => openCreative()}
       />
-          <div className="workbench-stagebar" role="navigation" aria-label="创作流程">
+          {!libraryOpen ? <div className="workbench-stagebar" role="navigation" aria-label="创作流程">
             <span className="workbench-stagebar-label">创作流程</span>
             {detail ? <button type="button" className="workbench-stagebar-compact-facts btn btn-ghost h-7 shrink-0 px-2" data-testid="media-facts-compact-open" aria-label="打开统一媒体事实" title="打开统一媒体事实" onClick={() => { setMediaFactsOpen(true); if (selectedId && workspace) void loadMediaFacts(selectedId, workspace); }}><GitBranch size={11} />{mediaFacts ? <span className="text-[9px]" style={{color: mediaFacts.state === 'blocked' ? 'var(--err)' : mediaFacts.state === 'attention' ? 'var(--warn)' : 'var(--ok)'}}>{mediaFactStateLabel(mediaFacts)}</span> : null}</button> : null}
-            {STAGE_ORDER.map((value, index) => {
+            {visibleStages.map((value, index) => {
               const availability = stageAvailability[value];
               return (
                 <button
                   key={value}
                   type="button"
                   className="workbench-stage"
+                  aria-current={stage === value ? 'step' : undefined}
                   data-active={stage === value}
                   data-done={stageDone[value]}
                   disabled={!availability.available}
@@ -731,41 +872,61 @@ export function App() {
             <div className="ml-auto flex items-center gap-2 pl-3">
               {detail ? <button ref={mediaFactsButtonRef} type="button" className="btn btn-ghost h-7 shrink-0 px-2" data-testid="media-facts-open" data-state={mediaFacts?.state || 'idle'} title="查看短剧、剪辑、代码动画共享的项目事实" onClick={() => { setMediaFactsOpen(true); if (selectedId && workspace) void loadMediaFacts(selectedId, workspace); }}><GitBranch size={11} /><span className="media-facts-trigger-label">媒体事实</span>{mediaFacts ? <span className="text-[9px]" style={{color: mediaFacts.state === 'blocked' ? 'var(--err)' : mediaFacts.state === 'attention' ? 'var(--warn)' : 'var(--ok)'}}>{mediaFactStateLabel(mediaFacts)}</span> : null}</button> : null}
               {stage === 'cut' ? <button type="button" className="btn btn-ghost" onClick={openPreview}><Eye size={11} />预览</button> : null}
-              {compactLayout && selection.kind === 'project' && detail && !compactProjectInspector ? <button type="button" className="icon-btn" aria-label="查看项目属性" title="查看项目属性" data-open-project-inspector onClick={() => setCompactInspectorOpen(true)}><PanelRightOpen size={13} /></button> : null}
-              {compactLayout && selection.kind === 'asset' && !compactInspector ? <button type="button" className="icon-btn" aria-label={selection.artifact.kind.startsWith('video/') ? '查看成片属性' : '查看素材属性'} title={selection.artifact.kind.startsWith('video/') ? '查看成片属性' : '查看素材属性'} onClick={() => setCompactInspectorOpen(true)}><PanelRightOpen size={13} /></button> : null}
+              {detail ? <button ref={inspectorToggleRef} type="button" className="icon-btn" aria-label={(showContextInspector ? '关闭' : '查看') + inspectorLabel} title={(showContextInspector ? '关闭' : '查看') + inspectorLabel}
+                aria-expanded={showContextInspector} aria-controls="workbench-context-inspector" onClick={showContextInspector ? closeContextInspector : openContextInspector}><PanelRightOpen size={14} /></button> : null}
             </div>
-          </div>
+          </div> : null}
       </div>
 
+      <ProjectLibrary active={libraryOpen} root={browseRoot} accounts={accountSpaces} accountId={creationAccount?.id || ''} albumId={albumFilter} projects={libraryProjects}
+        status={libraryStatus} error={projectLibraryRequest.error} onRetry={() => void retryProjectLibrary()}
+        onAccount={id => {setCreationAccountId(id); setCreationAlbumId('');}} onAlbum={setCreationAlbumId}
+        onOpen={(item, action) => openLibraryProject(item.id, item.workspace_root, action)} onNew={newProject}
+        onCreateAccount={() => setSettingsOpen('create-account')} onManage={() => setSettingsOpen('edit')} onLink={setLinkProject}
+        onRemoved={(item, kind) => {
+          const other = (project: ProjectSummary) => project.workspace_root !== item.workspace_root || project.id !== item.id;
+          setProjectBrowserList(current => current?.root === browseRoot ? {...current, list: {...current.list, items: current.list.items.filter(other)}} : current);
+          if (kind !== 'link') {
+            setProjects(current => current.filter(other));
+            if (workspace === item.workspace_root && (kind === 'folder' || selectedId === item.id)) {
+              ++projectListRequestRef.current;
+              setLoading(false);
+              setSelectedId(null);
+              setDetail(null);
+              setPreviewHandoff(null);
+              if (kind === 'folder') {
+                setProjects([]);
+                setWorkspace(browseRoot);
+                rememberWorkspace(browseRoot);
+              }
+            }
+          }
+          setProjectBrowserRefresh(value => value + 1);
+        }} />
+      {!libraryOpen ?
       <div className="workbench-main-grid grid min-h-0 min-w-0" style={{gridTemplateColumns: `${leftOpen ? 248 : 0}px minmax(0, 1fr) ${showContextInspector && !compactLayout ? 304 : 0}px`}}>
         {compactLayout && leftOpen ? <button type="button" className="workbench-rail-backdrop" aria-label="关闭项目与素材" onClick={closeLeftDrawer} /> : null}
         <aside ref={leftDrawerRef} id="workbench-left-rail" data-open={leftOpen} data-compact={compactLayout} aria-label="项目与素材" tabIndex={compactLayout ? -1 : undefined} className="min-h-0 overflow-hidden" style={{borderRight: leftOpen ? '1px solid var(--line)' : 'none', background: 'var(--ink-900)'}}>
           {leftOpen ? (
             <WorkspaceRail
-              projects={projects}
+              projects={[...projectRows.values()]}
               creatives={creatives}
               artifacts={detail?.artifacts ?? []}
               selectedId={selectedId}
+              selectedWorkspace={workspace}
               selectedCreativeId={selection.kind === 'creative' ? selection.creative.id : null}
               selectedArtifactId={selection.kind === 'asset' ? selection.artifact.artifact_id : null}
               query={query}
               onQuery={setQuery}
               loading={loading}
-              onSelectProject={(id) => {
-                if (id === selectedId) return;
-                void navigate(() => {
-                setSelectedId(id);
-                setStage('brief');
-                setSelection({kind: 'project'});
-                });
-              }}
+              onSelectProject={openLibraryProject}
               onOpenCreative={openCreative}
               onSelectArtifact={(artifact: Artifact) => {
                 void navigate(() => {
                 setSelection({kind: 'asset', artifact});
-                setCompactInspectorOpen(true);
+                openContextInspector();
                 if (compactLayout) setLeftOpen(false);
-                if (isDeliveryArtifact(artifact)) { setStage('deliver'); setCompactInspectorOpen(false); }
+                if (isDeliveryArtifact(artifact)) { setStage('deliver'); setContextInspectorOpen(false); }
                 else if (artifact.kind.startsWith('preview/')) setStage('review');
                 });
               }}
@@ -782,7 +943,7 @@ export function App() {
             <div className="duration-audit-banner" role="alert" data-duration-audit="conflict">
               <AlertTriangle size={13} />
               <span className="min-w-0 flex-1">{currentDurationAudit?.reason}</span>
-              <button type="button" className="btn btn-ghost shrink-0" onClick={() => detail?.project.source_creative_id ? openCreative() : setCompactInspectorOpen(true)}>
+              <button type="button" className="btn btn-ghost shrink-0" onClick={() => detail?.project.source_creative_id ? openCreative() : openContextInspector()}>
                 {detail?.project.source_creative_id ? '打开创作稿' : '查看项目属性'}
               </button>
             </div>
@@ -807,7 +968,24 @@ export function App() {
             ) : stage === 'plan' ? (
               <PlanPane plan={detail.plan} selectedShotIndex={selection.kind === 'shot' ? selection.index : null} onSelectShot={selectShot} onContinue={() => hasBoard ? goStage('board') : openCreative()} />
             ) : stage === 'board' ? (
-              isCode ? <div className="flex h-full flex-col"><div className="flex items-center justify-end border-b px-3 py-2" style={{borderColor: 'var(--line)', background: 'var(--ink-900)'}}><button type="button" className="btn btn-primary" onClick={() => goStage('cut')}>进入剪辑<ArrowRight size={11} /></button></div><div className="min-h-0 flex-1"><CodeStoryboardPane storyboard={detail.storyboard} /></div></div> : isStoryboard ? (
+              <div className="flex h-full min-h-0 flex-col">
+                <div className="sound-board-tabs" role="group" aria-label="分镜工作区">
+                  <button type="button" className="btn" aria-pressed={!soundOpen} onClick={() => { if (soundOpen) void navigate(() => setSoundBoard('')); }}>画面</button>
+                  <button type="button" className="btn" aria-pressed={soundOpen} onClick={() => { if (!soundOpen) void navigate(() => setSoundBoard(boardScope)); }}>声音</button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-hidden">
+              {soundOpen ? <SoundWorkspace key={boardScope} workspace={workspace} detail={detail}
+                shots={recipeStoryboard.length ? recipeStoryboard : planShots} selectedCueId={selectedCueId} onCueChange={selectBoardCue} onCut={() => goStage('cut')} /> :
+              isCode ? (
+                <div className="flex h-full flex-col">
+                  <div className="flex items-center justify-end border-b px-3 py-2" style={{borderColor: 'var(--line)', background: 'var(--ink-900)'}}>
+                    <button type="button" className="btn btn-primary" onClick={() => goStage('cut')}>进入剪辑<ArrowRight size={11} /></button>
+                  </div>
+                  <div className="min-h-0 flex-1">
+                    <CodeStoryboardPane key={boardScope} storyboard={detail.storyboard} selectedCueId={selectedCueId} onCueChange={selectBoardCue} />
+                  </div>
+                </div>
+              ) : isStoryboard ? (
                 <StoryboardEditor
                   key={detail.project.id}
                   detail={detail}
@@ -817,7 +995,9 @@ export function App() {
                   onSaved={async () => { await refreshDetail(); await loadProjects(workspace); }}
                   onPreview={openPreview}
                 />
-              ) : <BoardPane shots={planShots} selectedIndex={selection.kind === 'shot' ? selection.index : null} onSelect={selectShot} onContinue={() => goStage('cut')} />
+              ) : <BoardPane shots={planShots} selectedIndex={selection.kind === 'shot' ? selection.index : null} onSelect={selectShot} onContinue={() => goStage('cut')} />}
+                </div>
+              </div>
             ) : stage === 'review' ? (
               <ReviewPane
                 project={detail.project}
@@ -825,18 +1005,23 @@ export function App() {
                 artifacts={detail.artifacts ?? []}
                 feedback={detail.feedback ?? []}
                 generateSignal={previewSignal}
+                initialCandidate={activeHandoff?.kind === 'review' ? activeHandoff : undefined}
+                onExport={() => goStage('deliver')}
                 onRefresh={async () => { await refreshDetail(); await loadProjects(workspace); }}
               />
             ) : (
               <TimelineEditor
-                key={`${detail.project.id}-timeline`}
+                key={JSON.stringify([workspace, detail.project.id])}
                 workspace={workspace}
                 projectId={detail.project.id}
                 projectName={detail.project.name}
-                deliveryCandidateId={selection.kind === 'asset' && isDeliveryArtifact(selection.artifact) ? selection.artifact.artifact_id : ''}
+                defaultDeliveryPreset={detail.project.default_delivery_preset}
+                deliveryCandidateId={activeHandoff?.kind === 'cover' && stage === 'deliver' ? activeHandoff.artifactId : selection.kind === 'asset' && isDeliveryArtifact(selection.artifact) ? selection.artifact.artifact_id : ''}
+                initialDeliverySection={activeHandoff?.kind === 'cover' && stage === 'deliver' ? 'cover' : 'settings'}
                 artifacts={detail.artifacts ?? []}
                 durationConflictReason={durationConflict ? currentDurationAudit?.reason : ''}
                 onSaved={refreshDetail}
+                onReview={() => goStage('review')}
                 active
                 focusObject={timelineFocusObject}
                 onFocusConsumed={() => setTimelineFocusObject(null)}
@@ -850,8 +1035,8 @@ export function App() {
           </div>
         </main>
 
-        {compactInspector ? <button type="button" className="workbench-inspector-backdrop" aria-label={selection.kind === 'asset' ? '关闭素材属性' : '关闭项目属性'} onClick={() => setCompactInspectorOpen(false)} /> : null}
-        <aside data-open={showContextInspector} data-compact={compactInspector} aria-label={selection.kind === 'asset' ? '素材属性' : '项目属性'} className="workbench-inspector min-h-0 overflow-hidden" style={{borderLeft: showContextInspector ? '1px solid var(--line)' : 'none', background: 'var(--ink-900)'}}>
+        {compactInspector ? <button type="button" className="workbench-inspector-backdrop" tabIndex={-1} aria-label={'关闭' + inspectorLabel} onClick={closeContextInspector} /> : null}
+        <aside ref={contextInspectorRef} id="workbench-context-inspector" data-open={showContextInspector} data-compact={compactInspector} tabIndex={compactInspector ? -1 : undefined} aria-label={inspectorLabel} className="workbench-inspector min-h-0 overflow-hidden" style={{borderLeft: showContextInspector ? '1px solid var(--line)' : 'none', background: 'var(--ink-900)'}}>
           {showContextInspector ? (
             <ContextInspector
               detail={detail}
@@ -862,13 +1047,26 @@ export function App() {
               currentCreative={detail?.project.source_creative_id ? creatives.find((item) => item.id === detail.project.source_creative_id) ?? null : null}
               onOpenCreative={() => openCreative(creatives.find((item) => item.id === detail?.project.source_creative_id))}
               compact={compactInspector}
-              onClose={() => setCompactInspectorOpen(false)}
+              onClose={closeContextInspector}
             />
           ) : null}
         </aside>
-      </div>
+      </div> : null}
 
-      <StatusBar detail={detail} hosted={hosted} stageDone={stageDone} />
+      <StatusBar detail={libraryOpen ? null : detail} hosted={hosted} timelineRevision={libraryOpen ? undefined : currentTimeline?.revision} contextLabel={libraryOpen ? '项目库' : undefined} />
+
+      {settingsOpen ? <WorkbenchSettings root={browseRoot} systemRoot={systemProjectFolder} accounts={accountSpaces}
+        initialAccount={creationAccountId} initialAlbum={creationAlbum?.id || ''} createAccount={settingsOpen === 'create-account'}
+        onSaved={accounts => {
+          setProjectBrowserList(current => current?.root === browseRoot ? {...current, list: {...current.list, accounts}} : current);
+          setProjectBrowserRefresh(value => value + 1);
+        }} onRootChange={changeDefaultProjectFolder} onClose={() => setSettingsOpen(null)} /> : null}
+      {linkProject ? <ProjectLinkDialog project={linkProject} root={browseRoot} accounts={accountSpaces}
+        onClose={() => setLinkProject(null)} onSaved={() => {
+          setLinkProject(null);
+          setProjectBrowserRefresh(value => value + 1);
+          setNotice('工程入口已保存');
+        }} /> : null}
 
       <MediaFactsPanel
         open={mediaFactsOpen}
@@ -904,11 +1102,21 @@ export function App() {
         />
       ) : null}
 
+      {creationLibraryOpen ? <CreationLibrary workspace={workspace || defaultProjectFolder} onClose={() => setCreationLibraryOpen(false)} onSaved={(created) => {
+        const folder = workspace || defaultProjectFolder;
+        setWorkspace(folder);
+        rememberWorkspace(folder);
+        setCreativeTargetId(created.id);
+        setCreativeOpen(true);
+        void loadCreatives(folder);
+      }} /> : null}
+
       <CreateDialog
         open={dialogOpen}
-        projectFolder={defaultProjectFolder}
-        systemProjectFolder={systemProjectFolder}
-        onChangeProjectFolder={changeDefaultProjectFolder}
+        libraryRoot={defaultProjectFolder}
+        accounts={accountSpaces}
+        initialAccount={creationAccount?.id || ''}
+        initialAlbum={creationAlbum?.id || ''}
         templates={catalog.templates}
         styles={catalog.styles}
         onClose={() => setDialogOpen(false)}
@@ -923,11 +1131,13 @@ export function App() {
         }}
         onCreated={(id, folder, initialStage) => {
           setWorkspace(folder);
+          setLibraryOpen(false);
           rememberWorkspace(folder);
           pendingStageRef.current = initialStage || 'brief';
           setSelectedId(id);
           void loadProjects(folder);
           void loadCreatives(folder);
+          setProjectBrowserRefresh(value => value + 1);
         }}
       />
 
@@ -981,6 +1191,10 @@ function GlobalHeader({
   leftOpen,
   leftToggleRef,
   onChooseWorkspace,
+  libraryOpen,
+  onOpenLibrary,
+  onOpenCreationLibrary,
+  onOpenSettings,
   onToggleLeft,
   onOpenCommand,
   onOpenTasks,
@@ -995,6 +1209,10 @@ function GlobalHeader({
   leftOpen: boolean;
   leftToggleRef: { current: HTMLButtonElement | null };
   onChooseWorkspace: () => void;
+  libraryOpen: boolean;
+  onOpenLibrary: () => void;
+  onOpenCreationLibrary: () => void;
+  onOpenSettings: () => void;
   onToggleLeft: () => void;
   onOpenCommand: () => void;
   onOpenTasks: () => void;
@@ -1004,15 +1222,17 @@ function GlobalHeader({
 }) {
   return (
     <header className="workbench-global-header flex items-center gap-3 px-3" aria-label="项目工具栏">
+      <button type="button" className="btn btn-ghost" aria-label="项目库" aria-current={libraryOpen ? 'page' : undefined} title="项目库" onClick={onOpenLibrary}><FolderKanban size={15} /><span className="hidden sm:inline">项目库</span></button>
+      <button type="button" className="btn btn-ghost" onClick={onOpenCreationLibrary}><BookOpen size={14} />创作库</button>
       <button className="btn btn-ghost workbench-workspace-button" type="button" onClick={onChooseWorkspace} aria-label={workspace ? `打开项目文件夹 · 当前为${workspaceName(workspace)}` : '打开项目文件夹'} title={workspace ? `当前项目文件夹 · ${workspace}` : '打开已有项目所在的文件夹'}>
         <FolderOpen size={14} /><span>项目文件夹</span><span className="workbench-workspace-name">{workspace ? workspaceName(workspace) : ''}</span>
       </button>
-      <button ref={leftToggleRef} type="button" className="btn btn-ghost workbench-projects-button" data-active={leftOpen} aria-label={leftOpen ? '收起项目与素材' : '打开项目与素材'} aria-expanded={leftOpen} aria-controls="workbench-left-rail" onClick={onToggleLeft} title="切换项目、创作稿，查看当前项目的素材与成片"><PanelLeft size={14} /><span>项目与素材</span></button>
-      <nav className="workspace-breadcrumb" aria-label="当前位置">
+      {!libraryOpen ? <button ref={leftToggleRef} type="button" className="btn btn-ghost workbench-projects-button" data-active={leftOpen} aria-label={leftOpen ? '收起项目与素材' : '打开项目与素材'} aria-expanded={leftOpen} aria-controls="workbench-left-rail" onClick={onToggleLeft} title="切换项目、创作稿，查看当前项目的素材与成片"><PanelLeft size={14} /><span>项目与素材</span></button> : null}
+      {!libraryOpen ? <nav className="workspace-breadcrumb" aria-label="当前位置">
         <span className="workbench-context-label">项目</span>
         <strong className="breadcrumb-project" title={project ? `${project.name} · 项目第 ${project.revision} 版` : '在项目与素材中选择项目'}>{project?.name || '未选择项目'}</strong>
-      </nav>
-      {project?.source_creative_id ? (
+      </nav> : null}
+      {!libraryOpen && project?.source_creative_id ? (
         <div className="header-creative-source" role="group" aria-label="来源创作稿" data-testid="project-source-navigation">
           <span className="header-source-applied" data-testid="project-applied-creative-version"><GitBranch size={12} />{project.source_creative_revision ? `已应用第 ${project.source_creative_revision} 版` : '应用版本未记录'}</span>
           <button type="button" className="btn btn-ghost" title="打开当前创作稿；打开后不会自动应用到项目" onClick={onOpenCreative}>打开创作稿{sourceCreativeRevision ? ` · 第 ${sourceCreativeRevision} 版` : ''}</button>
@@ -1022,7 +1242,8 @@ function GlobalHeader({
         <button type="button" className="btn btn-ghost header-action-secondary" onClick={onRefresh} title="刷新"><RefreshCw size={12} /><span className="hidden xl:inline">刷新</span></button>
         <button type="button" className="btn btn-ghost header-action-search" onClick={onOpenCommand} title="搜索与操作 Ctrl+K"><Search size={12} /><span>搜索命令</span></button>
         <button type="button" className="btn btn-ghost" onClick={onOpenTasks} title="任务中心"><Activity size={12} /><span className="hidden lg:inline">任务</span>{activeTasks ? <span className="badge badge-warn">{activeTasks}</span> : null}</button>
-        <button type="button" className="btn" aria-label="新建项目" title="新建项目" onClick={onNewProject}><Plus size={12} /><span className="hidden md:inline">新建项目</span></button>
+        {!libraryOpen ? <button type="button" className="btn" aria-label="新建项目" title="新建项目" onClick={onNewProject}><Plus size={12} /><span className="hidden md:inline">新建项目</span></button> : null}
+        <button type="button" className="btn btn-ghost" aria-label="创作台设置" title="创作台设置" onClick={onOpenSettings}><Settings size={15} /><span className="hidden lg:inline">创作台设置</span></button>
         <ThemeToggle />
       </div>
     </header>

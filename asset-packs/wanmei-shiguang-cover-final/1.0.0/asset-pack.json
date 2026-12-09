@@ -1,0 +1,18 @@
+{
+  "schema": "himind.asset-pack.v1",
+  "id": "wanmei-shiguang-cover-final",
+  "version": "1.0.0",
+  "name": "皖美拾光 · 中英联署原版",
+  "description": "3:4 品牌封面。沿用 D 盘定稿的左上中英署名、红色竖线、宋体白金标题和右下行刀手刻印章。",
+  "license": "LicenseRef-Brand-Assets",
+  "attribution": "版式与印章来源：D_最终定稿_中英联署。Noto 字体为 SIL Open Font License。",
+  "resources": [
+    {"id":"cover-layout","type":"template","path":"cover.html","role":"cover-layout","runtime":"browser-html","format":"html","mime":"text/html"},
+    {"id":"fonts","type":"font","path":"fonts","role":"typography"},
+    {"id":"seal","type":"image","path":"seal.png","role":"brand-mark","mime":"image/png"},
+    {"id":"preview","type":"image","path":"preview.jpg","role":"preview","mime":"image/jpeg"},
+    {"id":"readme","type":"document","path":"README.md","role":"documentation"}
+  ],
+  "permissions": {"network":{"mode":"none","allow":[]}},
+  "tags": ["cover","brand","3:4","wanmei-shiguang"]
+}

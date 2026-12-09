@@ -90,7 +90,11 @@ func probeMediaRef(root, id, relativePath string) (timelineMediaRef, error) {
 	if err != nil {
 		return timelineMediaRef{}, err
 	}
-	ref := timelineMediaRefFromProbe(id, relativePath, probe)
+	relative, err := filepath.Rel(root, path)
+	if err != nil {
+		return timelineMediaRef{}, err
+	}
+	ref := timelineMediaRefFromProbe(id, relative, probe)
 	if hash, hashErr := fileSHA256(path); hashErr == nil {
 		ref.SHA256 = hash
 	}

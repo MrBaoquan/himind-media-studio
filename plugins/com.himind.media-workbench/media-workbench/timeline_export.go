@@ -63,8 +63,11 @@ func timelineExportOrPreview(in requestInput, frame *int, interval *timelinePrev
 	if videoTrack == nil {
 		return nil, himindjsonrpc.InvalidParams("timeline has no non-empty video track")
 	}
-	clips := append([]timelineClip(nil), videoTrack.Clips...)
-	sort.SliceStable(clips, func(left, right int) bool { return clips[left].StartFrame < clips[right].StartFrame })
+	clips := orderedPictureClips(videoTrack)
+	transitionPlan, transitionBlockers := videoCutTransitionPlan(doc, clips)
+	if len(transitionBlockers) > 0 {
+		return map[string]any{"state": "blocked", "ok": false, "blockers": transitionBlockers}, nil
+	}
 	num := doc.Timebase.Num
 	if num <= 0 {
 		num = 30
@@ -93,11 +96,12 @@ func timelineExportOrPreview(in requestInput, frame *int, interval *timelinePrev
 		preset = deliveryPresetByID("master")
 	}
 	targetWidth, targetHeight := deliveryDimensions(preset, doc.Canvas)
+	canvasWidth, canvasHeight := deliveryDimensions(deliveryPresetByID("master"), doc.Canvas)
 	args := []string{"-hide_banner", "-loglevel", "error"}
 	filterParts := make([]string, 0)
 	videoInputCount := 0
 	videoLabels := make([]string, 0, len(clips))
-	for _, clip := range clips {
+	for i, clip := range clips {
 		mediaPath := strings.TrimSpace(in.MediaPaths[clip.MediaID])
 		if mediaPath == "" {
 			return nil, himindjsonrpc.InvalidParams("media_paths missing for " + clip.MediaID)
@@ -106,14 +110,16 @@ func timelineExportOrPreview(in requestInput, frame *int, interval *timelinePrev
 		if pathErr != nil {
 			return nil, himindjsonrpc.InvalidParams("media_paths: " + pathErr.Error())
 		}
-		start := float64(clip.SourceInFrame) * float64(den) / float64(num)
-		duration := float64(clip.DurationFrames) * float64(den) / float64(num)
-		sourceFrames := clip.SourceOutFrame - clip.SourceInFrame
+		isImage := isImagePath(resolvedMedia)
+		before, after := transitionPlan[i].before, transitionPlan[i+1].after
+		renderClip := extendVideoTransitionClip(clip, before, after, isImage)
+		start := float64(renderClip.SourceInFrame) * float64(den) / float64(num)
+		duration := float64(renderClip.DurationFrames) * float64(den) / float64(num)
+		sourceFrames := renderClip.SourceOutFrame - renderClip.SourceInFrame
 		if sourceFrames <= 0 {
 			sourceFrames = clip.DurationFrames
 		}
 		sourceDuration := float64(sourceFrames) * float64(den) / float64(num)
-		isImage := isImagePath(resolvedMedia)
 		inputRate := fmt.Sprintf("%d/%d", num, den)
 		if isImage {
 			args = append(args, "-loop", "1", "-r", inputRate, "-t", fmt.Sprintf("%.6f", duration), "-i", resolvedMedia)
@@ -123,11 +129,11 @@ func timelineExportOrPreview(in requestInput, frame *int, interval *timelinePrev
 			args = append(args, "-ss", fmt.Sprintf("%.6f", start), "-t", fmt.Sprintf("%.6f", sourceDuration), "-i", resolvedMedia)
 		}
 		label := fmt.Sprintf("[v%d]", videoInputCount)
-		filterParts = append(filterParts, buildVideoClipFilter(root, label, videoInputCount, clip, targetWidth, targetHeight, num, den))
+		filterParts = append(filterParts, buildVideoClipFilter(root, label, videoInputCount, renderClip, canvasWidth, canvasHeight, num, den, after))
 		videoLabels = append(videoLabels, label)
 		videoInputCount++
 	}
-	videoSequence, sequenceOut, sequenceFrames := buildVideoSequence(videoLabels, clips, num, den, targetWidth, targetHeight, timelineOutputFrames(doc))
+	videoSequence, sequenceOut, sequenceFrames := buildVideoSequence(videoLabels, clips, transitionPlan, num, den, canvasWidth, canvasHeight, timelineOutputFrames(doc))
 	if frame != nil && (*frame < 0 || *frame >= sequenceFrames) {
 		return nil, himindjsonrpc.InvalidParams("当前帧超出导出画面范围；请检查片段空隙与转场后的成片长度。")
 	}
@@ -193,7 +199,13 @@ func timelineExportOrPreview(in requestInput, frame *int, interval *timelinePrev
 	maps := []string{"-map", "[vout]"}
 	hasAudio := false
 	if len(audioLabels) > 0 {
-		filterParts = append(filterParts, buildAudioMixFilter(audioLabels, audioRoles, preset.LoudnessLUFS)...)
+		if doc.MusicDucking != nil {
+			duckFilters, duckLabels := appendTimelineDucking(doc, audioLabels, audioRoles, num, den)
+			filterParts = append(filterParts, duckFilters...)
+			filterParts = append(filterParts, buildAudioMixFilter(duckLabels, make([]string, len(duckLabels)), preset.LoudnessLUFS)...)
+		} else {
+			filterParts = append(filterParts, buildAudioMixFilter(audioLabels, audioRoles, preset.LoudnessLUFS)...)
+		}
 		audioOutput := "[aout]"
 		if interval != nil {
 			startSeconds := float64(interval.start) * float64(den) / float64(num)
@@ -440,7 +452,7 @@ func videoClipColorFilter(root string, clip timelineClip, num, den int) string {
 	return filter
 }
 
-func buildVideoClipFilter(root, label string, index int, clip timelineClip, width, height, num, den int) string {
+func buildVideoClipFilter(root, label string, index int, clip timelineClip, width, height, num, den, tailFrames int) string {
 	fit := "cover"
 	positionX, positionY := 0.0, 0.0
 	if clip.Transform != nil {
@@ -467,8 +479,9 @@ func buildVideoClipFilter(root, label string, index int, clip timelineClip, widt
 		filter += fmt.Sprintf(",colorchannelmixer=rr=%.6f:gg=%.6f:bb=%.6f", opacity, opacity, opacity)
 	}
 	if out := clip.TransitionOut; out != nil && out.DurationFrames > 0 {
-		frames := min(out.DurationFrames, clip.DurationFrames)
-		filter += fmt.Sprintf(",fade=t=out:start_frame=%d:nb_frames=%d", clip.DurationFrames-frames, frames)
+		end := clip.DurationFrames - tailFrames
+		frames := min(out.DurationFrames, end)
+		filter += fmt.Sprintf(",fade=t=out:start_frame=%d:nb_frames=%d", end-frames, frames)
 	}
 	return filter + ",format=yuv420p" + label
 }
@@ -771,7 +784,16 @@ func renderTimeline(root string, in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
-	artifactItem, err := makeArtifactWithLineage(artifactID, "video/mp4", artifactPath, strings.TrimSpace(in.ProjectID), "timeline-ffmpeg", true, lineage)
+	spec, err := verifyRenderedVideo(root, in)
+	if err != nil {
+		_ = os.Remove(artifactPath)
+		return nil, himindjsonrpc.InternalError(err.Error())
+	}
+	artifactItem, err := describeArtifact(artifactID, "video/mp4", artifactPath, strings.TrimSpace(in.ProjectID), "timeline-ffmpeg", true, lineage)
+	if err == nil {
+		artifactItem.DeliverySpec = spec
+		err = writeArtifactRecord(artifactPath+".json", artifactItem)
+	}
 	if err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}

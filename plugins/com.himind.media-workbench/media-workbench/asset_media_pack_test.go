@@ -171,7 +171,11 @@ func TestMediaAssetPackCreateBlocksUnqualifiedOrChangedArtifact(t *testing.T) {
 		t.Fatalf("QA warning must block media pack creation: %#v", payload)
 	}
 
-	sidecar := item.Path + ".json"
+	path, err := workspaceFile(root, item.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sidecar := path + ".json"
 	if err := readJSON(sidecar, &item); err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,7 @@ export const Quote = (props) => {
   const {width} = canvasSize(props);
   const px = makePx({width});
   const palette = resolvePalette(props);
+  const visual = props.creation_visual;
   const safe = safeArea(props, px);
   const contentW = width - safe.left - safe.right;
 
@@ -34,7 +35,7 @@ export const Quote = (props) => {
 
   return (
     <AbsoluteFill style={{backgroundColor: palette.bg0, color: palette.text, fontFamily: FONT_FAMILY, overflow: 'hidden'}}>
-      <Background palette={palette} px={px} />
+      <Background palette={palette} px={px} pattern={visual?.background?.pattern} />
 
       <div
         style={{

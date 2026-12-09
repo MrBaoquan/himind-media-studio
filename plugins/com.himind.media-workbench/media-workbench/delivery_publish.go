@@ -69,7 +69,21 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams("delivery file is unavailable")
 	}
 	if artifactItem == nil && projectID != "" {
-		artifactItem, _ = findDeliveryArtifact(root, projectID, "", source)
+		artifactItem, err = findDeliveryArtifact(root, projectID, "", source)
+		if err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
+	}
+	if artifactItem != nil {
+		if !artifactItem.Ready || !strings.HasPrefix(artifactItem.Kind, "video/") {
+			return nil, himindjsonrpc.InvalidParams("a ready video artifact is required")
+		}
+		if !sameArtifactFile(artifactItem.Path, source) {
+			return nil, himindjsonrpc.InvalidParams("path does not match the selected video artifact")
+		}
+		if err := verifyArtifactDigest(source, artifactItem.SHA256); err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
 	}
 	if coverItem != nil {
 		deliveryVideoID := artifactID
@@ -86,6 +100,28 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 				"封面绑定的视频与当前交付视频不一致，不能成套交付",
 				"在交付页为当前成片重新生成并确认封面", "", nil,
 			)
+		}
+	}
+	presetID := strings.ToLower(strings.TrimSpace(in.DeliveryPreset))
+	if presetID != "" || in.Width > 0 || in.Height > 0 {
+		preset := deliveryPresetByID(presetID)
+		if presetID != "" && preset.ID != presetID {
+			return nil, himindjsonrpc.InvalidParams("未知的导出预设")
+		}
+		problem := ""
+		probe, probeErr := probeMediaRef(root, "delivery-output", source)
+		if probeErr != nil || probe.Kind != "video" {
+			problem = "无法读取所选成片的画面规格"
+		} else {
+			problem = deliveryOutputSizeProblem(preset, timelineCanvas{Width: probe.Width, Height: probe.Height}, timelineCanvas{Width: in.Width, Height: in.Height})
+		}
+		if problem == "" && presetID != "" && artifactItem != nil && artifactItem.DeliverySpec != nil && artifactItem.DeliverySpec.Preset != preset.ID {
+			problem = "所选成片使用了其他生成预设"
+		}
+		if problem != "" {
+			return map[string]any{"state": "blocked", "retryable": true, "blockers": []any{
+				map[string]any{"code": "OUTPUT_SPEC_MISMATCH", "message": problem, "action": "按当前导出规格更新主版本后再保存"},
+			}}, nil
 		}
 	}
 	outDir := strings.TrimSpace(in.OutputDir)
@@ -268,34 +304,39 @@ func deliveryPublicationBlocked(root string, item *artifact, publication *delive
 
 func findDeliveryArtifact(root, projectID, artifactID, path string) (*artifact, error) {
 	for _, item := range projectArtifacts(root, projectID) {
-		if artifactID != "" && item.ID == artifactID {
-			copy := item
-			return &copy, nil
-		}
-		if path != "" {
-			left, leftErr := filepath.Abs(item.Path)
-			right, rightErr := filepath.Abs(path)
-			if leftErr == nil && rightErr == nil && strings.EqualFold(filepath.Clean(left), filepath.Clean(right)) {
-				copy := item
-				return &copy, nil
-			}
+		if (artifactID != "" && item.ID == artifactID) ||
+			(path != "" && item.Path != "" && sameArtifactFile(item.Path, path)) {
+			return &item, nil
 		}
 	}
 	if artifactID != "" {
+		if _, sidecar, err := findArtifactRecord(root, projectID, artifactID); sidecar != "" && err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("artifact not found: %s", artifactID)
+	}
+	if _, err := os.Lstat(path + ".json"); err == nil &&
+		sameArtifactFile(filepath.Dir(path), filepath.Join(root, metadataDir, artifactDir)) {
+		return nil, fmt.Errorf("indexed delivery file is unavailable for this project")
 	}
 	return nil, nil
 }
 
 func recordDeliveryPublication(root string, item *artifact, publication deliveryPublication) error {
+	if _, err := workspaceFile(root, item.Path); err != nil {
+		return err
+	}
 	unlock, err := acquireFilePathLock(item.Path+".publication.lock", 5*time.Second)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	var latest artifact
-	if err := readJSON(item.Path+".json", &latest); err != nil {
+	latest, sidecar, err := findArtifactRecord(root, item.ProjectID, item.ID)
+	if err != nil {
 		return err
+	}
+	if !sameArtifactFile(item.Path, latest.Path) || !strings.EqualFold(item.SHA256, latest.SHA256) {
+		return fmt.Errorf("artifact changed before publication could be recorded")
 	}
 	*item = latest
 	for _, existing := range item.Publications {
@@ -310,7 +351,33 @@ func recordDeliveryPublication(root string, item *artifact, publication delivery
 		item.Role = "delivery"
 	}
 	item.Publications = append(item.Publications, publication)
-	return writeJSON(item.Path+".json", item)
+	return writeArtifactRecord(sidecar, *item)
+}
+
+// Publication records describe the original destinations, even when removable
+// storage is offline or the project has been copied to a different directory.
+func addPublicationAvailability(item *artifact) {
+	item.Publications = append([]deliveryPublication(nil), item.Publications...)
+	for i := range item.Publications {
+		publication := &item.Publications[i]
+		publication.MissingPaths = nil
+		paths := []string{publication.PublishedPath, publication.ManifestPath}
+		for _, cover := range publication.CoverOutputs {
+			paths = append(paths, cover.Path)
+		}
+		for _, path := range paths {
+			if path == "" {
+				continue
+			}
+			if !filepath.IsAbs(path) {
+				publication.MissingPaths = append(publication.MissingPaths, path)
+				continue
+			}
+			if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+				publication.MissingPaths = append(publication.MissingPaths, path)
+			}
+		}
+	}
 }
 
 func safeDeliveryFilename(value string) string {

@@ -45,6 +45,15 @@ func hostAssetRequest(operation string, in requestInput) (any, *himindjsonrpc.Er
 		}
 	} else if operation == "install" {
 		input["package_path"] = in.PackagePath
+		if in.PackID != "" {
+			input["pack_id"] = in.PackID
+		}
+		if in.Version != "" {
+			input["version"] = in.Version
+		}
+		if in.ContentSHA256 != "" {
+			input["content_sha256"] = in.ContentSHA256
+		}
 		if in.PackageSHA256 != "" {
 			input["package_sha256"] = in.PackageSHA256
 		}
@@ -53,6 +62,9 @@ func hostAssetRequest(operation string, in requestInput) (any, *himindjsonrpc.Er
 		input["version"] = strings.TrimSpace(in.Version)
 		if in.ContentSHA256 != "" {
 			input["content_sha256"] = in.ContentSHA256
+		}
+		if operation == "catalog.install" && in.PackageSHA256 != "" {
+			input["package_sha256"] = in.PackageSHA256
 		}
 		if operation != "catalog.install" {
 			// Legacy APIs allowed an omitted version. Choose the host's newest
@@ -104,6 +116,28 @@ func hostAssetRequest(operation string, in requestInput) (any, *himindjsonrpc.Er
 	result, err := invokeHostCapability("asset.pack."+operation, input)
 	if err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
+	}
+	// Browsing exposes reusable packages. Explicit version lookups continue
+	// to resolve the immutable versions already referenced by projects.
+	for op, key := range map[string]string{"list": "items", "catalog.list": "assets"} {
+		if operation != op {
+			continue
+		}
+		if _, exists := result[key]; !exists {
+			break
+		}
+		packs := asMapSlice(result[key])
+		visible := make([]map[string]any, 0, len(packs))
+		for _, pack := range packs {
+			if !creationHasProjectSample(creationEntry{creationRef: creationRef{PackID: asString(pack["id"]), Version: asString(pack["version"])}}) {
+				visible = append(visible, pack)
+			}
+		}
+		result[key] = visible
+		if _, exists := result["total"]; exists {
+			result["total"] = len(visible)
+		}
+		break
 	}
 	if operation == "package" {
 		result["valid"] = true

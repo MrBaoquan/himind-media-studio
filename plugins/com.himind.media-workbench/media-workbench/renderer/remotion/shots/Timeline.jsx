@@ -22,6 +22,10 @@ export const Timeline = (props) => {
   const contentW = width - safe.left - safe.right;
 
   const data = props.data || {};
+  const visual = props.creation_visual;
+  const typography = visual?.typography;
+  const layoutRules = visual?.layout;
+  const fontFamily = typography?.font_family ? JSON.stringify(typography.font_family) + ', ' + FONT_FAMILY : FONT_FAMILY;
   const events = Array.isArray(data.events) ? [...data.events] : [];
   const title = props.title ?? data.title ?? '';
   const unit = data.unit ?? '年';
@@ -54,12 +58,13 @@ export const Timeline = (props) => {
   }
 
   return (
-    <AbsoluteFill style={{backgroundColor: palette.bg0, color: palette.text, fontFamily: FONT_FAMILY, overflow: 'hidden'}}>
-      <Background palette={palette} px={px} />
+    <AbsoluteFill style={{backgroundColor: palette.bg0, color: palette.text, fontFamily, overflow: 'hidden'}}>
+      <Background palette={palette} px={px} pattern={visual?.background?.pattern} />
 
-      <div style={{position: 'absolute', top: safe.top, left: safe.left, width: contentW, paddingTop: px(20), textAlign: 'center'}}>
-        <div style={{fontSize: px(72), fontWeight: 800, lineHeight: 1.25}}>{title}</div>
+      <div style={{position: 'absolute', top: safe.top, left: safe.left, width: contentW, paddingTop: px(20), textAlign: layoutRules?.title_align || 'center'}}>
+        <div style={{fontSize: px(72), fontWeight: typography?.title_weight || 800, lineHeight: 1.25}}>{title}</div>
       </div>
+      {visual && data.source ? <div style={{position: 'absolute', bottom: safe.bottom, left: width * (layoutRules?.label_margin_percent ?? 7) / 100, color: palette.muted, fontSize: px(28)}}>{data.source}</div> : null}
 
       <div style={{position: 'absolute', top: areaTop - px(40), left: spineX - px(1), width: px(2), height: areaBottom - areaTop + px(80), background: palette.line}} />
       <div

@@ -1,0 +1,145 @@
+{
+  "schema": "himind.asset-pack.v1",
+  "id": "terrain-route-camera",
+  "version": "1.1.2",
+  "name": "地形地图运镜",
+  "description": "地形透视、锚点跟随、路线次序与片尾信息。",
+  "license": "MIT",
+  "attribution": "HiMind original.",
+  "resources": [
+    {
+      "id": "template",
+      "type": "template",
+      "path": "template",
+      "role": "render-template",
+      "runtime": "browser-code",
+      "entry": "render.mjs",
+      "format": "directory"
+    },
+    {
+      "id": "preview",
+      "type": "image",
+      "path": "preview/sheet.jpg",
+      "role": "preview",
+      "mime": "image/jpeg"
+    },
+    {
+      "id": "storyboard",
+      "type": "docs",
+      "path": "template/STORYBOARD.md",
+      "role": "storyboard",
+      "mime": "text/markdown"
+    },
+    {
+      "id": "route-sample",
+      "type": "video",
+      "path": "preview/demo.mp4",
+      "role": "creation-sample",
+      "mime": "video/mp4"
+    }
+  ],
+  "entrypoints": [
+    {
+      "id": "render",
+      "resource": "template",
+      "runtime": "browser-code",
+      "entry": "render.mjs",
+      "inputs": [
+        "scene.json",
+        "terrain.json",
+        "terrain image",
+        "creation-style.json"
+      ],
+      "outputs": [
+        "out/video.mp4"
+      ]
+    }
+  ],
+  "provenance": {
+    "source": "https://github.com/MrBaoquan/himind-media-studio",
+    "commit": "local",
+    "license": "MIT",
+    "adapted_files": [
+      "HiMind terrain route camera model"
+    ],
+    "changes": [
+      "Parameterized camera and timed anchors; added input and text checks"
+    ]
+  },
+  "permissions": {
+    "filesystem": "workspace",
+    "process": [
+      "node",
+      "chrome",
+      "ffmpeg"
+    ],
+    "network": {
+      "mode": "none",
+      "allow": []
+    }
+  },
+  "quality": {
+    "smoke": "preview/sheet.jpg",
+    "determinism": true
+  },
+  "consumers": [
+    "com.himind.media-workbench"
+  ],
+  "tags": [
+    "video",
+    "style",
+    "map",
+    "route",
+    "terrain"
+  ],
+  "creation_library": {
+    "schema": "himind.creation-library.v1",
+    "entries": [
+      {
+        "id": "terrain-route",
+        "kind": "shot_template",
+        "name": "地形地图运镜",
+        "description": "沿路线移动镜头，按行进顺序显示地点。适合说明行程、转运或多站路线。",
+        "tasks": [
+          "迁驻顺序"
+        ],
+        "aspects": [
+          "9:16"
+        ],
+        "duration_seconds": 8,
+        "min_duration_seconds": 8,
+        "max_duration_seconds": 8,
+        "styles": [
+          "ink-teal-bronze"
+        ],
+        "inputs": [
+          {
+            "id": "scene",
+            "label": "路线与地点",
+            "type": "json",
+            "required": true
+          },
+          {
+            "id": "terrain",
+            "label": "地形坐标参数",
+            "type": "json",
+            "required": true
+          },
+          {
+            "id": "terrain_image",
+            "label": "地形图的项目内路径",
+            "type": "file",
+            "required": true
+          }
+        ],
+        "runtime": "browser-code",
+        "render_resource": "template",
+        "sample_resource": "route-sample",
+        "sample_mime": "video/mp4",
+        "alternatives": [
+          "事件时间线"
+        ]
+      }
+    ]
+  }
+}

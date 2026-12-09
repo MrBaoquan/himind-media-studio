@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -22,6 +23,7 @@ type Brand struct {
 }
 
 type TextStyle struct {
+	appearance TextAppearance
 	X          float64 `json:"x"`
 	Y          float64 `json:"y"`
 	Width      float64 `json:"width"`
@@ -35,25 +37,27 @@ type TextStyle struct {
 }
 
 type Style struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Aliases      []string  `json:"aliases,omitempty"`
-	Title        TextStyle `json:"title"`
-	Detail       TextStyle `json:"detail"`
-	Signature    TextStyle `json:"signature"`
-	DetailGap    float64   `json:"detail_gap"`
-	TextBottom   float64   `json:"text_bottom"`
-	VeilColor    string    `json:"veil_color"`
-	VeilStrength float64   `json:"veil_strength"`
-	VeilCenter   float64   `json:"veil_center"`
-	VeilSpread   float64   `json:"veil_spread"`
-	GradeBlack   string    `json:"grade_black,omitempty"`
-	GradeWhite   string    `json:"grade_white,omitempty"`
-	Frame        bool      `json:"frame,omitempty"`
-	Grain        bool      `json:"grain,omitempty"`
-	SealWidth    float64   `json:"seal_width,omitempty"`
-	SealRight    float64   `json:"seal_right,omitempty"`
-	SealBottom   float64   `json:"seal_bottom,omitempty"`
+	ID              string      `json:"id"`
+	Name            string      `json:"name"`
+	Aliases         []string    `json:"aliases,omitempty"`
+	Title           TextStyle   `json:"title"`
+	Detail          TextStyle   `json:"detail"`
+	Signature       TextStyle   `json:"signature"`
+	DetailGap       float64     `json:"detail_gap"`
+	TextBottom      float64     `json:"text_bottom"`
+	VeilColor       string      `json:"veil_color"`
+	VeilStrength    float64     `json:"veil_strength"`
+	VeilCenter      float64     `json:"veil_center"`
+	VeilSpread      float64     `json:"veil_spread"`
+	GradeBlack      string      `json:"grade_black,omitempty"`
+	GradeWhite      string      `json:"grade_white,omitempty"`
+	Frame           bool        `json:"frame,omitempty"`
+	Grain           bool        `json:"grain,omitempty"`
+	SealWidth       float64     `json:"seal_width,omitempty"`
+	SealRight       float64     `json:"seal_right,omitempty"`
+	SealBottom      float64     `json:"seal_bottom,omitempty"`
+	FixedTypography *Typography `json:"fixed_typography,omitempty"`
+	DefaultDetail   string      `json:"default_detail,omitempty"`
 }
 
 type PackTemplate struct {
@@ -62,8 +66,9 @@ type PackTemplate struct {
 	EngineVersion string `json:"engine_version"`
 	Brand         Brand  `json:"brand"`
 	Fonts         struct {
-		Serif string `json:"serif"`
-		Sans  string `json:"sans"`
+		Serif     string            `json:"serif"`
+		Sans      string            `json:"sans"`
+		Overrides map[string]string `json:"overrides,omitempty"`
 	} `json:"fonts"`
 	Styles []Style `json:"styles"`
 }
@@ -86,7 +91,9 @@ type templateSpec struct {
 	AspectRatio       string   `json:"aspect_ratio,omitempty"`
 	Source            string   `json:"source"`
 	Aliases           []string `json:"aliases,omitempty"`
+	FixedLayout       bool     `json:"fixed_layout,omitempty"`
 	pack              *PackTemplate
+	original          *originalCoverTemplate
 	style             Style
 	assets            Assets
 }
@@ -175,9 +182,30 @@ func loadCoverPack(dir, resource string, manifest []byte, id, version, source st
 			return nil, err
 		}
 	}
+	fonts := make(map[string][]byte, len(p.Fonts.Overrides))
+	fontIDs := make([]string, 0, len(p.Fonts.Overrides))
+	if len(p.Fonts.Overrides) > 8 {
+		return nil, fmt.Errorf("素材包可选字体过多")
+	}
+	for id, path := range p.Fonts.Overrides {
+		if !packIDPattern.MatchString(id) {
+			return nil, fmt.Errorf("素材包字体 ID 无效：%s", id)
+		}
+		data, err := readPackFile(dir, path, 50<<20)
+		if err != nil {
+			return nil, err
+		}
+		fonts[id] = data
+		fontIDs = append(fontIDs, id)
+	}
+	sort.Strings(fontIDs)
 	digest := sha256.New()
 	for _, b := range [][]byte{manifest, data, serif, sans, seal} {
 		sum := sha256.Sum256(b)
+		digest.Write(sum[:])
+	}
+	for _, id := range fontIDs {
+		sum := sha256.Sum256(fonts[id])
 		digest.Write(sum[:])
 	}
 	sha := hex.EncodeToString(digest.Sum(nil))
@@ -188,6 +216,12 @@ func loadCoverPack(dir, resource string, manifest []byte, id, version, source st
 			return nil, fmt.Errorf("样式 ID 重复或无效")
 		}
 		seen[s.ID] = true
+		if err := s.FixedTypography.validate(fonts, p.Brand.CN != "" || p.Brand.EN != ""); err != nil {
+			return nil, fmt.Errorf("样式 %s：%w", s.ID, err)
+		}
+		if len([]rune(s.DefaultDetail)) > 40 {
+			return nil, fmt.Errorf("默认副标题超出 40 字：%s", s.ID)
+		}
 		for _, t := range []TextStyle{s.Title, s.Detail, s.Signature} {
 			if t.X < 0.04 || t.X > 0.5 || t.Y < 0.03 || t.Y > 0.85 || t.Width < 0.2 || t.Width > 0.92 || t.Size < 0.01 || t.Size > 0.16 || t.MinSize < 0.01 || t.MinSize > t.Size || t.LineHeight < 1 || t.LineHeight > 2 || t.MaxLines < 1 || t.MaxLines > 2 || (t.Align != "left" && t.Align != "center") || !colorPattern.MatchString(t.Color) || (t.Accent != "" && !colorPattern.MatchString(t.Accent)) {
 				return nil, fmt.Errorf("文字版式参数无效：%s", s.ID)
@@ -202,7 +236,7 @@ func loadCoverPack(dir, resource string, manifest []byte, id, version, source st
 		if s.SealWidth < 0 || s.SealWidth > 0.2 || s.SealRight < 0 || s.SealRight > 0.5 || s.SealBottom < 0 || s.SealBottom > 0.5 {
 			return nil, fmt.Errorf("印章参数无效")
 		}
-		items = append(items, templateSpec{ID: p.Renderer, Aliases: s.Aliases, Name: s.Name, Version: version, BaseWidth: 1080, BaseHeight: 1440, SignatureCN: p.Brand.CN, SignatureEN: p.Brand.EN, PackID: id, PackVersion: version, StyleID: s.ID, BrandID: p.Brand.ID, TemplateSHA256: sha, EngineVersion: EngineVersion, AspectRatio: "3:4", Source: source, pack: &p, style: s, assets: Assets{SerifFont: serif, SansFont: sans, SealPNG: seal}})
+		items = append(items, templateSpec{ID: p.Renderer, Aliases: s.Aliases, Name: s.Name, Version: version, BaseWidth: 1080, BaseHeight: 1440, SignatureCN: p.Brand.CN, SignatureEN: p.Brand.EN, PackID: id, PackVersion: version, StyleID: s.ID, BrandID: p.Brand.ID, TemplateSHA256: sha, EngineVersion: EngineVersion, AspectRatio: "3:4", Source: source, FixedLayout: s.FixedTypography != nil, pack: &p, style: s, assets: Assets{SerifFont: serif, SansFont: sans, SealPNG: seal, TitleFonts: fonts}})
 	}
 	return items, nil
 }
@@ -224,6 +258,9 @@ func resolveTemplate(in RenderInput) (templateSpec, error) {
 		}
 		if !matches || (in.PackID != "" && t.PackID != in.PackID) || (in.PackVersion != "" && t.PackVersion != in.PackVersion) || (in.StyleID != "" && t.StyleID != in.StyleID) || (in.BrandID != "" && t.BrandID != in.BrandID) {
 			continue
+		}
+		if t.original != nil && (in.PackID == "" || in.PackVersion == "" || in.StyleID == "" || in.PackContentSHA256 == "" || in.TemplateSHA256 == "") {
+			return templateSpec{}, fmt.Errorf("原版封面需要完整的素材包和模板摘要")
 		}
 		if in.TemplateSHA256 != "" && t.TemplateSHA256 != in.TemplateSHA256 {
 			return templateSpec{}, fmt.Errorf("素材包内容已变化，请刷新模板后重新生成")

@@ -197,7 +197,10 @@ export async function mockCapability<T>(id: string, input: Record<string, unknow
     };
     const archiveJob = {job_id: 'job-awaiting-archive', status: 'succeeded', progress: 100, model: 'video-model', outputs: [{path: 'C:/mock/awaiting-archive.mp4', mime_type: 'video/mp4', duration_seconds: 5}]};
     switch (id) {
-      case 'media.workbench.creative.list':
+      case 'media.workbench.project.cleanup.plan':
+      return {current_artifact_id: 'mock-current-video', categories: [{id: 'proxies', label: '代理视频缓存', files: 2, bytes: 4096}], total_files: 2, total_bytes: 4096, blockers: []} as T;
+    case 'media.workbench.project.cleanup.apply':
+      return {state: 'cleaned', removed_files: 2, removed_bytes: 4096, warnings: []} as T;    case 'media.workbench.creative.list':
         return {items: [{id: archiveCreative.id, title: archiveCreative.title, status: 'draft', revision: 7, updated_at: archiveNow}], total: 1, workspace_root: String(input.workspace_root || '')} as T;
       case 'media.workbench.creative.get':
         return {creative: archiveCreative, validation: {valid: true, issues: []}} as T;

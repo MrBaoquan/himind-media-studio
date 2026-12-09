@@ -3,7 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"himind-plugin/media-workbench/internal/himindjsonrpc"
 )
 
 func TestProjectLocationResolvesDocumentsAndRejectsExtensionFolders(t *testing.T) {
@@ -37,6 +40,24 @@ func TestProjectLocationResolvesDocumentsAndRejectsExtensionFolders(t *testing.T
 	}
 	if _, err := projectWorkspace(filepath.Join(root, "missing"), true); err == nil {
 		t.Fatal("created an arbitrary directory for project storage")
+	}
+	input := requestInput{WorkspaceRoot: generatedFolder, Name: "Rejected project", OpenMode: "blank"}
+	for _, create := range []func(requestInput) (any, *himindjsonrpc.Error){
+		projectCreate, creativeCreate, projectDuplicate, projectImport,
+		generateRun, creativeMaterialize, stylePackScaffold, creativeImportSeed,
+	} {
+		if _, rpcErr := create(input); rpcErr == nil || !strings.Contains(rpcErr.Message, "扩展开发目录之外") {
+			t.Fatalf("extension write was not rejected at the workspace boundary: %v", rpcErr)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(generatedFolder, metadataDir)); !os.IsNotExist(err) {
+		t.Fatalf("rejected requests left project state in %s", generatedFolder)
+	}
+	if _, rpcErr := projectList(input); rpcErr != nil {
+		t.Fatalf("legacy listings must still work: %v", rpcErr)
+	}
+	if _, err := projectWorkspace(".", true); err == nil {
+		t.Fatal("accepted a relative destination")
 	}
 }
 

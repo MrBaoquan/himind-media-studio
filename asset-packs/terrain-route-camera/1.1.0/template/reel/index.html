@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>地形地图运镜</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #162925; }
+  #frame { position: relative; width: 1080px; height: 1920px; overflow: hidden; transform-origin: top left; }
+  #plane, #shade, canvas { position: absolute; inset: 0; }
+  #plane { transform-origin: 50% 50%; }
+  #terrain { position: absolute; max-width: none; }
+  #shade {
+    background: linear-gradient(#101e1ded 0%, #101e1db0 16%, #101e1d29 35%, transparent 50%, #101e1d30 72%, #101e1deb 100%);
+  }
+  #failure { position: absolute; z-index: 2; color: #fff; white-space: pre-wrap; }
+</style>
+<div id="frame">
+  <div id="plane"><img id="terrain" alt=""></div>
+  <div id="shade"></div>
+  <canvas id="labels" width="1080" height="1920"></canvas>
+  <output id="failure" hidden></output>
+</div>
+<script type="module" src="reel.js"></script>
+</html>

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>皖美拾光 · 中英联署原版</title>
+  <style>
+    @font-face { font-family: Wanmei Serif; src: url("fonts/NotoSerifSC-VF.ttf"); font-weight: 100 900; }
+    @font-face { font-family: Wanmei Sans; src: url("fonts/NotoSansSC-VF.ttf"); font-weight: 100 900; }
+    :root { --paper:#fcf9f1; --red:#b73525; --gold:#dfc17a; }
+    * { box-sizing:border-box; }
+    html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#10262d; }
+    #cover { position:absolute; inset:0 auto auto 0; width:1728px; height:2304px; overflow:hidden; transform-origin:top left; }
+    #photo { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+    .overlay { position:absolute; inset:0; background:
+      radial-gradient(ellipse at 50% 43%,rgba(3,7,6,0) 37%,rgba(3,7,6,.21) 100%),
+      linear-gradient(to bottom,rgba(5,10,11,.78) 0%,rgba(5,10,11,.60) 15%,rgba(5,10,11,.17) 34%,rgba(5,10,11,0) 48%,rgba(5,9,8,0) 69%,rgba(4,8,7,.43) 85%,rgba(4,8,7,.91) 100%); }
+    .grain { position:absolute; inset:0; opacity:.037; mix-blend-mode:soft-light;
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.8'/%3E%3C/svg%3E"); }
+    .frame { position:absolute; inset:28px; border:1.5px solid rgba(245,240,229,.28); box-shadow:inset 0 0 0 8px rgba(4,8,7,.045); }
+    .copy { position:absolute; left:104px; right:238px; top:142px; padding-left:36px; text-align:left; }
+    .copy::before { content:""; position:absolute; left:0; top:2px; width:5px; height:100%;
+      background:linear-gradient(#c54831,#ae3023 55%,rgba(105,22,15,.28)); box-shadow:0 0 20px #b7352542; }
+    .signature { display:flex; align-items:center; gap:15px; color:var(--gold); text-shadow:0 2px 12px #000d; }
+    .signature::before { content:""; width:38px; height:2px; background:var(--red); flex:none; }
+    .sig-cn { font:650 37px Wanmei Sans,sans-serif; letter-spacing:.22em; }
+    .sig-dot { font:25px Wanmei Sans,sans-serif; opacity:.5; }
+    .sig-en { font:600 22px "Palatino Linotype",serif; letter-spacing:.14em; color:#f5f0e5d1; }
+    .hook, .detail { font-family:Wanmei Serif,"华文宋体",serif; white-space:pre-line; overflow-wrap:anywhere; }
+    .hook { margin:32px 0 0; font-size:108px; font-weight:900; line-height:1.12; letter-spacing:.006em;
+      color:var(--paper); text-shadow:0 5px 20px #000e,0 1px 3px #000c; -webkit-text-stroke:.45px #0002; }
+    .detail { margin:22px 0 0; font-size:68px; font-weight:760; line-height:1.34; letter-spacing:.022em;
+      color:#f1d58f; text-shadow:0 4px 18px #000e,0 1px 3px #000c; -webkit-text-stroke:.35px #0002; }
+    .detail:empty { display:none; }
+    .seal { position:absolute; right:92px; bottom:74px; width:190px; height:190px; object-fit:contain;
+      opacity:.95; filter:drop-shadow(0 8px 16px #0004); transform:rotate(-1deg); }
+  </style>
+</head>
+<body>
+  <div id="cover">
+    <img id="photo" alt="">
+    <div class="overlay"></div>
+    <div class="grain"></div>
+    <div class="frame"></div>
+    <div class="copy">
+      <div class="signature"><span class="sig-cn">皖美拾光</span><span class="sig-dot">·</span><span class="sig-en">LIGHT, GATHERED IN ANHUI</span></div>
+      <h1 class="hook" id="headline"></h1>
+      <p class="detail" id="detail"></p>
+    </div>
+    <img class="seal" src="seal.png" alt="皖美拾光印章">
+  </div>
+  <script>
+    const inputs = new URLSearchParams(location.search);
+    const cover = document.querySelector("#cover");
+    const photo = document.querySelector("#photo");
+    const headline = document.querySelector("#headline");
+    const detail = document.querySelector("#detail");
+    function sizeCover() {
+      cover.style.transform = "scale(" + Math.min(innerWidth / 1728, innerHeight / 2304) + ")";
+    }
+    sizeCover();
+    addEventListener("resize", sizeCover);
+    headline.textContent = inputs.get("title") || "";
+    detail.textContent = inputs.get("detail") || "";
+    const background = inputs.get("image");
+    if (background) {
+      const url = new URL(background, location.href);
+      if (url.protocol === "file:") photo.src = url.href;
+    }
+    const focus = Math.max(0, Math.min(100, Number(inputs.get("focus") ?? 29)));
+    photo.style.objectPosition = "50% " + focus + "%";
+    document.fonts.ready.then(async () => {
+      // Keep medium-length headlines on one line without reducing the master size for shorter copy.
+      if (!headline.textContent.includes("\n")) {
+        headline.style.whiteSpace = "nowrap";
+        for (let size = 108; size >= 96 && headline.scrollWidth > headline.clientWidth; size -= 2) {
+          headline.style.fontSize = size + "px";
+        }
+        headline.style.whiteSpace = headline.scrollWidth > headline.clientWidth ? "pre-line" : "nowrap";
+      }
+      await photo.decode().catch(() => undefined);
+      document.body.dataset.ready = photo.naturalWidth && headline.textContent ? "yes" : "missing";
+    });
+  </script>
+</body>
+</html>

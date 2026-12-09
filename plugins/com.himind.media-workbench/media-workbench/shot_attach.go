@@ -149,8 +149,10 @@ func shotAttachAsset(in requestInput) (any, *himindjsonrpc.Error) {
 	if len(in.ReferenceAssets) > 0 {
 		manifest["reference_assets"] = in.ReferenceAssets
 	}
-	shot["generation_manifest"] = manifest
-	shot["asset_meta"] = manifest
+	if !in.keepCandidate {
+		shot["generation_manifest"] = manifest
+		shot["asset_meta"] = manifest
+	}
 	upsertShotTake(shot, in, relative, sum, manifest, ext)
 	shots[selected] = shot
 	rawShots := make([]any, len(shots))

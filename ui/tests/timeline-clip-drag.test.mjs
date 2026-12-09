@@ -33,6 +33,13 @@ test('move clamps to timeline origin and does not ripple followers', () => {
   assert.deepEqual(previewClipBounds(target, d), {start: 0, duration: 51});
   assert.deepEqual(previewClipBounds(after, d), {start: 80, duration: 40});
 });
+test('one drag delta previews both selected clips across tracks', () => {
+  const audio = {...after, id: 'audio', track_id: 'A1'};
+  const state = {...drag('move', 19), moveIds: new Set([target.id, audio.id])};
+  assert.deepEqual(previewClipBounds(target, state), {start: 48, duration: 51});
+  assert.deepEqual(previewClipBounds(audio, state), {start: 99, duration: 40});
+  assert.deepEqual(previewClipBounds(after, state), {start: 80, duration: 40});
+});
 test('cleared drag restores saved bounds without mutating any document object', () => {
   const before = structuredClone([target, after]);
   previewClipBounds(target, drag('trim-left', 10));

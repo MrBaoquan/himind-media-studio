@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {timelineFps, clipPlaybackRate, clipSourceTime, syncPreviewMedia, timelineTimecode} from '../src/features/timeline/playback-clock.ts';
+import {timelineFps, clipPlaybackRate, clipSourceTime, syncPreviewMedia, timelineTimecode, timelineFrameFromTimecode} from '../src/features/timeline/playback-clock.ts';
+
+test('jump timecode round-trips nominal frame labels at integer and rational rates', () => {
+  for (const fps of [24, 25, 30, 30000 / 1001, 60]) {
+    for (const frame of [0, 1, 1799, 108000]) assert.equal(timelineFrameFromTimecode(timelineTimecode(frame, fps), fps), frame);
+  }
+  assert.equal(timelineFrameFromTimecode('59:59', 30), 107970);
+  assert.equal(timelineFrameFromTimecode('00：02：01：05', 25), 3030);
+  for (const invalid of ['-1:00', '00:60', '00:00:60:00', '00:00:00:30', '1:2:3:4:5', '']) {
+    assert.equal(timelineFrameFromTimecode(invalid, 30), null);
+  }
+});
 
 test('integer and rational frame rates map frames to elapsed seconds', () => {
   for (const [num, den] of [[30, 1], [24000, 1001], [30000, 1001], [60000, 1001]]) {

@@ -1,0 +1,68 @@
+{
+  "schema": "himind.asset-pack.v1",
+  "id": "char-lin-consistency",
+  "version": "1.0.0",
+  "name": "林澈角色一致性参考",
+  "license": "original",
+  "attribution": "original",
+  "resources": [
+    {
+      "id": "reference-01",
+      "type": "image",
+      "path": "resources/01-char-lin-front-png-0-1501b331.jpg",
+      "role": "character_ref",
+      "mime": "image/jpeg",
+      "width": 1024,
+      "height": 1024,
+      "sha256": "f4584e93255fde13dc4f5092639b45cc880e2af525555be66fd9b114ca87876f",
+      "size": 134796,
+      "source": "C:\\Users\\mrma6\\Documents\\HiMindExtensions\\himind-short-video\\.himind-media\\creatives\\creative-1792596687745699400\\assets\\generated\\char-lin-front-png-0-1501b331.jpg"
+    },
+    {
+      "mime": "image/jpeg",
+      "id": "preview",
+      "path": "preview/sheet.jpg",
+      "type": "image",
+      "role": "preview"
+    }
+  ],
+  "metadata": {
+    "character": "林澈",
+    "commercial_use": true,
+    "created_at": "2026-10-21T16:27:17Z",
+    "domains": [
+      "image",
+      "reference"
+    ],
+    "negative_prompt": "换脸，不同发型，不同服装",
+    "prompt": "25岁亚洲女性，短发，深蓝风衣，白色工作牌",
+    "provider": "media-visual.reference",
+    "seed": 0
+  },
+  "provenance": {
+    "commercial_use": true,
+    "license": "original",
+    "license_url": "",
+    "resources": 1,
+    "source": "user-provided"
+  },
+  "permissions": {
+    "filesystem": "workspace",
+    "network": {
+      "allow": [],
+      "mode": "none"
+    },
+    "process": []
+  },
+  "consumers": [
+    "com.himind.media-visual",
+    "com.himind.media-workbench"
+  ],
+  "tags": [
+    "reference",
+    "character",
+    "image",
+    "ai-short-drama",
+    "character-consistency"
+  ]
+}

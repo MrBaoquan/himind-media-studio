@@ -24,6 +24,22 @@ test('sound effects land at the playhead and fit the remaining sequence', () => 
   assert.equal(insert.at_frame, 740);
   assert.equal(insert.clip.duration_frames, 10);
 });
+test('narration fits the selected frame without clipping or replacing existing audio', () => {
+  const track = {id:'A1',kind:'audio',role:'narration',clips:[{start_frame:90,duration_frames:36}]};
+  const score = {id:'A2',kind:'audio',role:'music',clips:[{start_frame:0,duration_frames:432}]};
+  const sequence = {...timeline, timebase:{num:30,den:1}, duration_frames:432, tracks:[...timeline.tracks, track, score]};
+  const media = {id:'voice', audio_duration_seconds:2.5};
+  const [add, level, put] = audioImportPlan(sequence, media, 'narration', 100, 'sample');
+  assert.equal(add.track_role, 'narration');
+  assert.equal(level.track_name, '旁白');
+  assert.equal(put.at_frame, 100);
+  assert.equal(put.clip.duration_frames, 75);
+  assert.equal(put.track_id, 'A3');
+  const [reuse] = audioImportPlan(sequence, media, 'narration', 357, 'sample');
+  assert.equal(reuse.track_id, 'A1');
+  assert.throws(() => audioImportPlan(sequence, media, 'narration', 358), /旁白超出时间轴/);
+  assert.throws(() => audioImportPlan(sequence, media, 'narration', -1), /旁白超出时间轴/);
+});
 test('import preserves source duration and embedded audio as linked timeline clips', () => {
   const plan = mediaImportPlan(timeline,{artifact_id:'source',kind:'video/mp4'},{video_duration_seconds:7.5,audio_duration_seconds:7.5},0,undefined,'sample');
   const inserts=plan.commands.filter(x=>x.op==='insert');

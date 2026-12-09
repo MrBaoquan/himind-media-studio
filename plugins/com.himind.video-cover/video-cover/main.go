@@ -95,7 +95,7 @@ func loadAssets(inputs []cover.RenderInput) (cover.Assets, error) {
 		if item.Typography == nil {
 			continue
 		}
-		for _, text := range []*cover.TextOverride{item.Typography.Title, item.Typography.Brand} {
+		for _, text := range []*cover.TextOverride{item.Typography.Title, item.Typography.Detail, item.Typography.Brand} {
 			var filename string
 			if text == nil || fonts[text.Font] != nil {
 				continue

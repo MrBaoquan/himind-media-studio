@@ -144,7 +144,7 @@ func upsertShotTake(shot map[string]any, in requestInput, relative, sum string, 
 		shot["selected_take_id"] = selectedID
 		shot["generation_manifest"] = manifest
 		shot["asset_meta"] = manifest
-	} else if selectedID == "" || (kind == "video" && !selectedIsPlayable) {
+	} else if !in.keepCandidate && (selectedID == "" || (kind == "video" && !selectedIsPlayable)) {
 		status = "selected"
 		selectedID = takeID
 		shot["selected_take_id"] = selectedID

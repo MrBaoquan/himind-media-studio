@@ -1,5 +1,21 @@
 export interface ProjectSummary {
   id: string;
+  owner_account_id?: string;
+  album_id?: string;
+  default_cover?: ProjectCoverReference;
+  default_delivery_preset?: string;
+  project_link_state?: 'linked' | 'missing';
+  removal_kind?: 'folder' | 'records' | 'link';
+  can_delete_linked_project?: boolean;
+  has_timeline?: boolean;
+  activity_at?: string;
+  library_media?: {
+    state: 'empty' | 'available' | 'history' | 'current';
+    artifact_id?: string;
+    cover_id?: string;
+    working_draft?: boolean;
+    published?: boolean;
+  };
   name: string;
   description?: string;
   creative_brief?: string;
@@ -18,6 +34,7 @@ export interface ProjectSummary {
   duration_seconds?: number;
   revision: number;
   updated_at: string;
+  created_at?: string;
   workspace_root?: string;
   status?: string;
   source_creative_id?: string;
@@ -28,7 +45,21 @@ export interface ProjectList {
   items: ProjectSummary[];
   total: number;
   workspace_root: string;
+  accounts?: ProjectAccountSpace[];
 }
+
+export type ProjectCoverReference = {
+  template_id: string;
+  pack_id?: string;
+  pack_version?: string;
+  pack_content_sha256?: string;
+  style_id?: string;
+  brand_id?: string;
+  template_sha256?: string;
+  engine_version?: string;
+};
+export type ProjectFolder = {id: string; name: string; workspace_root: string; default_cover?: ProjectCoverReference};
+export type ProjectAccountSpace = ProjectFolder & {albums: ProjectFolder[]; default_delivery_preset?: string};
 
 /**
  * Recipe 是「一条视频」的完整输入文档。
@@ -97,8 +128,19 @@ export interface CoverMetadata {
   outputs: CoverOutput[];
 }
 
+export interface DeliveryVideoSpec {
+  preset: string;
+  width: number;
+  height: number;
+  timebase: {num: number; den: number};
+  burn_subtitles: boolean;
+}
+
 export interface Artifact {
   artifact_id: string;
+  publications?: {state: string}[];
+  render_draft_job_id?: string;
+  delivery_spec?: DeliveryVideoSpec;
   kind: string;
   title?: string;
   role?: 'source' | 'delivery' | 'media' | 'artifact' | 'cover' | string;
@@ -349,6 +391,8 @@ export interface CreativeSummary {
 }
 
 export interface CreativePackage {
+  creation_template?: {id: string; pack_id: string; version: string; content_sha256: string};
+  creation_style?: {asset: {id: string; pack_id: string; version: string; content_sha256: string}; visual: Record<string, unknown>};
   copy?: Record<string, any>;
   origin?: Record<string, any>;
   version: string;

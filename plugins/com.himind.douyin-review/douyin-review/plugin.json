@@ -1,0 +1,244 @@
+{
+  "id": "com.himind.douyin-review",
+  "capability_namespace": "media.douyin",
+  "name": "抖音作品复盘",
+  "author": "本地开发者",
+  "categories": [
+    "content-production",
+    "data-automation"
+  ],
+  "description": "同步自有抖音作品，查看表现和评论证据，整理后续选题。",
+  "release_notes": "桌面端滚动内容时保留顶部页签，切换页签后保留阅读位置。",
+  "version": "0.1.4",
+  "entry": "bin/douyin-review.exe",
+  "runtime": "process-jsonrpc-stdio",
+  "platforms": [
+    "windows-x64"
+  ],
+  "min_agent_version": "0.3.94",
+  "governance": "optional",
+  "distribution_targets": [
+    "workbench"
+  ],
+  "permissions": [
+    "network.external.read"
+  ],
+  "environment": [
+    {
+      "id": "douyin-open-cli",
+      "constraint": "1.0.8",
+      "required": true,
+      "fallback": "degrade",
+      "probe": {
+        "binaries": ["douyin-open-cli.exe"],
+        "version_args": ["--version"]
+      },
+      "source": {
+        "id": "douyin-open-cli-official-win-x64",
+        "url": "https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-1.0.8-windows-amd64.zip",
+        "size": 10346256,
+        "sha256": "e8267db4c9c11ef18b5625bf7af153d5be4de24eb276c099f3b40606ba73ca75",
+        "license": "抖音开放平台 CLI 使用说明（官方发行）",
+        "layout": "zip",
+        "entry": "douyin-open-cli.exe",
+        "version": "1.0.8"
+      }
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "media.douyin.trend.list",
+      "description": "读取带更新时间的抖音公开热词榜。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 18,
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.douyin.connection.status",
+      "description": "读取本机抖音 CLI 连接状态。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 30,
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.douyin.connection.begin",
+      "description": "开始抖音扫码登录。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 50,
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.douyin.connection.complete",
+      "description": "检查一次抖音扫码结果。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 50,
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.douyin.work.sync",
+      "description": "同步当前抖音账号的自有作品和可用指标，保存本地观察快照。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 90,
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "account_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "days": {
+            "type": "integer",
+            "enum": [
+              0,
+              7,
+              30,
+              90
+            ]
+          },
+          "resume": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account_key",
+          "days"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.douyin.work.snapshot",
+      "description": "读取当前抖音账号最近一次作品快照。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 30,
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "account_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "days": {
+            "type": "integer",
+            "enum": [
+              0,
+              7,
+              30,
+              90
+            ]
+          }
+        },
+        "required": [
+          "account_key",
+          "days"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.douyin.work.history",
+      "description": "读取该抖音作品已记录的数据快照。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 30,
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "account_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "work_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          }
+        },
+        "required": [
+          "account_key",
+          "work_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.douyin.comment.list",
+      "description": "读取已同步抖音作品的一页评论。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 50,
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "account_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "work_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          }
+        },
+        "required": [
+          "account_key",
+          "work_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "contributes": {
+    "views": [
+      {
+        "id": "douyin.review.main",
+        "title": "抖音作品复盘",
+        "short_title": "抖音复盘",
+        "icon": "chart-bar",
+        "location": "plugin_navigation",
+        "entry": "ui/index.html",
+        "external_capabilities": [
+          "media.text.generate"
+        ],
+        "presentation": {
+          "default": "detached"
+        }
+      }
+    ]
+  }
+}

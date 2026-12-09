@@ -17,6 +17,8 @@ const messages: Record<string, string> = {
   CLIP_SOURCE_RANGE_INVALID: '素材可用范围不足，请调整片段时长或速度后重试。',
   CLIP_SOURCE_CUT_UNREPRESENTABLE: '此处不足一个源帧，无法分割。请移动播放头后重试。',
   CLIP_ID_DUPLICATE: '此处已有同名分段，请撤销上次操作或移动播放头后重试。',
+  CUT_TRANSITION_INVALID: '转场设置无效，请重新选择效果和对齐方式。',
+  CUT_TRANSITION_HANDLES: '切点两侧的素材余量不足，请缩短转场或调整对齐方式。',
   COLOR_KEYFRAME_ORDER_OR_RANGE_INVALID: '颜色关键帧超出片段范围或顺序异常，请先调整关键帧。',
 };
 

@@ -5,6 +5,8 @@ import {CreativeCopyEditor, MontageWorkspace} from './creative-copy';
 import {isCodeAnimationCreative} from '../utils/creative-intent';
 import {useConfirm} from '../components/confirm-dialog';
 import {keepTaskActionVisible, useShotEditorModal} from '../components/use-shot-editor-modal';
+import {CreationLibrary} from './creation-library';
+import type {StyleContext, StyleConversationReference} from './style-conversation';
 import {ShotTakePreview} from '../components/shot-take-preview';
 import {shotTakeMedia, shotTakeVersionLabel} from '../utils/shot-take-media';
 import {LocalDraftRecovery, useLocalDraft} from '../components/local-draft-recovery';
@@ -593,6 +595,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
   const activePhase = phaseForTab(activeTab);
   const [lastCreativeTab, setLastCreativeTab] = useState<Exclude<TabID, 'atelier'>>('brief');
   const [editingShotIndex, setEditingShotIndex] = useState<number | null>(null);
+  const [creationLibraryTab, setCreationLibraryTab] = useState<'project_style' | 'shot_template' | null>(null);
   const [crossViewSelection, setCrossViewSelection] = useState<CreativeObjectRef | null>(null);
   const shotEditorReturnToCanvasRef = useRef(false);
   const shotEditorCanvasSnapshotRef = useRef<Record<string, any> | null>(null);
@@ -643,6 +646,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
   const [aiDraftPreviewOpen, setAiDraftPreviewOpen] = useState(false);
   const [aiDraftApplied, setAiDraftApplied] = useState(false);
   const [conversationOpen, setConversationOpen] = useState(false);
+  const [conversationStyle, setConversationStyle] = useState<{draftId: string; value: StyleContext}>();
 
   useEffect(() => {
     if (activeTab !== 'atelier') return;
@@ -3990,6 +3994,29 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
     setConversationOpen(true);
   }
 
+  function bringStyleToConversation(reference: StyleConversationReference) {
+    if (!detail?.id || dirty || seriesDirty || !creativeConversationSDK()?.create) return;
+    const id = creationLibraryTab === 'shot_template' ? asText(activeShot?.id) : '';
+    const shot = id && editingShotIndex !== null
+      ? {id, label: `镜头 ${editingShotIndex + 1}${activeShot?.title ? ` · ${asText(activeShot.title)}` : ''}`}
+      : undefined;
+    setConversationStyle({draftId: detail.id, value: {reference, shot, scope: shot ? 'shot' : 'project'}});
+    setAiDraftError('');
+    setConversationOpen(true);
+  }
+
+  function returnFromConversationToShot(id: string) {
+    const index = asArray(draftShots).findIndex((shot: any) => asText(shot?.id) === id);
+    setConversationOpen(false);
+    if (index < 0 || index === editingShotIndex) {
+      setCreationLibraryTab(null);
+      return;
+    }
+    setCreationLibraryTab(null);
+    setActiveTab('storyboard');
+    openStoryboardShot(index);
+  }
+
   async function reviewCreativeConversation(proposal: CreativeConversationProposal) {
     const result = await callCapability<{plan: CreativeAIDraftPlan}>('media.workbench.conversation.proposal.stage', {
       workspace_root: workspace,
@@ -3997,6 +4024,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
     });
     if (!result.plan?.plan_id) throw new Error('创作台未能打开提案。');
     setAiDraftPlan(result.plan);
+    setCreationLibraryTab(null);
     setAiDraftApplied(false);
     setAiDraftPreviewOpen(true);
   }
@@ -4430,7 +4458,9 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
   }
 
   const activeShot = editing && editingShotIndex !== null ? asArray(editing.shots)[editingShotIndex] : null;
-  const shotEditorDialogRef = useShotEditorModal(Boolean(activeShot && editingShotIndex !== null), closeShotEditor, () => shotEditorOriginRef.current);
+  const shotEditorForeground = Boolean(activeShot && editingShotIndex !== null &&
+    !creationLibraryTab && !conversationOpen && !aiDraftPreviewOpen);
+  const shotEditorDialogRef = useShotEditorModal(shotEditorForeground, closeShotEditor, () => shotEditorOriginRef.current);
   const activeShotProvider = activeShot ? providers.find((provider) => provider.id === asText(activeShot.provider)) : undefined;
   const activeShotID = asText(activeShot?.id);
   const activeGenerationGate = activeShotID ? generationGateByShot[activeShotID] : undefined;
@@ -4613,6 +4643,7 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
           </div>
         </div>
         <div className="studio-topbar-actions">
+          {detail ? <button type="button" className="btn btn-ghost studio-topbar-global-action" disabled={dirty || busy || seriesDirty} onClick={() => setCreationLibraryTab('project_style')}>创作库</button> : null}
           {onOpenCommand ? <button type="button" className="btn btn-ghost studio-topbar-global-action" onClick={onOpenCommand} title="搜索与操作 Ctrl+K"><Search size={13} /><span>搜索命令</span></button> : null}
           {onOpenTasks ? <button type="button" className="btn btn-ghost studio-topbar-global-action" onClick={onOpenTasks} title="任务中心"><Activity size={13} /><span>任务</span>{activeTaskCount ? <span className="badge badge-warn">{activeTaskCount}</span> : null}</button> : null}
           <span className="studio-topbar-divider" aria-hidden="true" />
@@ -6034,7 +6065,7 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
 
         {activeShot && editingShotIndex !== null ? (
           <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{background: 'rgba(0,0,0,.62)'}} data-shot-editor-overlay>
-            <div ref={shotEditorDialogRef} role="dialog" aria-modal="true" aria-labelledby="shot-editor-title" className="flex max-h-full w-full max-w-[760px] flex-col overflow-hidden rounded-xl" style={{background: 'var(--ink-900)', border: '1px solid var(--line)'}}>
+            <div ref={shotEditorDialogRef} role="dialog" aria-modal={shotEditorForeground || undefined} aria-labelledby="shot-editor-title" className="flex max-h-full w-full max-w-[760px] flex-col overflow-hidden rounded-xl" style={{background: 'var(--ink-900)', border: '1px solid var(--line)'}}>
               <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3" style={{borderColor: 'var(--line)'}}>
                 <Clapperboard size={14} style={{color: 'var(--accent)'}} />
                 <span id="shot-editor-title" className="text-[13px] font-semibold">镜头 {editingShotIndex + 1} / {totalShots}</span>
@@ -6046,6 +6077,10 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
                 </div>
               </header>
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" data-shot-editor-body>
+                <div className="flex items-center gap-2">
+                  <button type="button" className="btn" disabled={dirty || busy || !detail} onClick={() => setCreationLibraryTab('shot_template')}>选择镜头模板</button>
+                  {activeShot.creation_asset ? <span className="badge">{asText(activeShot.creation_asset.id)} · {asText(activeShot.creation_asset.version)}</span> : null}
+                </div>
                 <div className="grid gap-3 md:grid-cols-[1fr_110px_100px]">
                   <Field label="镜头编号" value={asText(activeShot.id)} onChange={(value) => patchArray('shots', editingShotIndex, 'id', value)} />
                   <Field label="镜头类型" value={asText(activeShot.shot)} onChange={(value) => patchArray('shots', editingShotIndex, 'shot', value)} />
@@ -6318,8 +6353,27 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
       </div>
       {detail ? <CreativeConversation key={JSON.stringify([workspace, detail.id])} workspace={workspace}
         draftId={detail.id} title={detail.title} revision={detail.revision} goal={asText(detail.brief?.goal)}
-        open={conversationOpen} onClose={() => setConversationOpen(false)} onReview={reviewCreativeConversation} /> : null}
+        open={conversationOpen} returnToLibrary={creationLibraryTab !== null}
+        style={conversationStyle?.draftId === detail.id ? conversationStyle.value : undefined}
+        onStyleChange={value => setConversationStyle(value ? {draftId: detail.id, value} : undefined)}
+        onStyleSent={sent => setConversationStyle(previous => previous?.value === sent ? undefined : previous)}
+        onReturnToShot={returnFromConversationToShot}
+        onClose={() => setConversationOpen(false)} onReview={reviewCreativeConversation} /> : null}
       {aiDraftPreviewOpen && aiDraftPlan ? <CreativeDraftPreview plan={aiDraftPlan} busy={aiDraftBusy} error={aiDraftError} onApply={applyCreativeDraft} onClose={() => setAiDraftPreviewOpen(false)} /> : null}
+      {creationLibraryTab && detail ? <CreationLibrary key={JSON.stringify([workspace, detail.id, creationLibraryTab])}
+        workspace={workspace} initialTab={creationLibraryTab} open={!conversationOpen}
+        onUseStyle={creativeConversationSDK()?.create ? bringStyleToConversation : undefined}
+        context={{creative: detail, shot: creationLibraryTab === 'shot_template' ? activeShot : undefined}}
+        onClose={() => setCreationLibraryTab(null)}
+        onSaved={(next) => {
+          if (next.id !== detail.id) { setSelectedId(next.id); return; }
+          absorbCreative(next);
+          if (creationLibraryTab === 'shot_template') {
+            const nextShots = asArray(next.storyboard.shots);
+            setEditing((previous) => previous ? {...previous, shots: clone(nextShots)} : previous);
+            void loadShotStatus(next.id);
+          }
+        }} /> : null}
     </div>
   );
 }

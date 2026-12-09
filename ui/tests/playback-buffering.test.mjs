@@ -20,3 +20,10 @@ test('audio mixer keeps only current and next clips and throttles level updates'
   assert.match(mixer, /now - lastUpdate >= 100/);
   assert.match(mixer, /data-preload=/);
 });
+
+test('audio preview reads local timeline media before falling back to an artifact ID', () => {
+  assert.match(mixer, /const path = mediaRef\?\.uri \|\| ''/);
+  assert.match(mixer, /usePreviewBlob\(workspace, path, enabled\)/);
+  assert.match(mixer, /useArtifactBlob\(workspace, clip\.media_id, enabled && \(!path \|\| Boolean\(localMedia\.error\)\)\)/);
+  assert.match(mixer, /mediaById\.get\(clip\.media_id\)/);
+});

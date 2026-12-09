@@ -1,0 +1,133 @@
+{
+  "schema": "himind.asset-pack.v1",
+  "id": "real-mv-maidi-letter-r216",
+  "version": "1.0.1",
+  "name": "麦地来信 · 真实时间线成片",
+  "license": "original",
+  "resources": [
+    {
+      "id": "media",
+      "type": "video",
+      "path": "media/final.mp4",
+      "format": "mp4",
+      "mime": "video/mp4",
+      "role": "final-cut",
+      "description": "由项目视频产物沉淀"
+    },
+    {
+      "id": "preview",
+      "type": "image",
+      "path": "preview/sheet.jpg",
+      "format": "jpg",
+      "mime": "image/jpeg",
+      "role": "preview"
+    }
+  ],
+  "provenance": {
+    "artifact_id": "artifact-real-mv-timeline-r1",
+    "artifact_path": "C:\\Users\\mrma6\\Documents\\HiMindExtensions\\himind-short-video\\.himind-media\\artifacts\\artifact-real-mv-timeline-r1.mp4",
+    "artifact_sha256": "9394eb0793150a088605986b1ed762af0fefa398066522d2887f1aaa6969e02a",
+    "license": "original",
+    "project_id": "video-project-8b560fe2",
+    "project_revision": 7,
+    "quality_status": "warning",
+    "rights": {
+      "basis": "project_declared",
+      "note": "创建媒体资产包不等于批准公开发布或再分发",
+      "public_output": "unknown",
+      "redistribution": "unknown"
+    },
+    "source": "project-artifact"
+  },
+  "quality": {
+    "preview_sha256": "4d55ed0d6c310ff68018844fe77469e6ff0865a258cc799d8ca265eead6ed4f5",
+    "source_quality_report": {
+      "artifact_id": "artifact-real-mv-timeline-r1",
+      "artifact_path": ".himind-media/artifacts/artifact-real-mv-timeline-r1.mp4",
+      "artifact_sha256": "9394eb0793150a088605986b1ed762af0fefa398066522d2887f1aaa6969e02a",
+      "checked_at": "2026-11-01T01:46:49.8711408Z",
+      "checks": [
+        {
+          "detail": "1020 帧 / 30.000 fps / 34.000s",
+          "id": "frames",
+          "level": "error",
+          "status": "passed"
+        },
+        {
+          "detail": "0 个黑帧区间",
+          "id": "black_frames",
+          "level": "error",
+          "status": "passed"
+        },
+        {
+          "detail": "1 个 ≥1.5s 静帧区间",
+          "id": "freeze",
+          "level": "warn",
+          "status": "warning"
+        },
+        {
+          "detail": "Style Pack 声明 banding_gate=false（平面风格）；仅记录平坦段指标",
+          "id": "banding",
+          "level": "warn",
+          "status": "skipped"
+        },
+        {
+          "detail": "视频没有音频轨",
+          "id": "audio_loudness",
+          "status": "skipped"
+        },
+        {
+          "detail": "检查 135 条文字",
+          "id": "text_bounds",
+          "level": "error",
+          "status": "passed"
+        },
+        {
+          "detail": "标题/大字号文字 5% 安全区",
+          "id": "safe_area",
+          "level": "error",
+          "status": "passed"
+        },
+        {
+          "detail": "18px 以上文字无重叠",
+          "id": "text_overlap",
+          "level": "warn",
+          "status": "passed"
+        },
+        {
+          "detail": "Style Pack 未提供场景标题元数据",
+          "id": "title_hit",
+          "level": "warn",
+          "status": "skipped"
+        }
+      ],
+      "findings": null,
+      "metrics": {
+        "audio": false,
+        "banding_samples": [
+          5.1,
+          17,
+          28.9
+        ],
+        "banding_worst_flat_run_px": 290,
+        "banding_worst_levels": 10,
+        "duration": 34,
+        "fps": 30,
+        "frames": 1020,
+        "height": 1920,
+        "width": 1080
+      },
+      "ok": true,
+      "warnings": [
+        "检测到 1 个 ≥1.5s 静帧区间，请确认是否为有意停顿"
+      ]
+    },
+    "source_quality_status": "warning",
+    "verified_sha256": "9394eb0793150a088605986b1ed762af0fefa398066522d2887f1aaa6969e02a"
+  },
+  "tags": [
+    "video",
+    "media",
+    "project-artifact"
+  ]
+}

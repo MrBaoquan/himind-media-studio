@@ -1,0 +1,54 @@
+[
+  {
+    "id": "historical-explainer",
+    "kind": "project_template",
+    "name": "历史事件解说",
+    "description": "用开场定位、事件时间线和结尾回扣解释一段历史。每一镜都可以单独调整。",
+    "tasks": ["历史解说"],
+    "aspects": ["9:16"],
+    "duration_seconds": 24,
+    "recommended_style": "ink-teal-bronze",
+    "outline": [
+      {"task": "区域定位", "duration_seconds": 5, "slots": ["地点", "区域参照"]},
+      {"task": "迁驻顺序", "duration_seconds": 12, "slots": ["年份", "事件"], "template": "timeline"},
+      {"task": "时间跨度", "duration_seconds": 7, "slots": ["起点", "终点", "中间变化"]}
+    ]
+  },
+  {
+    "id": "ink-teal-bronze",
+    "kind": "project_style",
+    "name": "墨青铜金纪实",
+    "description": "墨青底色、铜金强调和浅色注释。标题居中，字幕和来源标注各占独立安全区。",
+    "aspects": ["9:16"],
+    "visual": {
+      "palette": {"background": "#162925", "background_secondary": "#223934", "accent": "#edc78a", "accent_secondary": "#e6a38d", "text": "#f6efe0", "muted": "#c5cfc3"},
+      "typography": {"font_family": "Microsoft YaHei", "title_weight": 800},
+      "layout": {"title_align": "center", "caption_align": "center", "label_margin_percent": 7}
+    }
+  },
+  {
+    "id": "timeline",
+    "kind": "shot_template",
+    "name": "事件时间线",
+    "description": "用带年份的事件节点展示先后顺序和首尾跨度。",
+    "tasks": ["迁驻顺序", "时间跨度"],
+    "aspects": ["9:16"],
+    "duration_seconds": 12,
+    "min_duration_seconds": 5,
+    "max_duration_seconds": 30,
+    "styles": ["ink-teal-bronze"],
+    "inputs": [{"id": "events", "label": "事件（年份、标题）", "type": "json", "required": true}],
+    "runtime": "remotion",
+    "legacy_template": "timeline"
+  },
+  {
+    "id": "region-locator",
+    "kind": "shot_template",
+    "name": "区域定位图",
+    "description": "交代地点所在区域与参照物。当前可用备选为带地点标注的现有底图。",
+    "tasks": ["区域定位"],
+    "aspects": ["9:16"],
+    "sample_only": true,
+    "alternatives": ["使用项目中的底图，手工标注目标区域和邻近参照物"]
+  }
+]

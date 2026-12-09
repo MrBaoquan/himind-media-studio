@@ -1,0 +1,19 @@
+{
+  "schema": "himind.video.style-pack.v1",
+  "id": "region-locator",
+  "version": "1.0.0",
+  "name": "区域定位图",
+  "description": "用区域轮廓、参照地点与重点标记介绍位置。",
+  "renderer": "browser-code",
+  "entry": "render.mjs",
+  "video_out": "out/video.mp4",
+  "duration_seconds": 5,
+  "preview": {"sheet_out": "out/check/sheet.jpg", "strip_out": "out/check/strip.jpg", "stills_out": "out/stills"},
+  "license": "MIT",
+  "network": {"mode": "none"},
+  "runtime": {"max_workers": 1},
+  "quality": {
+    "text_audit": {"enabled": true, "page": "reel/index.html", "times": "0,0.75,1.6,2.5,3.8,4.7"},
+    "banding_gate": false
+  }
+}

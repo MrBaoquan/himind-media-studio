@@ -1,0 +1,27 @@
+[
+  {"group":"淡化","effects":[
+    {"label":"叠化","options":[{"id":"fade"}]},
+    {"label":"过黑","options":[{"id":"fadeblack"}]},
+    {"label":"过白","options":[{"id":"fadewhite"}]}
+  ]},
+  {"group":"方向","effects":[
+    {"label":"硬边划像","options":[{"id":"wipeleft","label":"向左"},{"id":"wiperight","label":"向右"},{"id":"wipeup","label":"向上"},{"id":"wipedown","label":"向下"}]},
+    {"label":"柔边划像","options":[{"id":"smoothleft","label":"向左"},{"id":"smoothright","label":"向右"},{"id":"smoothup","label":"向上"},{"id":"smoothdown","label":"向下"}]},
+    {"label":"推移","options":[{"id":"slideleft","label":"向左"},{"id":"slideright","label":"向右"},{"id":"slideup","label":"向上"},{"id":"slidedown","label":"向下"}]},
+    {"label":"覆盖","options":[{"id":"coverleft","label":"向左"},{"id":"coverright","label":"向右"},{"id":"coverup","label":"向上"},{"id":"coverdown","label":"向下"}]},
+    {"label":"揭开","options":[{"id":"revealleft","label":"向左"},{"id":"revealright","label":"向右"},{"id":"revealup","label":"向上"},{"id":"revealdown","label":"向下"}]}
+  ]},
+  {"group":"动感","effects":[
+    {"label":"放大","options":[{"id":"zoomin"}]},
+    {"label":"横向模糊","options":[{"id":"hblur"}]}
+  ]},
+  {"group":"形状","effects":[
+    {"label":"圆形开合","options":[{"id":"circleopen","label":"打开"},{"id":"circleclose","label":"合拢"}]},
+    {"label":"横向幕帘","options":[{"id":"horzopen","label":"打开"},{"id":"horzclose","label":"合拢"}]},
+    {"label":"纵向幕帘","options":[{"id":"vertopen","label":"打开"},{"id":"vertclose","label":"合拢"}]}
+  ]},
+  {"group":"风格化","effects":[
+    {"label":"像素化","options":[{"id":"pixelize"}]},
+    {"label":"颗粒溶解","options":[{"id":"dissolve"}]}
+  ]}
+]

@@ -1,0 +1,101 @@
+[
+  {
+    "id": "opuscar-blueprint",
+    "kind": "project_style",
+    "name": "工程蓝图",
+    "description": "蓝底工程网格、浅色轮廓和左对齐参数标注。支持事件时间线。",
+    "aspects": [
+      "9:16"
+    ],
+    "visual": {
+      "palette": {
+        "background": "#102745",
+        "background_secondary": "#183555",
+        "accent": "#82dbfb",
+        "accent_secondary": "#c3e9ff",
+        "text": "#eef8ff",
+        "muted": "#bbd9e9",
+        "line": "#345777",
+        "panel": "#183555"
+      },
+      "typography": {
+        "font_family": "Microsoft YaHei",
+        "title_weight": 700
+      },
+      "layout": {
+        "title_align": "left",
+        "caption_align": "left",
+        "label_margin_percent": 7
+      },
+      "background": {
+        "pattern": "blueprint"
+      }
+    }
+  },
+  {
+    "id": "opuscar-swiss-motion",
+    "kind": "project_style",
+    "name": "瑞士网格排版",
+    "description": "浅底深字，左对齐层级、红色强调与固定栏线。支持事件时间线。",
+    "aspects": [
+      "9:16"
+    ],
+    "visual": {
+      "palette": {
+        "background": "#f8f8f3",
+        "background_secondary": "#ffffff",
+        "accent": "#bc2a22",
+        "accent_secondary": "#1b6557",
+        "text": "#19211e",
+        "muted": "#454f49",
+        "line": "#c4ccc5",
+        "panel": "#e6eee8"
+      },
+      "typography": {
+        "font_family": "Microsoft YaHei",
+        "title_weight": 800
+      },
+      "layout": {
+        "title_align": "left",
+        "caption_align": "left",
+        "label_margin_percent": 7
+      },
+      "background": {
+        "pattern": "swiss"
+      }
+    }
+  },
+  {
+    "id": "opuscar-dark-keynote",
+    "kind": "project_style",
+    "name": "暗色发布会",
+    "description": "低干扰的暗色画面，居中标题和暖色焦点。支持事件时间线。",
+    "aspects": [
+      "9:16"
+    ],
+    "visual": {
+      "palette": {
+        "background": "#121313",
+        "background_secondary": "#191a18",
+        "accent": "#ffc776",
+        "accent_secondary": "#c7e6d8",
+        "text": "#f5f3ed",
+        "muted": "#bfc4bf",
+        "line": "#5d625d",
+        "panel": "#222523"
+      },
+      "typography": {
+        "font_family": "Microsoft YaHei",
+        "title_weight": 800
+      },
+      "layout": {
+        "title_align": "center",
+        "caption_align": "center",
+        "label_margin_percent": 7
+      },
+      "background": {
+        "pattern": "keynote"
+      }
+    }
+  }
+]

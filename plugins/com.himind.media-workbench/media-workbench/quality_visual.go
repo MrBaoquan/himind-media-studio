@@ -279,28 +279,18 @@ func recordVisualQualityArtifact(root, projectID, artifactID, expectedSHA256 str
 	item.QualityReport["artifact_path"] = workspaceRelativePath(root, item.Path)
 	item.QualityReport["artifact_sha256"] = actualSHA256
 	item.QualityReport["checked_at"] = now()
-	if err := writeJSON(metadataPath, item); err != nil {
+	if err := writeArtifactRecord(metadataPath, item); err != nil {
 		return artifact{}, himindjsonrpc.InternalError(err.Error())
 	}
 	return item, nil
 }
 
 func findProjectArtifact(root, projectID, artifactID string) (artifact, string) {
-	entries, err := os.ReadDir(filepath.Join(root, metadataDir, artifactDir))
+	item, sidecar, err := findArtifactRecord(root, projectID, artifactID)
 	if err != nil {
 		return artifact{}, ""
 	}
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		path := filepath.Join(root, metadataDir, artifactDir, entry.Name())
-		var item artifact
-		if readJSON(path, &item) == nil && item.ProjectID == projectID && item.ID == artifactID {
-			return item, path
-		}
-	}
-	return artifact{}, ""
+	return item, sidecar
 }
 func qualityArtifactRecord(in requestInput) (any, *himindjsonrpc.Error) {
 	root, err := workspace(in.WorkspaceRoot)

@@ -25,7 +25,7 @@ function measured(element: Element) {
     open: element instanceof HTMLDetailsElement ? element.open : null, position: style.position,
     inViewport: rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth,
     overflow: [style.overflowX, style.overflowY], scrollWidth: element.scrollWidth, clientWidth: element.clientWidth,
-    scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight,
+    scrollLeft: element.scrollLeft, scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight,
   };
 }
 
@@ -33,13 +33,16 @@ function measured(element: Element) {
 export function collectUiDiagnostics() {
   const visible = (element: Element) => { const rect = element.getBoundingClientRect(); return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== 'hidden'; };
   const selectors = 'header,main,section,aside,h1,h2,h3,label,button,input,select,textarea,fieldset,legend,details,summary,table,thead,tbody,tr,th,td,[role="dialog"],[role="alertdialog"],[role="tab"],[data-testid],.card,.card-body,.card-header,.panel,.panel-head,.panel-body,.local-draft-recovery,.timeline-editor,.delivery-task-surface,.delivery-workspace,.delivery-preview-pane,.delivery-control-pane,.delivery-section-tabs,.delivery-section-body,.delivery-actionbar,.delivery-status-area,.candidate-review-selector,.candidate-review-body,.candidate-review-notes,#creative-panel,.creative-context-line,.creative-navigation,.creative-phase-nav,.creative-phase-status,.external-library-head,.external-library-head strong,.external-library-toolbar,.external-library-filters,.external-library-body,.external-library-list,.external-library-detail,.external-library-preview,.external-library-empty,.external-library-detail-copy,.workbench-topbar,.workbench-stagebar,.workbench-stagebar-label,.workspace-breadcrumb,.workbench-context-label,.breadcrumb-project,.timeline-viewers,.timeline-canvas-host,.nle-monitor,.nle-monitor-stage-shell,.program-monitor-stage,.program-monitor-buffer,.field-label,.cover-dock-head,.cover-dock-grid,.cover-frame-picker,.cover-frame-picker video,.cover-frame-transport,.cover-preview-notice,.cover-preview,.shot-table-scroll,.shot-selection-target,.shot-take-player,.shot-take-transport,.shot-take-transport-row,.shot-take-time,.timeline-canvas-gutter,.timeline-canvas-ruler,.timeline-canvas-scroll,.timeline-canvas-inner,.timeline-canvas-track-head';
-  const nodes = [...document.querySelectorAll(`${selectors},.transcript-list,.transcript-item,.transcript-timing-row,[data-shot-editor-body],#shot-editor-title,[data-shot-job],[data-shot-job-title],.atelier-production-chain-head strong,.atelier-production-chain-head span,.atelier-production-step-copy,.atelier-production-step-copy strong,.atelier-production-step-copy small,.atelier-production-step-copy em`)].filter(visible).slice(0, 2500);
-  const mediaClock = [...document.querySelectorAll<HTMLMediaElement>('.program-monitor-buffer, .timeline-audio-mixer audio, [data-testid="timeline-range-video"]')].filter(element => element instanceof HTMLMediaElement).map(element => ({
+  const exportSelectors = '.delivery-directory-row,.delivery-file-preview video,.cover-work-area,.cover-inspector-tabs,.cover-inspector-body,.cover-dock-source,.cover-edit-preview,.cover-canvas-fit,.sound-control-scroll,.sound-cue-actions';
+  const nodes = [...document.querySelectorAll(`${selectors},${exportSelectors},.editing-workspace,.editing-center,.editing-dock,.editing-splitter,.program-monitor-controls,.timeline-canvas-toolbar,.transcript-list,.transcript-item,.transcript-timing-row,[data-shot-editor-body],#shot-editor-title,[data-shot-job],[data-shot-job-title],.atelier-production-chain-head strong,.atelier-production-chain-head span,.atelier-production-step-copy,.atelier-production-step-copy strong,.atelier-production-step-copy small,.atelier-production-step-copy em`)].filter(visible).slice(0, 2500);
+  const mediaClock = [...document.querySelectorAll<HTMLMediaElement>('.program-monitor-buffer, .timeline-audio-mixer audio, [data-testid="timeline-range-video"], .sound-picture video')].filter(element => element instanceof HTMLMediaElement).map(element => ({
     kind: element.tagName.toLowerCase(), clip: element.dataset.bufferClip || element.dataset.clipId || '',
+    ...(element.closest('.sound-picture') ? {soundPicture: true, duration: element.duration, seeking: element.seeking} : {}),
     ...(element.dataset.testid === 'timeline-range-video' && element instanceof HTMLVideoElement ? {
       rangePreview: true, duration: element.duration, width: element.videoWidth, height: element.videoHeight,
     } : {}),
     active: element.dataset.active, audible: element.dataset.audible, preload: element.dataset.preload,
+    ...(element.dataset.duckGain !== undefined ? {track: element.dataset.trackId, musicDuckGain: Number(element.dataset.duckGain)} : {}),
     audioGraph: previewGainState(element),
     currentTime: element.currentTime, playbackRate: element.playbackRate, preservesPitch: element.preservesPitch,
     targetTime: Number(element.dataset.sourceTime), expectedRate: Number(element.dataset.timelineRate),
@@ -47,5 +50,8 @@ export function collectUiDiagnostics() {
   }));
   const monitor = document.querySelector<HTMLElement>('.program-monitor');
   const playback = {sampledAt: performance.now(), frame: Number(monitor?.dataset.playheadFrame), fps: Number(monitor?.dataset.frameRate), playing: monitor?.dataset.playing === 'true', media: mediaClock};
-  return {playback, schema: 'himind.media.ui-diagnostics.v1' , captured_at: new Date().toISOString(), viewport: {width: innerWidth, height: innerHeight, dpr: devicePixelRatio, scale: visualViewport?.scale || 1, scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth}, theme: document.documentElement.dataset.theme || '', focused: document.activeElement ? measured(document.activeElement) : null, nodes: nodes.map(measured)};
+  const frontendBundle = [...document.querySelectorAll('script[type="module"][src]')]
+    .map(script => script.getAttribute('src')?.match(/^\.\/assets\/(index-[\w-]+\.js)$/)?.[1])
+    .find(Boolean) ?? null;
+  return {playback, frontendBundle, schema: 'himind.media.ui-diagnostics.v1' , captured_at: new Date().toISOString(), viewport: {width: innerWidth, height: innerHeight, dpr: devicePixelRatio, scale: visualViewport?.scale || 1, scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth}, theme: document.documentElement.dataset.theme || '', focused: document.activeElement ? measured(document.activeElement) : null, nodes: nodes.map(measured)};
 }

@@ -1,6 +1,6 @@
 import {timelineFps, timelineTimecode as timecode, clipPlaybackRate, clipSourceTime, syncPreviewMedia} from './playback-clock';
 import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
-import {Captions, Focus, Maximize2, Minimize2, Pause, Play, ScanLine, SkipBack, SkipForward} from 'lucide-react';
+import {Captions, Focus, Monitor, Maximize2, Minimize2, Pause, Play, ScanLine, Shield, SkipBack, SkipForward} from 'lucide-react';
 import type {Artifact, Timeline, TimelineClip, TimelineMediaRef, TimelineTrack, TimelineTextStyle, TimelineTransform} from './types';
 import {useArtifactBlob, usePreviewBlob, usePersistentState} from './hooks';
 import {UserError} from '../../components/ui';
@@ -8,6 +8,7 @@ import {friendlyMediaLabel} from '../../utils/userFacing';
 import {monitorObjectPosition, monitorPrimaryTransform, monitorOverlayGeometry, monitorOverlayTransform} from './monitor-framing';
 import {MonitorTextLayer} from './monitor-text-layer';
 import {MonitorCaptionLayer} from './monitor-caption-layer';
+import {MonitorSafeArea} from './monitor-safe-area';
 import {MonitorPictureLayer, type PicturePreview} from './monitor-picture-layer';
 import {hasTimelineCaptions} from './caption-layout';
 import {useFrameVerification} from './use-frame-verification';
@@ -179,6 +180,9 @@ export function ProgramMonitor({timeline, artifacts, workspace, playhead, onPlay
   const bufferStatus = monitorPictureStatus(buffers, bufferStatuses);
   const [retryKey, setRetryKey] = useState(0);
   const [showGuides, setShowGuides] = useState(false);
+  const [pictureZoom, setPictureZoom] = useState<'fit' | 'actual'>('fit');
+  const [showDouyinSafeArea, setShowDouyinSafeArea] = useState(false);
+  const isVerticalCanvas = Boolean(timeline && timeline.canvas.width * 16 === timeline.canvas.height * 9);
   const [showCaptions, setShowCaptions] = usePersistentState('himind.timeline.preview.captions', true);
   const [rangeRequest, setRangeRequest] = useState<{
     timeline: Timeline; artifacts: Artifact[]; frame: number; preset: string; captions: boolean;
@@ -254,11 +258,38 @@ export function ProgramMonitor({timeline, artifacts, workspace, playhead, onPlay
         <span className="nle-live-dot" data-live={playing} />
         {verifiedFrame ? <button type="button" className="btn btn-ghost" onClick={verification.clear}>返回编辑预览</button> : null}
         <span className="badge" title={bufferStatus.error} data-monitor-source={verifiedFrame ? '导出帧核对' : bufferStatus.label}>{verifiedFrame ? '导出帧核对' : clip ? bufferStatus.label : '无画面'}</span>
-        <span>{timeline ? `${timeline.canvas.width}×${timeline.canvas.height}` : '无时间轴'}</span>
+        <span>{timeline ? `画布 ${timeline.canvas.width}×${timeline.canvas.height}` : '无时间轴'}</span>
+        <details className="program-monitor-display" onBlur={event => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={event => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return;
+          event.preventDefault(); event.stopPropagation();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }}>
+          <summary className="icon-btn" aria-label={showDouyinSafeArea && isVerticalCanvas ? '监视器显示，抖音安全区已开启' : '监视器显示'} title="监视器显示" data-guide-active={showDouyinSafeArea && isVerticalCanvas}><Monitor size={15} />显示</summary>
+          <div className="program-monitor-display-menu" aria-label="监视器显示设置">
+            {bufferStatus.proxy && bufferStatus.width && bufferStatus.height ? <p>代理预览 {bufferStatus.width}×{bufferStatus.height}</p> : null}
+            <label>画面缩放<select className="field" value={pictureZoom} onChange={event => setPictureZoom(event.target.value === 'actual' ? 'actual' : 'fit')}><option value="fit">适合窗口</option><option value="actual">100%</option></select></label>
+            <button type="button" className="btn" aria-pressed={showGuides} onClick={() => setShowGuides(value => !value)}><ScanLine size={14} />画面辅助信息与安全框</button>
+            <button type="button" className="btn" aria-pressed={isVerticalCanvas && showDouyinSafeArea} disabled={!isVerticalCanvas} title={isVerticalCanvas ? '绿框为标题参考，遮罩为互动与文案区' : '适用于 9:16 画布'} onClick={() => setShowDouyinSafeArea(value => !value)}><Shield size={14} />抖音 9:16 安全区</button>
+            <button type="button" className="btn" aria-pressed={showCaptions && hasCaptions} disabled={!hasCaptions} title="仅切换监视器字幕" onClick={() => setShowCaptions(value => !value)}><Captions size={14} />字幕预览</button>
+            <button type="button" className="btn" aria-pressed={verifiedFrame} disabled={!hasVideo || playing || verification.pending} onClick={() => void verification.verify()}><Focus size={14} />核对当前帧</button>
+            <button type="button" className="btn" disabled={!hasVideo} onClick={event => {
+              if (!timeline) return;
+              event.currentTarget.closest('details')?.removeAttribute('open');
+              onPlaying(false);
+              setRangeRequest({timeline, artifacts, frame: safePlayhead, preset: deliveryPreset, captions: burnSubtitles});
+            }}>预览区间</button>
+          </div>
+        </details>
       </div>
     </div>
-    <div ref={stageShellRef} className="nle-monitor-stage-shell" style={{'--monitor-aspect': timeline ? timeline.canvas.width / timeline.canvas.height : 9 / 16} as CSSProperties}>
-      <div ref={stageRef} className="program-monitor-stage nle-monitor-stage" style={{aspectRatio: aspect, maxHeight: height, backgroundColor: '#000'}}>
+    <div ref={stageShellRef} className="nle-monitor-stage-shell" data-picture-zoom={pictureFullscreen ? 'fit' : pictureZoom} style={{'--monitor-aspect': timeline ? timeline.canvas.width / timeline.canvas.height : 9 / 16} as CSSProperties}>
+      <div ref={stageRef} className="program-monitor-stage nle-monitor-stage" style={{aspectRatio: aspect, maxHeight: height, backgroundColor: '#000',
+        '--program-width': `${timeline?.canvas.width ?? 1080}px`,
+        '--program-height': `${timeline?.canvas.height ?? 1920}px`,
+      } as CSSProperties}>
         {pictureFullscreen ? <button type="button" className="btn program-monitor-exit-fullscreen" aria-label="退出画面全屏" onClick={() => void document.exitFullscreen().catch(() => setFullscreenError('未能退出画面全屏，请按 Esc 重试。'))}><Minimize2 size={16} />退出画面全屏</button> : null}
         {pictureFullscreen && fullscreenError ? <p className="program-monitor-fullscreen-error" role="status">{fullscreenError}</p> : null}
         {buffers.map((item) => {
@@ -274,6 +305,7 @@ export function ProgramMonitor({timeline, artifacts, workspace, playhead, onPlay
         {timeline && showCaptions && !verifiedFrame ? <MonitorCaptionLayer timeline={timeline} frame={safePlayhead} stageWidth={stageWidth} /> : null}
         {timeline && !verifiedFrame ? <MonitorTextLayer timeline={timeline} frame={safePlayhead} stage={stageRef} stageWidth={stageWidth} selected={selectedText} disabled={textBusy || pictureFullscreen || playing} onSelect={onSelectText} onEdit={onEditText} onUpdate={onUpdateText} /> : null}
         {showGuides ? <><div className="program-monitor-safe" aria-hidden="true" />{clip ? <div className="nle-stage-label">{clipLabel}<span>视频轨道</span></div> : null}<div className="nle-stage-format">{timecode(safePlayhead, fps)}</div></> : null}
+        {isVerticalCanvas && showDouyinSafeArea ? <MonitorSafeArea /> : null}
       </div>
     </div>
     {!pictureFullscreen && fullscreenError ? <p className="timeline-fullscreen-message" role="status">{fullscreenError}</p> : null}
@@ -283,15 +315,6 @@ export function ProgramMonitor({timeline, artifacts, workspace, playhead, onPlay
         <button type="button" className="program-monitor-play" title={playing ? '暂停' : '播放'} aria-label={playing ? '暂停' : '播放'} onClick={() => onPlaying(!playing)}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>
         <button type="button" className="icon-btn" title="下一帧" aria-label="下一帧" onClick={() => onPlayhead(Math.min(duration - 1, safePlayhead + 1))}><SkipForward size={15} /></button>
         <button ref={fullscreenTriggerRef} type="button" className="icon-btn" title="仅全屏预览画面（Esc 返回）" aria-label="全屏预览画面" onClick={() => void enterFullscreen()}><Maximize2 size={13} /></button>
-        <button type="button" className="icon-btn" title="画面辅助信息与安全框" aria-label="画面辅助信息与安全框" aria-pressed={showGuides} onClick={() => setShowGuides((value) => !value)}><ScanLine size={14} /></button>
-        <button type="button" className="icon-btn" title={hasCaptions ? '仅切换编辑预览；导出字幕由“烧录字幕”控制' : '时间轴还没有台词字幕'} aria-label="字幕预览" aria-pressed={showCaptions} disabled={!hasCaptions} onClick={() => setShowCaptions(value => !value)}><Captions size={14} /></button>
-        <button type="button" className="icon-btn" title={playing ? '暂停后核对当前帧' : '按导出效果核对当前帧的调色、转场、叠轨与文字'} aria-label="核对当前帧" aria-pressed={verifiedFrame} disabled={!timeline?.tracks.some(track => track.kind === 'video' && !track.muted && track.clips.length > 0) || playing || verification.pending} onClick={() => void verification.verify()}><Focus size={14} /></button>
-        <button type="button" className="btn btn-ghost" disabled={!hasVideo} title={hasVideo ? '预览播放头附近最多 8 秒的导出效果' : '请先添加视频片段'} onClick={() => {
-          if (!timeline) return;
-          onPlaying(false);
-          // Project-job polling can refresh the artifact list during this modal.
-          setRangeRequest({timeline, artifacts, frame: safePlayhead, preset: deliveryPreset, captions: burnSubtitles});
-        }}>预览区间</button>
       </div>
       <span className="nle-transport-time">{timecode(safePlayhead, fps)}</span>
       <input className="program-monitor-scrub nle-scrub" type="range" min={0} max={duration - 1} value={Math.floor(safePlayhead)} onChange={(event) => onPlayhead(Number(event.target.value))} aria-label="播放头位置" />

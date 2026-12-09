@@ -1,0 +1,45 @@
+{
+  "schema": "himind.asset-pack.v1",
+  "id": "region-locator",
+  "version": "1.0.0",
+  "name": "区域定位图",
+  "description": "在项目底图上标注目标地点、邻近参照和来源。",
+  "license": "MIT",
+  "resources": [
+    {"id": "template", "type": "template", "path": "template", "role": "render-template", "runtime": "browser-code", "entry": "render.mjs", "format": "directory"},
+    {"id": "preview", "type": "image", "path": "preview/sheet.jpg", "role": "preview", "mime": "image/jpeg"},
+    {"id": "locator-sample", "type": "video", "path": "preview/hefei.mp4", "role": "creation-sample", "mime": "video/mp4"},
+    {"id": "guide", "type": "docs", "path": "README.md", "role": "storyboard", "mime": "text/markdown"}
+  ],
+  "entrypoints": [{"id": "render", "resource": "template", "runtime": "browser-code", "entry": "render.mjs", "inputs": ["scene.json", "base-map.geojson", "creation-style.json"], "outputs": ["out/video.mp4"]}],
+  "permissions": {"filesystem": "workspace", "process": ["node", "chrome", "ffmpeg"], "network": {"mode": "none", "allow": []}},
+  "quality": {"smoke": "preview/sheet.jpg", "determinism": true},
+  "consumers": ["com.himind.media-workbench"],
+  "tags": ["video", "map", "locator"],
+  "creation_library": {
+    "schema": "himind.creation-library.v1",
+    "entries": [{
+      "id": "region-locator",
+      "kind": "shot_template",
+      "name": "区域定位图",
+      "description": "先给出区域轮廓，再标出参照和目标地点，保留末帧和来源便于读图。",
+      "tasks": ["区域定位"],
+      "aspects": ["9:16"],
+      "duration_seconds": 5,
+      "min_duration_seconds": 5,
+      "max_duration_seconds": 5,
+      "styles": ["ink-teal-bronze"],
+      "inputs": [
+        {"id": "base_map", "label": "区域底图的项目内路径（GeoJSON）", "type": "file", "required": true},
+        {"id": "target", "label": "目标地点（label、position，经度在前）", "type": "json", "required": true},
+        {"id": "references", "label": "参照地点（1–4 个，label、position）", "type": "json", "required": true},
+        {"id": "source_label", "label": "底图与标注来源", "type": "text", "required": true}
+      ],
+      "runtime": "browser-code",
+      "render_resource": "template",
+      "sample_resource": "locator-sample",
+      "sample_mime": "video/mp4",
+      "alternatives": ["使用项目底图手工标注目标和邻近参照"]
+    }]
+  }
+}

@@ -63,8 +63,9 @@ func timelineAutoReframeCapability(in requestInput) (any, *himindjsonrpc.Error) 
 	}
 	updated := 0
 	warnings := make([]string, 0)
+	primary := primaryVideoTrack(doc)
 	for trackIndex := range doc.Tracks {
-		if doc.Tracks[trackIndex].Kind != "video" {
+		if primary == nil || doc.Tracks[trackIndex].ID != primary.ID {
 			continue
 		}
 		for clipIndex := range doc.Tracks[trackIndex].Clips {

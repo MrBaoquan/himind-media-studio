@@ -1,0 +1,23 @@
+{
+  "schema": "himind.video.style-pack.v1",
+  "id": "terrain-route-camera",
+  "version": "1.0.0",
+  "name": "地形地图运镜",
+  "description": "在本地地形上演示地点迁驻与路线次序，带视角过渡、地名避让与尾帧信息。",
+  "renderer": "browser-code",
+  "entry": "render.mjs",
+  "video_out": "out/video.mp4",
+  "duration_seconds": 8,
+  "preview": {
+    "sheet_out": "out/check/sheet.jpg",
+    "strip_out": "out/check/strip.jpg",
+    "stills_out": "out/stills"
+  },
+  "license": "MIT",
+  "network": {"mode": "none"},
+  "runtime": {"max_workers": 1},
+  "quality": {
+    "text_audit": {"enabled": true, "page": "reel/index.html", "times": "0,1.5,3,4.5,6,7.7"},
+    "banding_gate": false
+  }
+}
