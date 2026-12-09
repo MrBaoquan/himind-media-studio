@@ -9,8 +9,8 @@
     "testing-quality"
   ],
   "description": "从创意、脚本、分镜到素材、剪辑与导出的多类型视频创作工作台，支持风格资产复用。",
-  "release_notes": "创作副驾新增可恢复的 Proposal、Action Plan 与 Job 卡；支持用户确认后应用/撤销计划、拒绝建议、刷新和取消后台任务。",
-  "version": "0.97.67",
+  "release_notes": "创作副驾接通创意、分镜、审片与导出阶段：结构化草稿可审阅应用/撤销，复核可运行，导出生成可跟踪 Job。",
+  "version": "0.97.68",
   "entry": "bin/media-workbench.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [
@@ -132,6 +132,7 @@
       "description": "保存版本匹配的提案为持久审阅计划",
       "availability": "local",
       "risk_level": "local_write",
+      "timeout_seconds": 180,
       "input_schema": {
         "type": "object",
         "properties": {

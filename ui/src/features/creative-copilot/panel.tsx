@@ -85,6 +85,13 @@ type CopilotPlan = {
   base_creative_revision?: number;
   base_project_revision?: number;
   base_timeline_revision?: number;
+  section?: string;
+  impact?: Array<{kind?: string; summary?: string}>;
+  render_plan?: {project_id?: string; timeline_revision?: number; duration_frames?: number; has_clips?: boolean; track_count?: number};
+  job_id?: string;
+  job_status?: string;
+  review_status?: string;
+  review_blockers?: string[];
   created_at?: string;
   updated_at?: string;
 };
@@ -644,8 +651,8 @@ export function CreativeCopilot({
               {!plansLoading && plans.length === 0 ? <div className="creative-copilot-card-empty"><ListChecks size={16} /><span>还没有持久计划。副驾提出建议后，审阅并保存为计划即可在这里恢复。</span></div> : null}
               {plans.map((plan) => {
                 const confirmation = pendingConfirmation?.kind === 'plan' && pendingConfirmation.planId === plan.plan_id ? pendingConfirmation : null;
-                const canExecute = plan.status === 'pending_confirmation' && ['creative_goal', 'timeline_commands'].includes(plan.kind);
-                const canUndo = plan.status === 'applied' && ['creative_goal', 'timeline_commands'].includes(plan.kind);
+                const canExecute = plan.status === 'pending_confirmation' && ['creative_goal', 'creative_sections', 'timeline_commands', 'creative_review', 'render_job'].includes(plan.kind);
+                const canUndo = plan.status === 'applied' && ['creative_goal', 'creative_sections', 'timeline_commands'].includes(plan.kind);
                 const canReject = ['reviewed', 'pending_confirmation', 'blocked', 'stale'].includes(plan.status);
                 const commandCount = plan.timeline_plan?.commands?.length || 0;
                 return (
@@ -666,20 +673,24 @@ export function CreativeCopilot({
                         <div><dt>状态</dt><dd>{planStatusLabel(plan.status)}</dd></div>
                         <div><dt>执行方式</dt><dd>{canExecute || canUndo ? '插件校验版本后由用户确认执行' : '仅供审阅，不会自动执行'}</dd></div>
                         {commandCount ? <div><dt>时间线命令</dt><dd>{commandCount} 条</dd></div> : null}
+                        {plan.section ? <div><dt>草稿范围</dt><dd>{plan.section === 'storyboard' ? '分镜' : '故事与脚本'}</dd></div> : null}
+                        {plan.render_plan?.timeline_revision ? <div><dt>导出基线</dt><dd>时间线第 {plan.render_plan.timeline_revision} 版</dd></div> : null}
                         {plan.applied_revision ? <div><dt>应用版本</dt><dd>第 {plan.applied_revision} 版</dd></div> : null}
+                        {plan.review_status ? <div><dt>复核结果</dt><dd>{plan.review_status === 'passed' ? '通过' : '有待处理项'}</dd></div> : null}
+                        {plan.job_id ? <div><dt>后台任务</dt><dd>{plan.job_id}</dd></div> : null}
                         {plan.undone_revision ? <div><dt>撤销版本</dt><dd>第 {plan.undone_revision} 版</dd></div> : null}
                       </dl>
                       {(plan.blockers || []).length ? <ul className="creative-copilot-blockers">{plan.blockers!.map((blocker) => <li key={blocker}><AlertTriangle size={12} />{cardBlockerLabel(blocker)}</li>)}</ul> : null}
                       {(plan.warnings || []).length ? <ul className="creative-copilot-warnings">{plan.warnings!.map((warning) => <li key={warning}>{warning}</li>)}</ul> : null}
                       <div className="creative-copilot-card-actions">
                         {canExecute ? confirmation?.action === 'apply' ? (
-                          <><button type="button" className="btn btn-primary" disabled={!!busyCard} onClick={() => void executePlanAction(plan, 'apply')}><CheckCircle2 size={12} />确认应用</button><button type="button" className="btn" disabled={!!busyCard} onClick={() => setPendingConfirmation(null)}>取消</button></>
-                        ) : <button type="button" className="btn btn-primary" disabled={!!busyCard} onClick={() => requestPlanAction(plan, 'apply')}><CheckCircle2 size={12} />确认应用…</button> : null}
+                          <><button type="button" className="btn btn-primary" disabled={!!busyCard} onClick={() => void executePlanAction(plan, 'apply')}><CheckCircle2 size={12} />{planApplyLabel(plan)}</button><button type="button" className="btn" disabled={!!busyCard} onClick={() => setPendingConfirmation(null)}>取消</button></>
+                        ) : <button type="button" className="btn btn-primary" disabled={!!busyCard} onClick={() => requestPlanAction(plan, 'apply')}><CheckCircle2 size={12} />{planApplyLabel(plan)}…</button> : null}
                         {canUndo ? confirmation?.action === 'undo' ? (
                           <><button type="button" className="btn" disabled={!!busyCard} onClick={() => void executePlanAction(plan, 'undo')}><RotateCcw size={12} />确认撤销</button><button type="button" className="btn btn-ghost" disabled={!!busyCard} onClick={() => setPendingConfirmation(null)}>取消</button></>
                         ) : <button type="button" className="btn" disabled={!!busyCard} onClick={() => requestPlanAction(plan, 'undo')}><RotateCcw size={12} />撤销…</button> : null}
                         {canReject ? <button type="button" className="btn btn-ghost" disabled={!!busyCard} onClick={() => void executePlanAction(plan, 'reject')}><Trash2 size={12} />拒绝</button> : null}
-                        {confirmation?.action === 'apply' ? <small>确认后会写入当前创作稿或时间线；应用后仍可撤销。</small> : null}
+                        {confirmation?.action === 'apply' ? <small>{planApplyConsequence(plan)}</small> : null}
                         {confirmation?.action === 'undo' ? <small>撤销会生成新的恢复版本，不删除历史。</small> : null}
                       </div>
                     </section>
@@ -800,8 +811,24 @@ function planStatusLabel(status: string) {
 
 function planKindLabel(kind: string) {
   if (kind === 'creative_goal') return '创作目标';
+  if (kind === 'creative_sections') return '创作草稿';
   if (kind === 'timeline_commands') return '时间线动作';
+  if (kind === 'creative_review') return '创作复核';
+  if (kind === 'render_job') return '导出任务';
   return '审阅建议';
+}
+
+function planApplyLabel(plan: CopilotPlan) {
+  if (plan.kind === 'creative_review') return '确认运行复核';
+  if (plan.kind === 'render_job') return '确认启动导出';
+  return '确认应用';
+}
+
+function planApplyConsequence(plan: CopilotPlan) {
+  if (plan.kind === 'creative_review') return '复核会生成新的创作稿版本和检查意见，不会自动修改正文。';
+  if (plan.kind === 'render_job') return '确认后会启动后台导出 Job；可在 Job 卡刷新状态或取消。';
+  if (plan.kind === 'creative_sections') return '确认后会写入所选创作稿分区；应用后仍可撤销。';
+  return '确认后会写入当前创作稿或时间线；应用后仍可撤销。';
 }
 
 function jobStatusLabel(status: string) {
@@ -856,5 +883,13 @@ function cardBlockerLabel(blocker: string) {
     PLAN_NOT_APPLIED: '计划尚未应用',
     TIMELINE_CHANGED_SINCE_APPLY: '应用后时间线已经变化',
     UNDO_SNAPSHOT_MISSING: '撤销快照缺失',
+    PROJECT_TIMELINE_REQUIRED: '需要已保存项目和当前时间线',
+    TIMELINE_HAS_NO_CLIPS: '时间线没有可导出的画面片段',
+    PROJECT_REVISION_CHANGED: '项目版本已经变化',
+    PROJECT_UNAVAILABLE: '项目不可用',
+    RENDER_START_BLOCKED: '导出任务未能启动',
+    PLAN_IS_NOT_UNDOABLE: '该计划不支持撤销',
+    USE_CREATIVE_REVISION_HISTORY: '请在创作稿版本历史中恢复',
+    CANCEL_JOB_FROM_JOB_CARD: '请在 Job 卡取消任务',
   }[blocker] || blocker.replaceAll('_', ' ');
 }

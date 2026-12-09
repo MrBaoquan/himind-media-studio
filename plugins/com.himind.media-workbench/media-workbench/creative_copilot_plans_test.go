@@ -183,6 +183,96 @@ func TestCreativeCopilotPlansRejectUnsafeCreativeIDs(t *testing.T) {
 		t.Fatal("unsafe creative_id resolved a plan path")
 	}
 }
+func TestCreativeCopilotCreativeSectionPlanAppliesAndUndoes(t *testing.T) {
+	oldText := creativeDraftTextGenerate
+	defer func() { creativeDraftTextGenerate = oldText }()
+	creativeDraftTextGenerate = func(capability string, input map[string]any) (map[string]any, error) {
+		if capability != "media.text.generate" {
+			t.Fatalf("unexpected capability %s", capability)
+		}
+		return map[string]any{
+			"text":    `{"title":"副驾故事","intent":"补强故事目标","sections":{"story":{"logline":"新的故事落点","synopsis":"人物完成一次选择","theme":"选择","tone":"克制","world_rules":[],"episode_arc":[]}},"warnings":[]}`,
+			"service": "test", "model": "fixture", "usage": map[string]any{"total_tokens": 12},
+		}, nil
+	}
+	root := t.TempDir()
+	creative := creativePackage{Version: creativePackageVersion, ID: "creative-copilot-section", Revision: 1, Status: "draft", Title: "阶段计划", Story: map[string]any{"logline": "旧故事"}}
+	if err := writeCreative(root, &creative); err != nil {
+		t.Fatal(err)
+	}
+	selector := creativeCopilotSelector{Version: 1, Stage: "plan", Selection: creativeCopilotSelection{Kind: "none"}}
+	targetID := encodeCreativeCopilotTargetIDForTest(t, creative.ID, selector)
+	version := creativeCopilotTargetVersion(creative.ID, creative.Revision, nil, nil, selector)
+	staged, rpcErr := handle(himindjsonrpc.Request{Method: "media.workbench.conversation.proposal.stage", Params: mustJSON(t, map[string]any{"workspace_root": root, "target": map[string]any{"kind": creativeCopilotTargetKind, "id": targetID, "version": version}, "schema": creativeCopilotProposalSchema, "text": "补强故事与人物选择", "request": "52345678-1234-1234-1234-123456789abc"})})
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	plan := asMap(asMap(staged)["plan"])
+	if plan["kind"] != "creative_sections" || plan["section"] != "story" || plan["status"] != "pending_confirmation" {
+		t.Fatalf("unexpected section plan: %#v", plan)
+	}
+	applied, rpcErr := handle(himindjsonrpc.Request{Method: "media.workbench.copilot.plan.apply", Params: mustJSON(t, map[string]any{"workspace_root": root, "creative_id": creative.ID, "plan_id": asString(plan["plan_id"]), "confirmed": true})})
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	appliedCreative := asMap(applied)["creative"].(creativePackage)
+	if appliedCreative.Revision != 2 || asString(appliedCreative.Story["logline"]) != "新的故事落点" {
+		t.Fatalf("creative section plan was not applied: %#v", appliedCreative.Story)
+	}
+	undone, rpcErr := handle(himindjsonrpc.Request{Method: "media.workbench.copilot.plan.undo", Params: mustJSON(t, map[string]any{"workspace_root": root, "creative_id": creative.ID, "plan_id": asString(plan["plan_id"])})})
+	if rpcErr != nil || asString(asMap(asMap(undone)["plan"])["status"]) != "undone" {
+		t.Fatalf("creative section plan was not undone: %#v %v", undone, rpcErr)
+	}
+}
+
+func TestCreativeCopilotReviewPlanRunsAndIsNotUndoable(t *testing.T) {
+	root := t.TempDir()
+	creative := creativePackage{Version: creativePackageVersion, ID: "creative-copilot-review", Revision: 1, Status: "draft", Title: "复核计划", Brief: map[string]any{"goal": "复核"}, Story: map[string]any{"logline": "选题明确"}}
+	if err := writeCreative(root, &creative); err != nil {
+		t.Fatal(err)
+	}
+	selector := creativeCopilotSelector{Version: 1, Stage: "review", Selection: creativeCopilotSelection{Kind: "none"}}
+	targetID := encodeCreativeCopilotTargetIDForTest(t, creative.ID, selector)
+	version := creativeCopilotTargetVersion(creative.ID, creative.Revision, nil, nil, selector)
+	staged, rpcErr := handle(himindjsonrpc.Request{Method: "media.workbench.conversation.proposal.stage", Params: mustJSON(t, map[string]any{"workspace_root": root, "target": map[string]any{"kind": creativeCopilotTargetKind, "id": targetID, "version": version}, "schema": creativeCopilotProposalSchema, "text": "运行创作复核", "request": "62345678-1234-1234-1234-123456789abc"})})
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	plan := asMap(asMap(staged)["plan"])
+	if plan["kind"] != "creative_review" || plan["status"] != "pending_confirmation" {
+		t.Fatalf("unexpected review plan: %#v", plan)
+	}
+	applied, rpcErr := handle(himindjsonrpc.Request{Method: "media.workbench.copilot.plan.apply", Params: mustJSON(t, map[string]any{"workspace_root": root, "creative_id": creative.ID, "plan_id": asString(plan["plan_id"]), "confirmed": true})})
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	if asString(asMap(applied)["state"]) != "applied" {
+		t.Fatalf("review plan not applied: %#v", applied)
+	}
+	undo, rpcErr := handle(himindjsonrpc.Request{Method: "media.workbench.copilot.plan.undo", Params: mustJSON(t, map[string]any{"workspace_root": root, "creative_id": creative.ID, "plan_id": asString(plan["plan_id"])})})
+	if rpcErr != nil || !containsStringValue(asStringSlice(asMap(undo)["blockers"]), "PLAN_IS_NOT_UNDOABLE") {
+		t.Fatalf("review undo was not explicitly blocked: %#v %v", undo, rpcErr)
+	}
+}
+
+func TestCreativeCopilotDeliverPlanRequiresSavedProjectTimeline(t *testing.T) {
+	root := t.TempDir()
+	creative := creativePackage{Version: creativePackageVersion, ID: "creative-copilot-deliver", Revision: 1, Status: "draft", Title: "导出计划"}
+	if err := writeCreative(root, &creative); err != nil {
+		t.Fatal(err)
+	}
+	selector := creativeCopilotSelector{Version: 1, Stage: "deliver", Selection: creativeCopilotSelection{Kind: "none"}}
+	targetID := encodeCreativeCopilotTargetIDForTest(t, creative.ID, selector)
+	version := creativeCopilotTargetVersion(creative.ID, creative.Revision, nil, nil, selector)
+	staged, rpcErr := handle(himindjsonrpc.Request{Method: "media.workbench.conversation.proposal.stage", Params: mustJSON(t, map[string]any{"workspace_root": root, "target": map[string]any{"kind": creativeCopilotTargetKind, "id": targetID, "version": version}, "schema": creativeCopilotProposalSchema, "text": "导出当前项目", "request": "72345678-1234-1234-1234-123456789abc"})})
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	plan := asMap(asMap(staged)["plan"])
+	if plan["kind"] != "render_job" || plan["status"] != "blocked" || !containsStringValue(asStringSlice(plan["blockers"]), "PROJECT_TIMELINE_REQUIRED") {
+		t.Fatalf("deliver plan did not fail closed without project: %#v", plan)
+	}
+}
 func TestCreativeCopilotPlanPublicKeepsJSONContract(t *testing.T) {
 	plan := map[string]any{"schema": creativeCopilotPlanSchema, "plan_id": "copilot-plan-json", "before_timeline": map[string]any{"revision": 1}, "status": "applied"}
 	raw, err := json.Marshal(creativeCopilotPlanPublic(plan))

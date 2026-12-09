@@ -771,11 +771,14 @@ export function App() {
   }, [creativeOpen, detail, goStage, leftOpen, openCreative, openPreview, stageAvailability, visibleStages, workspace, newProject, saveUiDiagnostics]);
 
   const copilotContext = useMemo<CopilotContextSnapshot | null>(() => {
+    const sourceSummary = detail?.project.source_creative_id
+      ? creatives.find((item) => item.id === detail.project.source_creative_id)
+      : null;
     const sourceCreative = detail?.project.source_creative_id
       ? {
         id: detail.project.source_creative_id,
-        title: detail.project.name,
-        revision: detail.project.source_creative_revision || detail.project.revision,
+        title: sourceSummary?.title || detail.project.name,
+        revision: sourceSummary?.revision || detail.project.source_creative_revision || detail.project.revision,
         project_id: detail.project.id,
       }
       : null;

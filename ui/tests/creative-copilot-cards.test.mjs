@@ -42,6 +42,12 @@ test('project copilot context prefers the project source creative over a stale c
   assert.match(app, /: sourceCreative \?\? \(detail \? null : targetedCreative \?\? creativeSelection\)/);
   assert.match(app, /setCreativeTargetId\(null\);\s+setCreativeSelection\(null\);/);
 });
+test('project copilot context uses the latest source creative revision when available', () => {
+  const app = fs.readFileSync(new URL('../src/app.tsx', import.meta.url), 'utf8');
+  assert.match(app, /sourceSummary = detail\?\.project\.source_creative_id\s+\? creatives\.find/);
+  assert.match(app, /revision: sourceSummary\?\.revision \|\| detail\.project\.source_creative_revision/);
+  assert.match(app, /title: sourceSummary\?\.title \|\| detail\.project\.name/);
+});
 test('domain changes refresh the creative and project context after apply or undo', () => {
   assert.match(panel, /onDomainChanged\?\(\): Promise<void> \| void/);
   assert.match(panel, /payload\.state === 'applied' \|\| payload\.state === 'undone'.*onDomainChanged/);
@@ -72,6 +78,14 @@ test('proposal staging accepts both legacy goals and composite copilot targets',
   assert.ok(stage.input_schema.properties.schema.enum.includes('himind.media-workbench.copilot-proposal.v1'));
 });
 
+test('stage mappings expose creative drafts, review and render plans without fake undo', () => {
+  assert.match(panel, /\['creative_goal', 'creative_sections', 'timeline_commands', 'creative_review', 'render_job'\]/);
+  assert.match(panel, /\['creative_goal', 'creative_sections', 'timeline_commands'\]\.includes\(plan\.kind\)/);
+  assert.match(panel, /plan\.kind === 'creative_review'\) return '确认运行复核'/);
+  assert.match(panel, /plan\.kind === 'render_job'\) return '确认启动导出'/);
+  assert.match(panel, /PLAN_IS_NOT_UNDOABLE: '该计划不支持撤销'/);
+  assert.match(panel, /CANCEL_JOB_FROM_JOB_CARD: '请在 Job 卡取消任务'/);
+});
 test('card styling exposes states and the view declares every new capability', () => {
   assert.match(css, /\.creative-copilot-plan\[data-status='pending_confirmation'\]/);
   assert.match(css, /\.creative-copilot-job\[data-status='failed'\]/);
