@@ -66,7 +66,7 @@ func creativeConversation(request himindjsonrpc.Request) (any, *himindjsonrpc.Er
 				"audience": asString(item.Brief["audience"]), "platform": asString(item.Brief["platform"]),
 				"duration_seconds": asInt(item.Brief["duration_seconds"])},
 			"proposal_schema":       creativeConversationProposalSchema,
-			"proposal_instructions": "只改写创作目标。text 是修改后的完整目标，保留原语言，最多 400 字。",
+			"proposal_instructions": "先判断用户意图。问候、讨论或一般问答直接自然语言回答，不返回 proposal。只有用户明确要求改写创作目标时，才返回 proposal；text 是修改后的完整目标，保留原语言，最多 400 字。",
 		}, nil
 	}
 	goal := strings.TrimSpace(in.Text)

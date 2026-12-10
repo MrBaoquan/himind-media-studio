@@ -21,6 +21,12 @@ const (
 	creativeCopilotContextVersionV1 = 1
 )
 
+const creativeCopilotProposalInstructions = `先判断用户意图：
+- 问候、感谢、闲聊、讨论想法、询问现状、解释概念或征求一般意见时，直接用自然语言回答，不要输出 JSON，也不要生成“建议草稿”或执行计划。
+- 只有用户明确要求提出可审阅的创作修改、草稿、检查计划或执行方案时，才返回结构化 proposal。
+- 用户意图不明确时，先用自然语言澄清，不生成 proposal。
+- 不得直接执行能力、写工程、确认费用或声明已应用。`
+
 var creativeCopilotStages = map[string]string{
 	"brief": "需求", "plan": "创意", "board": "分镜", "cut": "剪辑", "review": "审片", "deliver": "导出",
 }
@@ -106,7 +112,7 @@ func creativeCopilotContext(workspaceRoot, kind, targetID, targetVersion string)
 		"label":                 item.Title + " · " + creativeCopilotStages[identity.Selector.Stage] + " · " + selectionLabel,
 		"data":                  data,
 		"proposal_schema":       creativeCopilotProposalSchema,
-		"proposal_instructions": "根据当前创作稿、阶段和选区给出可审阅建议。只能返回 proposal 文本；不得直接执行能力、写工程、确认费用或声明已应用。",
+		"proposal_instructions": creativeCopilotProposalInstructions,
 	}, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
@@ -75,6 +76,10 @@ func TestCreativeCopilotContextProjectsStageSelectionProjectAndTimeline(t *testi
 	}
 	if asMap(data["project"])["revision"] != 7 || asMap(data["timeline"])["revision"] != 11 {
 		t.Fatalf("project/timeline revision missing: %#v", data)
+	}
+	instructions := asString(payload["proposal_instructions"])
+	if !strings.Contains(instructions, "问候") || !strings.Contains(instructions, "明确要求") || !strings.Contains(instructions, "不要输出 JSON") {
+		t.Fatalf("proposal instructions do not separate chat from actionable proposals: %q", instructions)
 	}
 	raw, _ := json.Marshal(result)
 	if len(raw) > 8*1024 {
