@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
@@ -110,5 +111,46 @@ func TestCreativeAIDraftApplyRequiresConfirmationAndFreshRevision(t *testing.T) 
 	_, rpcErr = handle(himindjsonrpc.Request{Method: "media.workbench.creative.ai-draft.apply", Params: mustJSON(t, map[string]any{"workspace_root": root, "creative_id": creative.ID, "plan_id": planID, "expected_updated_at": creative.UpdatedAt, "confirmed": false})})
 	if rpcErr == nil {
 		t.Fatal("apply without confirmation must fail")
+	}
+}
+func TestCreativeAIDraftBrokerPayloadStaysCompactForLargeStoryboard(t *testing.T) {
+	shots := make([]any, 0, 6)
+	for index := 0; index < 6; index++ {
+		shots = append(shots, map[string]any{
+			"id":               "shot-" + string(rune('a'+index)),
+			"visual":           strings.Repeat("画面", 500),
+			"prompt":           strings.Repeat("细节", 500),
+			"duration_seconds": 6,
+		})
+	}
+	item := creativePackage{
+		Title: "大型分镜上下文", Revision: 39,
+		Brief:      map[string]any{"goal": "验证 broker 请求大小"},
+		Storyboard: map[string]any{"shots": shots},
+	}
+	contextPayload := creativeAIDraftContext(item, "storyboard", "copilot:storyboard")
+	compact, err := json.Marshal(contextPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pretty, err := json.MarshalIndent(contextPayload, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestBody, err := json.Marshal(map[string]any{
+		"capability": "media.text.generate",
+		"input": map[string]any{
+			"system": creativeAIDraftSystemPrompt,
+			"prompt": "用户目标：\n补强分镜\n\n目标范围：storyboard\n目标对象：copilot:storyboard\n\n当前创作稿上下文：\n" + string(compact),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(compact) >= len(pretty) {
+		t.Fatalf("context should be compact: compact=%d pretty=%d", len(compact), len(pretty))
+	}
+	if len(requestBody) >= 64*1024 {
+		t.Fatalf("large storyboard broker request must stay below 64 KiB: %d bytes", len(requestBody))
 	}
 }

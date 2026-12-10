@@ -59,7 +59,7 @@ func creativeAIDraftPlan(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams("unsupported creative draft section: " + section)
 	}
 	contextPayload := creativeAIDraftContext(item, section, strings.TrimSpace(in.TargetRef))
-	contextJSON, _ := json.MarshalIndent(contextPayload, "", "  ")
+	contextJSON, _ := json.Marshal(contextPayload)
 	prompt := fmt.Sprintf("用户目标：\n%s\n\n目标范围：%s\n目标对象：%s\n\n当前创作稿上下文：\n%s\n\n请生成可供人工审阅的短剧草稿。", instruction, section, strings.TrimSpace(in.TargetRef), string(contextJSON))
 	response, err := creativeDraftTextGenerate("media.text.generate", map[string]any{
 		"system": creativeAIDraftSystemPrompt, "prompt": prompt,
