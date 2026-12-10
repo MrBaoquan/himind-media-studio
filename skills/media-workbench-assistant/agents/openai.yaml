@@ -1,0 +1,4 @@
+interface:
+  display_name: "创作台协作助手"
+  short_description: "指导 AI 安全使用自媒体创作台的创作稿、副驾计划、预览、质检和渲染能力完成视频工作。"
+  default_prompt: "使用创作台协作助手先读取当前创作稿和真实状态，再给出可审阅计划。"
