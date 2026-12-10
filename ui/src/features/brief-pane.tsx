@@ -9,7 +9,7 @@ export function BriefPane({
   detail,
   onNext,
   onOpenCreative,
-  onOpenAi,
+  onOpenCopilot,
   latestSourceRevision,
   workspace,
   onBriefSaved,
@@ -20,7 +20,7 @@ export function BriefPane({
   latestSourceRevision?: number;
   onNext: () => void;
   onOpenCreative: () => void;
-  onOpenAi: () => void;
+  onOpenCopilot: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -35,8 +35,8 @@ export function BriefPane({
   const videos = videoArtifacts(detail.artifacts ?? []);
   const hasCreativeContext = Boolean(goal || sourceCreative || plan);
   const canEditGoal = detail.project.mode !== 'code';
-  const primaryLabel = plan ? '查看创意' : sourceCreative ? '打开创作稿' : canEditGoal ? (goal ? '编辑需求' : '完善创作需求') : '打开 AI 助手';
-  const primaryAction = plan ? onNext : sourceCreative ? onOpenCreative : canEditGoal ? () => setEditing(true) : onOpenAi;
+  const primaryLabel = plan ? '查看创意' : sourceCreative ? '打开创作稿' : canEditGoal ? (goal ? '编辑需求' : '完善创作需求') : '打开创作副驾';
+  const primaryAction = plan ? onNext : sourceCreative ? onOpenCreative : canEditGoal ? () => setEditing(true) : onOpenCopilot;
   function closeEditor() {
     setEditing(false);
     requestAnimationFrame(() => triggerRef.current?.focus());
@@ -107,7 +107,7 @@ export function BriefPane({
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               {sourceCreative ? <button type="button" className="btn" onClick={onOpenCreative}><ExternalLink size={11} />打开创作稿</button> : null}
-              <button type="button" className="btn btn-ghost" onClick={onOpenAi}><Clapperboard size={11} />打开 AI 助手</button>
+              <button type="button" className="btn btn-ghost" onClick={onOpenCopilot}><Clapperboard size={11} />打开创作副驾</button>
             </div>
           </section>
         </div>

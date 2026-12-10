@@ -200,6 +200,8 @@ export function App() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [stage, setStage] = useState<WorkspaceStage>('brief');
   const [copilotOpen, setCopilotOpen] = useState(false);
+  const [copilotPrefill, setCopilotPrefill] = useState<{id: number; text: string} | null>(null);
+  const copilotPrefillSequence = useRef(0);
   const [timelineSelection, setTimelineSelection] = useState<TimelineSelectionSnapshot | null>(null);
   const [viewportWidth, setViewportWidth] = useState(() => typeof window === 'undefined' ? 1440 : window.innerWidth);
   const [soundBoard, setSoundBoard] = useState('');
@@ -733,12 +735,18 @@ export function App() {
     });
   };
 
-  const openAi = useCallback(async () => {
-    try {
-      await hostInvoke('show_main_window');
-    } catch {
-      setNotice('请打开 AI 助手继续创作。');
+  const openCopilot = useCallback((prompt?: string) => {
+    const value = prompt?.trim() || '';
+    if (value) {
+      copilotPrefillSequence.current += 1;
+      setCopilotPrefill({id: copilotPrefillSequence.current, text: value});
+    } else {
+      setCopilotPrefill(null);
     }
+    setCopilotOpen(true);
+  }, []);
+  const handleCopilotPrefill = useCallback((id: number) => {
+    setCopilotPrefill((current) => current?.id === id ? null : current);
   }, []);
 
   const openPreview = useCallback(() => {
@@ -805,8 +813,8 @@ export function App() {
     const linkedProject = detail && (detail.project.source_creative_id === creative.id || detail.project.id === ('project_id' in creative ? creative.project_id : undefined))
       ? {id: detail.project.id, revision: detail.project.revision, name: detail.project.name}
       : undefined;
-    const linkedTimeline = linkedProject && timelineSummary?.projectId === linkedProject.id
-      ? {revision: timelineSummary.revision ?? 0, hasClips: timelineSummary.hasClips}
+    const linkedTimeline = linkedProject && timelineSummary?.projectId === linkedProject.id && timelineSummary.revision !== undefined
+      ? {revision: timelineSummary.revision, hasClips: timelineSummary.hasClips}
       : undefined;
     return {
       schema: 'himind.media-workbench.copilot-context.v1',
@@ -842,6 +850,7 @@ export function App() {
             onOpenTasks={() => setTaskCenterOpen(true)}
             activeTaskCount={(creativeProjectDetail?.jobs?.filter(isActiveProductionJob).length ?? 0) + shotJobs.filter((item) => item.category === 'running').length}
             onOpenAssetLibrary={(context) => { setStyleLibraryContext(context); setStyleLibraryInitialView('media'); setStyleLibraryOpen(true); }}
+            onOpenCopilot={openCopilot}
             onClose={() => { setCreativeOpen(false); setFocusedShotId(''); setFocusedShotAction(''); setShotJobs([]); setSelection({kind: 'project'}); }}
             onMaterialized={async (projectId) => {
               await Promise.all([loadProjects(workspace), loadCreatives(workspace)]);
@@ -884,7 +893,7 @@ export function App() {
         ) : null}
 
         <TaskCenter workspace={workspace} open={taskCenterOpen} detail={creativeProjectDetail} shotJobs={shotJobs} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={() => { setCreativeOpen(false); goStage('review'); }} onGoDeliver={openDeliveryCandidate} />
-        <CreativeCopilot workspace={workspace} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} topOffset={48} showLauncher onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
+        <CreativeCopilot workspace={workspace} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} prefill={copilotPrefill} onPrefillHandled={handleCopilotPrefill} topOffset={48} showLauncher onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
       </div>
     );
   }
@@ -916,7 +925,7 @@ export function App() {
         onRefresh={() => { void refreshDetail(); void loadProjects(workspace); void loadCreatives(workspace); setProjectBrowserRefresh(value => value + 1); }}
         onOpenCreative={() => openCreative()}
         copilotOpen={copilotOpen}
-        onToggleCopilot={() => setCopilotOpen((value) => !value)}
+        onToggleCopilot={() => copilotOpen ? setCopilotOpen(false) : openCopilot()}
         copilotEnabled={Boolean(workspace)}
       />
           {!libraryOpen ? <div className="workbench-stagebar" role="navigation" aria-label="创作流程">
@@ -1035,7 +1044,7 @@ export function App() {
               <BriefPane key={detail.project.id} workspace={workspace} onBriefSaved={project => {
                 setDetail(current => current?.project.id === project.id ? {...current, project, brief: {...current.brief, goal: project.creative_brief}} : current);
                 void loadProjects(workspace);
-              }} latestSourceRevision={creatives.find((item) => item.id === detail.project.source_creative_id)?.revision} detail={detail} onNext={() => goStage('plan')} onOpenCreative={() => openCreative()} onOpenAi={() => void openAi()} />
+              }} latestSourceRevision={creatives.find((item) => item.id === detail.project.source_creative_id)?.revision} detail={detail} onNext={() => goStage('plan')} onOpenCreative={() => openCreative()} onOpenCopilot={openCopilot} />
             ) : stage === 'plan' ? (
               <PlanPane plan={detail.plan} selectedShotIndex={selection.kind === 'shot' ? selection.index : null} onSelectShot={selectShot} onContinue={() => hasBoard ? goStage('board') : openCreative()} />
             ) : stage === 'board' ? (
@@ -1118,6 +1127,7 @@ export function App() {
               onRefresh={refreshDetail}
               currentCreative={detail?.project.source_creative_id ? creatives.find((item) => item.id === detail.project.source_creative_id) ?? null : null}
               onOpenCreative={() => openCreative(creatives.find((item) => item.id === detail?.project.source_creative_id))}
+              onOpenCopilot={openCopilot}
               compact={compactInspector}
               onClose={closeContextInspector}
             />
@@ -1247,7 +1257,7 @@ export function App() {
 
       <CommandPalette open={commandOpen} commands={commands} onClose={closeCommand} />
       <TaskCenter workspace={workspace} open={taskCenterOpen} detail={detail} shotJobs={creativeOpen ? shotJobs : []} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={() => goStage('review')} onGoDeliver={openDeliveryCandidate} />
-      <CreativeCopilot workspace={workspace} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} topOffset={96} onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
+      <CreativeCopilot workspace={workspace} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} prefill={copilotPrefill} onPrefillHandled={handleCopilotPrefill} topOffset={96} onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
 
       {notice ? (
         <div className="workspace-notice" role="status"><span>{notice}</span><button type="button" className="icon-btn" aria-label="关闭提示" onClick={() => setNotice(null)}>×</button></div>

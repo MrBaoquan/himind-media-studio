@@ -101,3 +101,32 @@ test('card styling exposes states and the view declares every new capability', (
     'media.workbench.render.cancel',
   ]) assert.ok(external.has(id), `${id} must be declared by the view`);
 });
+
+test('creative workstation entries open the persistent copilot and carry authored prompts into its composer', () => {
+  const app = fs.readFileSync(new URL('../src/app.tsx', import.meta.url), 'utf8');
+  const creative = fs.readFileSync(new URL('../src/features/creative.tsx', import.meta.url), 'utf8');
+  const briefPane = fs.readFileSync(new URL('../src/features/brief-pane.tsx', import.meta.url), 'utf8');
+  const inspector = fs.readFileSync(new URL('../src/features/inspector.tsx', import.meta.url), 'utf8');
+  assert.match(app, /const openCopilot = useCallback\(\(prompt\?: string\)/);
+  assert.match(app, /setCopilotPrefill\(\{id: copilotPrefillSequence\.current, text: value\}\)/);
+  assert.equal((app.match(/prefill=\{copilotPrefill\}/g) || []).length, 2);
+  assert.match(app, /onPrefillHandled=\{handleCopilotPrefill\}/);
+  assert.match(app, /onOpenCopilot=\{openCopilot\}/);
+  assert.doesNotMatch(app, /show_main_window/);
+  assert.match(creative, /onOpenCopilot\?\.\(prompt\.trim\(\) \|\| undefined\)/);
+  assert.match(creative, /在副驾继续/);
+  assert.doesNotMatch(creative, /show_main_window/);
+  assert.match(briefPane, /打开创作副驾/);
+  assert.match(briefPane, /onOpenCopilot/);
+  assert.match(inspector, /onOpenCopilot\(`\$\{lines\.join\('\\n'\)\}/);
+  assert.doesNotMatch(inspector, /show_main_window/);
+  assert.match(panel, /setDraft\(prefill\.text\)/);
+  assert.match(panel, /input\.setSelectionRange\(prefill\.text\.length, prefill\.text\.length\)/);
+  assert.match(panel, /onPrefillHandled\?\.\(prefill\.id\)/);
+});
+test('an unsaved timeline is omitted from copilot context instead of becoming revision zero', () => {
+  const app = fs.readFileSync(new URL('../src/app.tsx', import.meta.url), 'utf8');
+  assert.match(app, /timelineSummary\?\.projectId === linkedProject\.id && timelineSummary\.revision !== undefined/);
+  assert.match(app, /\? \{revision: timelineSummary\.revision, hasClips: timelineSummary\.hasClips\}/);
+  assert.doesNotMatch(app, /timelineSummary\.revision \?\? 0/);
+});

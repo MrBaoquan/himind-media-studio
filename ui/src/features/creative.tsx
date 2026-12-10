@@ -28,7 +28,6 @@ import {
   ChevronUp,
   Clapperboard,
   Copy,
-  ExternalLink,
   FileText,
   FlaskConical,
   FolderKanban,
@@ -56,7 +55,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import {bytesToBlob, callCapability, hostInvoke, readArtifact, readPreviewFile} from '../api/capability';
+import {bytesToBlob, callCapability, readArtifact, readPreviewFile} from '../api/capability';
 import {friendlyError, humanizeQualityStatus, humanizeStyle} from '../utils/userFacing';
 import {
   failedOutputStyleAudit,
@@ -583,7 +582,7 @@ function Card({title, icon: Icon, children, actions}: {title: string; icon: any;
 }
 
 export type CreativeSelectionSnapshot = {id: string; title: string; revision: number; projectId?: string};
-export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTimeline, initialCreativeId, embedded = false, focusShotId, focusShotAction, focusShotRequestId, onShotJobsChange, onSelectedCreativeChange, onOpenAssetLibrary, onOpenCommand, onOpenTasks, activeTaskCount = 0}: {workspace: string; onClose: () => void; onMaterialized: (projectId: string) => void | Promise<void>; onOpenTimeline?: (projectId: string, focus?: CreativeObjectRef | null) => void; initialCreativeId?: string; embedded?: boolean; focusShotId?: string; focusShotAction?: 'wait' | 'retry' | 'archive' | 'open'; focusShotRequestId?: number; onShotJobsChange?: (items: any[]) => void; onSelectedCreativeChange?: (selection: CreativeSelectionSnapshot | null) => void; onOpenAssetLibrary?: (context: {creativeId: string; creativeTitle: string; shotId: string; shotLabel: string; projectId?: string}) => void; onOpenCommand?: () => void; onOpenTasks?: () => void; activeTaskCount?: number}) {
+export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTimeline, initialCreativeId, embedded = false, focusShotId, focusShotAction, focusShotRequestId, onShotJobsChange, onSelectedCreativeChange, onOpenAssetLibrary, onOpenCopilot, onOpenCommand, onOpenTasks, activeTaskCount = 0}: {workspace: string; onClose: () => void; onMaterialized: (projectId: string) => void | Promise<void>; onOpenTimeline?: (projectId: string, focus?: CreativeObjectRef | null) => void; initialCreativeId?: string; embedded?: boolean; focusShotId?: string; focusShotAction?: 'wait' | 'retry' | 'archive' | 'open'; focusShotRequestId?: number; onShotJobsChange?: (items: any[]) => void; onSelectedCreativeChange?: (selection: CreativeSelectionSnapshot | null) => void; onOpenAssetLibrary?: (context: {creativeId: string; creativeTitle: string; shotId: string; shotLabel: string; projectId?: string}) => void; onOpenCopilot?: (prompt?: string) => void; onOpenCommand?: () => void; onOpenTasks?: () => void; activeTaskCount?: number}) {
   const confirm = useConfirm();
   const [items, setItems] = useState<CreativeSummary[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -3878,7 +3877,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
       ? `当前创作稿：${detail.title}\n目标：${asText(brief.goal) || '（未填写）'}\n受众：${asText(brief.audience) || '（未填写）'}\n平台：${asText(brief.platform) || 'douyin'}\n时长：${asText(brief.duration_seconds) || 45}s\n风格：${asText(production.style_pack) || 'science-sketch'}@${asText(production.style_version) || '0.1.2'}\n当前脚本：\n${beats.map((beat: any, index: number) => `${index + 1}. ${asText(beat.narration || beat.on_screen_text)}`).join('\n') || '（尚未生成）'}`
       : '我想做一个新的科普类手绘短视频。';
     setPrompt(`${context}\n\n【本次创作说明】\n${action.prompt}\n\n请直接输出可以写入创作稿的结构化内容，不要写泛泛的建议。`);
-    setNotice('创作说明已生成，可复制到 HiMind AI 继续创作。');
+    setNotice('创作说明已生成，可在创作副驾继续。');
   }
 
   async function copyPrompt() {
@@ -3891,7 +3890,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
         navigator.clipboard.writeText(prompt),
         new Promise((_, reject) => setTimeout(() => reject(new Error('clipboard timeout')), 300)),
       ]);
-      setNotice('创作说明已复制，可粘贴到 HiMind AI 继续创作');
+      setNotice('创作说明已复制，可粘贴到创作副驾');
       return;
     } catch {
       // WebView2 的 Clipboard API 可能被权限或焦点拦截，退回“全选 + Ctrl+C”。
@@ -3906,14 +3905,10 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
     setNotice('复制失败，请手动选中文案复制');
   }
 
-  async function openAi() {
+  async function continueInCopilot() {
     if (!(await confirmClose())) return;
-    try {
-      await hostInvoke('show_main_window');
-      onClose();
-    } catch {
-      setNotice('请切换到 HiMind Agent 主窗口继续创作。');
-    }
+    onOpenCopilot?.(prompt.trim() || undefined);
+    if (!onOpenCopilot) setNotice('当前界面没有可用的创作副驾入口。');
   }
 
   function creativeAIDraftTarget() {
@@ -4752,7 +4747,7 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
                 <div className="mb-2 flex items-center gap-2">
                   <Bot size={12} style={{color: 'var(--accent)'}} />
                   <span className="text-[10px] font-semibold">辅助创作</span>
-                  <span className="badge ml-auto">AI 助手</span>
+                  <span className="badge ml-auto">创作副驾</span>
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {AI_ACTIONS.slice(1, 4).map((action) => (
@@ -4772,11 +4767,11 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
                     />
                     <div className="mt-2 flex gap-1">
                       <button type="button" className="btn flex-1" onClick={() => void copyPrompt()}><Copy size={12} />复制说明</button>
-                      <button type="button" className="btn" onClick={() => void openAi()}><ExternalLink size={12} />继续创作</button>
+                      <button type="button" className="btn" onClick={() => void continueInCopilot()}><Sparkles size={12} />在副驾继续</button>
                     </div>
                   </>
                 ) : null}
-                <div className="mt-2 text-[9.5px] leading-4" style={{color: 'var(--fg-dim)'}}>把修改要求写清楚，再复制到 HiMind AI 继续创作。</div>
+                <div className="mt-2 text-[9.5px] leading-4" style={{color: 'var(--fg-dim)'}}>把修改要求写清楚，副驾会带入当前创作稿、阶段与选区。</div>
               </div>
             </div>
           </aside> : null}

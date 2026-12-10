@@ -1,7 +1,7 @@
 import {useMemo} from 'react';
 import {useEffect, useState} from 'react';
 import {AlertTriangle, CheckCircle2, ShieldCheck} from 'lucide-react';
-import {callCapability, hostInvoke} from '../api/capability';
+import {callCapability} from '../api/capability';
 import type {ConstraintPayload, FeedbackEntry, Job, ProjectDetail, Recipe} from '../types';
 import {Badge, Kv, SectionLabel, UserError} from '../components/ui';
 import {friendlyError, friendlyProjectName, humanizeDataKey, humanizeJobStatus, humanizeLevel, humanizeQualityStatus, humanizeRenderer, humanizeStyle, humanizeTemplate} from '../utils/userFacing';
@@ -48,6 +48,7 @@ export function Inspector({
   onRefresh,
   currentCreative,
   onOpenCreative,
+  onOpenCopilot,
 }: {
   detail: ProjectDetail | null;
   constraints: ConstraintPayload | null;
@@ -55,6 +56,7 @@ export function Inspector({
   onRefresh: () => void | Promise<void>;
   currentCreative?: {id: string; title: string; revision: number} | null;
   onOpenCreative?: () => void;
+  onOpenCopilot?: (prompt?: string) => void;
 }) {
   const recipe = detail?.project.recipe;
   const isCode = detail?.project.mode === 'code';
@@ -216,7 +218,7 @@ export function Inspector({
         <div className="px-3 text-[10.5px]" style={{color: 'var(--fg-dim)'}}>
           修改代码后先同步项目，再生成审片画面；交付规则全部确认后再导出成片。
         </div>
-        <HandoffSummary detail={detail} />
+        <HandoffSummary detail={detail} onOpenCopilot={onOpenCopilot} />
         <SubtitleTrack key={`${workspace}:${detail.project.id}`} workspace={workspace} detail={detail} />
         <JobCenter workspace={workspace} detail={detail} onRefresh={onRefresh} />
         <FeedbackInbox workspace={workspace} detail={detail} onRefresh={onRefresh} />
@@ -566,7 +568,7 @@ function SubtitleTrack({workspace, detail}: {workspace: string; detail: ProjectD
     </section>
   );
 }
-function HandoffSummary({detail}: {detail: ProjectDetail}) {
+function HandoffSummary({detail, onOpenCopilot}: {detail: ProjectDetail; onOpenCopilot?: (prompt?: string) => void}) {
   const [notice, setNotice] = useState('');
   const videos = videoArtifacts(detail.artifacts ?? []);
   const qa = qaStatusView(videos);
@@ -595,12 +597,12 @@ function HandoffSummary({detail}: {detail: ProjectDetail}) {
       setNotice('复制失败，请手动选择文本');
     }
   }
-  async function openAi() {
-    try {
-      await hostInvoke('show_main_window');
-    } catch {
-      setNotice('请切换到 HiMind Agent 主窗口继续创作。');
+  function continueInCopilot() {
+    if (!onOpenCopilot) {
+      setNotice('请从顶部副驾入口继续创作。');
+      return;
     }
+    onOpenCopilot(`${lines.join('\n')}\n\n请先审阅这份交接摘要，再给出下一步创作建议；本轮不要修改任何内容。`);
   }
   return (
     <>
@@ -610,7 +612,7 @@ function HandoffSummary({detail}: {detail: ProjectDetail}) {
       {pending.length ? <div className="px-3 pt-1 text-[9.5px]" style={{color: 'var(--warn)'}}>{pending.join(' · ')}</div> : null}
       <div className="flex gap-1 px-3 pt-2">
         <button type="button" className="btn h-6" onClick={() => void copy()}>复制摘要</button>
-        <button type="button" className="btn btn-ghost h-6" onClick={() => void openAi()}>继续创作</button>
+        <button type="button" className="btn btn-ghost h-6" onClick={continueInCopilot}>在副驾继续</button>
       </div>
       {notice ? <div className="px-3 pt-1 text-[9px]" style={{color: 'var(--fg-dim)'}}>{notice}</div> : null}
     </>

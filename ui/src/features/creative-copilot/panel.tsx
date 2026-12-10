@@ -157,6 +157,8 @@ export function CreativeCopilot({
   hasAttention = false,
   topOffset = 96,
   showLauncher = false,
+  prefill,
+  onPrefillHandled,
   onOpenCreative,
   onDomainChanged,
 }: {
@@ -168,6 +170,8 @@ export function CreativeCopilot({
   hasAttention?: boolean;
   topOffset?: number;
   showLauncher?: boolean;
+  prefill?: {id: number; text: string} | null;
+  onPrefillHandled?(id: number): void;
   onOpenCreative?(): void;
   onDomainChanged?(): Promise<void> | void;
 }) {
@@ -178,6 +182,7 @@ export function CreativeCopilot({
   const previousFocus = useRef<HTMLElement | null>(null);
   const session = useRef<Session | null>(null);
   const sessionCreativeId = useRef('');
+  const appliedPrefill = useRef(0);
   const observer = useRef<AbortController | null>(null);
   const lastContext = useRef<CopilotContextSnapshot | null>(null);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
@@ -240,6 +245,21 @@ export function CreativeCopilot({
       previousFocus.current?.focus();
     };
   }, [open, onOpenChange]);
+
+  useEffect(() => {
+    if (!open || !prefill || appliedPrefill.current === prefill.id) return;
+    appliedPrefill.current = prefill.id;
+    setDraft(prefill.text);
+    setError('');
+    setStatus('已带入创作说明，可直接发送或继续补充。');
+    window.setTimeout(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(prefill.text.length, prefill.text.length);
+    }, 0);
+    onPrefillHandled?.(prefill.id);
+  }, [open, prefill, onPrefillHandled]);
 
   useEffect(() => () => observer.current?.abort(), []);
 

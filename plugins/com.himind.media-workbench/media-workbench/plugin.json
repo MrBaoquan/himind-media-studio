@@ -9,8 +9,8 @@
     "testing-quality"
   ],
   "description": "从创意、脚本、分镜到素材、剪辑与导出的多类型视频创作工作台，支持风格资产复用。",
-  "release_notes": "创作副驾接通创意、分镜、审片与导出阶段：结构化草稿可审阅应用/撤销，复核可运行，导出生成可跟踪 Job。",
-  "version": "0.97.68",
+  "release_notes": "创作台内“打开 AI 助手/继续创作”统一进入常驻创作副驾，创作说明可带入输入框；移除旧开发入口，继续使用创作稿级会话恢复与结构化计划。",
+  "version": "0.97.69",
   "entry": "bin/media-workbench.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [

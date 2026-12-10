@@ -22,6 +22,7 @@ export function ContextInspector({
   onClose,
   currentCreative,
   onOpenCreative,
+  onOpenCopilot,
 }: {
   detail: ProjectDetail | null;
   constraints: ConstraintPayload | null;
@@ -32,6 +33,7 @@ export function ContextInspector({
   onClose?: () => void;
   currentCreative?: {id: string; title: string; revision: number} | null;
   onOpenCreative?: () => void;
+  onOpenCopilot?: (prompt?: string) => void;
 }) {
   if (selection.kind === 'shot' && detail) {
     const plannedShot = detail.plan?.storyboard?.shots?.[selection.index];
@@ -114,7 +116,7 @@ export function ContextInspector({
       </div>
     );
   }
-  return <Inspector detail={detail} constraints={constraints} workspace={workspace} onRefresh={onRefresh} currentCreative={currentCreative} onOpenCreative={onOpenCreative} />;
+  return <Inspector detail={detail} constraints={constraints} workspace={workspace} onRefresh={onRefresh} currentCreative={currentCreative} onOpenCreative={onOpenCreative} onOpenCopilot={onOpenCopilot} />;
 }
 
 function ArtifactLocation({artifact, workspace}: {artifact: Artifact; workspace: string}) {
