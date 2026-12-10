@@ -7,12 +7,12 @@ import {copyStyleReference, styleReferenceText, type StyleConversationReference}
 import './creation-library.css';
 
 export type CreationAsset = {id: string; pack_id: string; version: string; content_sha256: string};
-type Kind = 'project_template' | 'project_style' | 'shot_template';
+type Kind = 'project_template' | 'project_style' | 'shot_template' | 'timeline_style';
 type LibraryTab = Kind | 'opuscar';
 type InputField = {id: string; label: string; type: 'json' | 'file' | 'text'; required: boolean};
 type Entry = CreationAsset & {
-  kind: Kind; name: string; description: string; tasks?: string[]; aspects?: string[];
-  duration_seconds?: number; inputs?: InputField[]; missing?: string[]; reason?: string;
+  kind: Kind; name: string; description: string; tasks?: string[]; aspects?: string[]; aliases?: string[];
+  duration_seconds?: number; inputs?: InputField[]; missing?: string[]; reason?: string; timeline_style?: Record<string, unknown>;
   sample_resource?: string; sample_mime?: string; preview_resource?: string;
   outline?: {task: string; duration_seconds: number; slots: string[]}[];
   directory_state: string; availability: string; can_install?: boolean;
@@ -22,7 +22,7 @@ type RenderJob = {job_id: string; status: string; message?: string; progress?: n
 type Result = {creative?: CreativePackage; entry?: Entry; job?: RenderJob; blockers?: Array<{message?: string}>};
 type LibraryContext = {creative: CreativePackage; shot?: Record<string, any>};
 
-const tabs: Record<LibraryTab, string> = {project_template: '项目模板', project_style: '项目风格', shot_template: '镜头模板', opuscar: 'Opuscar 风格参考'};
+const tabs: Record<LibraryTab, string> = {project_template: '项目模板', project_style: '项目风格', shot_template: '镜头模板', timeline_style: '时间线风格', opuscar: 'Opuscar 风格参考'};
 const directoryLabels: Record<string, string> = {
   builtin: '内置', installed: '已安装', installable: '可安装', workspace: '可安装 · 本地资产包', listed: '目录已收录', conflict: '内容冲突',
 };
@@ -139,9 +139,16 @@ export function CreationLibrary({workspace, context, initialTab = 'project_templ
   const visible = entries.filter((item) => item.kind === tab && (!task || item.tasks?.includes(task)));
   const entry = visible.find((item) => assetKey(item) === active) ?? visible[0];
   const selectedKey = entry ? assetKey(entry) : '';
-  const selectedStyle = entry?.kind === 'project_style' && entry.availability === 'ready' ? {
+  const timelineStyle = entry?.kind === 'timeline_style' ? entry.timeline_style ?? {} : {};
+  const selectedStyle = (entry?.kind === 'project_style' || entry?.kind === 'timeline_style') && entry.availability === 'ready' ? {
     id: entry.id, name: entry.name, effect: entry.description, inputs: [],
-    local: {asset: reference(entry), use: [entry.aspects?.join(' / '), entry.description].filter(Boolean).join('，')},
+    local: {asset: reference(entry), use: entry.kind === 'timeline_style'
+      ? [
+          entry.aspects?.join(' / '), entry.duration_seconds ? `${entry.duration_seconds} 秒默认时长` : '',
+          String((timelineStyle.media_binding as Record<string, unknown> | undefined)?.selection_name ?? ''),
+          '课堂原声 + 低音量 BGM', '柔和交叉淡化', '上三分之一字幕与全幅封面',
+        ].filter(Boolean).join('，')
+      : [entry.aspects?.join(' / '), entry.description].filter(Boolean).join('，')},
   } satisfies StyleConversationReference : undefined;
   const localStyles = useMemo(() => new Map(entries
     .filter(item => item.kind === 'project_style' && item.pack_id === 'media-workbench-opuscar' && item.availability === 'ready')
@@ -335,6 +342,11 @@ export function CreationLibrary({workspace, context, initialTab = 'project_templ
               </li>)}
             </ol> : null}
             <p>{entry.description}</p>
+            {entry.kind === 'timeline_style' ? <div className="creation-library-message">
+              <p>素材绑定 {(timelineStyle.media_binding as Record<string, unknown> | undefined)?.selection_name as string || '未绑定'}</p>
+              <p>镜头 {(timelineStyle.shot_plan as Record<string, unknown> | undefined)?.count_min as number || 3}–{(timelineStyle.shot_plan as Record<string, unknown> | undefined)?.count_max as number || 5} 个 · 每镜 {(timelineStyle.shot_plan as Record<string, unknown> | undefined)?.duration_seconds_min as number || 3.8}–{(timelineStyle.shot_plan as Record<string, unknown> | undefined)?.duration_seconds_max as number || 5.2} 秒</p>
+              <p>转场 {((timelineStyle.transitions as Record<string, unknown> | undefined)?.video as Record<string, unknown> | undefined)?.duration_frames as number || 9} 帧柔和过渡 · 原声优先并叠加轻 BGM</p>
+            </div> : null}
             <p>{[entry.pack_id, entry.version, entry.aspects?.join(' / '), entry.duration_seconds ? `${entry.duration_seconds} 秒` : ''].filter(Boolean).join(' · ')}</p>
             {entry.reason ? <p>{entry.reason}</p> : null}
             {entry.inputs?.length ? <p>所需输入 {entry.inputs.map((field) => field.label).join('、')}</p> : null}
@@ -354,7 +366,7 @@ export function CreationLibrary({workspace, context, initialTab = 'project_templ
             </form> : null}
             {selectedStyle ? <div className="creation-library-actions">
               {onUseStyle ? <button type="button" className="btn btn-primary" onClick={() => onUseStyle(selectedStyle)}><MessageSquarePlus size={15} />带入 AI 创作</button> : null}
-              {creative && canApply ? <button type="button" className="btn" disabled={busy} onClick={() => apply(entry)}>应用项目风格</button> : null}
+              {creative && canApply && entry.kind === 'project_style' ? <button type="button" className="btn" disabled={busy} onClick={() => apply(entry)}>应用项目风格</button> : null}
               <button type="button" className="btn" onClick={() => {
                 void copyStyleReference(selectedStyle).then(() => setStyleCopy({key: selectedKey, copied: true}),
                   () => setStyleCopy({key: selectedKey, copied: false}));

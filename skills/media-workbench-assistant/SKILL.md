@@ -47,6 +47,27 @@ description: 指导 AI 安全使用自媒体创作台的创作稿上下文、Pro
 - [copilot-plan-lifecycle](references/copilot-plan-lifecycle.md)
 - [ui-map-and-routing](references/ui-map-and-routing.md)
 
+## 账号时间线风格
+
+创作库中的 `timeline_style` 表示整片级风格，不等同于 `project_style` 的视觉规则，也不等同于单镜 `shot_template`。用户点名账号风格时，优先加载对应的薄技能；技能只给稳定风格 ID、精选集 ID 和调用顺序。
+
+通用流程：
+
+```text
+media.workbench.library.list
+→ media.workbench.timeline.style.plan
+→ 展示选片、分镜、卡点、音频与封面
+→ 用户确认
+→ media.workbench.timeline.style.apply
+→ materialization_requests
+→ media-library.asset.materialize
+→ media.workbench.timeline.style.apply（带物化回执）
+→ timeline.qa / preview
+→ 用户确认后 render.start
+```
+
+计划阶段不得创建工程或物化媒体。应用阶段必须传入上一轮真实 plan 和 `confirmed: true`。首个应用调用只创建独立工程并返回精确物化请求；完成媒体物化后，同一能力校验目标路径和 SHA-256，再写 Timeline。风格资产中的精选集、黄金样片哈希和 QA 是执行合同，不得用聊天中的近似描述替代。
+
 ## 修改创作稿
 
 优先使用领域计划：

@@ -1,0 +1,307 @@
+[
+  {
+    "id": "yilu-huafan-classroom-shortcut",
+    "kind": "timeline_style",
+    "name": "艺路繁华课堂快剪",
+    "description": "艺路繁华中国舞课堂账号的竖屏快剪：真实课堂、自然光、动作与老师辅助交替，柔和转场，保留课堂原声并以轻音乐托底。",
+    "aliases": [
+      "艺路繁华课堂快剪 v1",
+      "艺路繁华中国舞课堂快剪",
+      "艺路繁华日常课堂混剪"
+    ],
+    "tasks": [
+      "中国舞课堂",
+      "课堂混剪",
+      "账号风格快剪"
+    ],
+    "aspects": [
+      "9:16"
+    ],
+    "duration_seconds": 20,
+    "min_duration_seconds": 10,
+    "max_duration_seconds": 30,
+    "timeline_style": {
+      "schema": "himind.timeline-style.v1",
+      "variant": "classroom",
+      "version_label": "v1.0.0",
+      "media_binding": {
+        "selection_id": "sel-6ed0bfa5b4f1f2bb0c85c24a0bda2bcb",
+        "selection_name": "艺路繁华中国舞",
+        "library_id": "lib-03e94ad08942fe5b42bc456ddadb3e4c",
+        "source_id": "src-3f4053f9e9f26176464492e77e434dc7",
+        "source_name": "艺路繁华艺术素质教育",
+        "folder": "中国舞",
+        "preferred_only": true,
+        "preferred_tag": "剪辑优先",
+        "kinds": [
+          "video"
+        ],
+        "assets_must_be_included": true,
+        "snapshot_assets": [
+          {
+            "selection_asset_id": "candidate-fc58f60237489d8c34b87ca53f79bb5b",
+            "title": "VID_20261129_173003.mp4",
+            "fixed_ref": {
+              "schema": "himind.media-asset-ref.v1",
+              "catalog_id": "catalog-c1d6d565a65139bc36c4c897b26da96e",
+              "library_id": "lib-03e94ad08942fe5b42bc456ddadb3e4c",
+              "asset_id": "asset-8580f4fc6db061e61808844cb8827393",
+              "version_id": "version-169423a3827649abd2841d72fb1eaaab",
+              "file_id": "file-0ef287c0143a7aec37a8cd30a2021071",
+              "content_digest": {
+                "algorithm": "sha256",
+                "value": "fdc6e03db038cfe46954700db1cf1e70ed0ca42b72a1fb05eab53dc65bf3d2d9"
+              },
+              "role": "original"
+            },
+            "source_path": "E:/BaiduSyncdisk/艺路繁华艺术素质教育/中国舞/VID_20261129_173003.mp4",
+            "bytes": 22337534,
+            "width": 1920,
+            "height": 1080,
+            "duration_ms": 12329,
+            "fps": 30.0
+          },
+          {
+            "selection_asset_id": "candidate-904d471de5f67e92d533dc50afa333fa",
+            "title": "VID_20261129_173051.mp4",
+            "fixed_ref": {
+              "schema": "himind.media-asset-ref.v1",
+              "catalog_id": "catalog-c1d6d565a65139bc36c4c897b26da96e",
+              "library_id": "lib-03e94ad08942fe5b42bc456ddadb3e4c",
+              "asset_id": "asset-a41d8ac9ad287e610e2e283b608ba2bb",
+              "version_id": "version-123775e0148063e1c1434229b75cc846",
+              "file_id": "file-358e01b22aca063305485d145816747f",
+              "content_digest": {
+                "algorithm": "sha256",
+                "value": "2fdc4d8eb7df2c090cdf87771e16cebec7b60285b9184514279ebc9ded4dd999"
+              },
+              "role": "original"
+            },
+            "source_path": "E:/BaiduSyncdisk/艺路繁华艺术素质教育/中国舞/VID_20261129_173051.mp4",
+            "bytes": 27875581,
+            "width": 1920,
+            "height": 1080,
+            "duration_ms": 24758,
+            "fps": 30.010003334444814
+          },
+          {
+            "selection_asset_id": "candidate-185f5f59b7cecfbbc8e2e48eec162e74",
+            "title": "VID_20261129_173301.mp4",
+            "fixed_ref": {
+              "schema": "himind.media-asset-ref.v1",
+              "catalog_id": "catalog-c1d6d565a65139bc36c4c897b26da96e",
+              "library_id": "lib-03e94ad08942fe5b42bc456ddadb3e4c",
+              "asset_id": "asset-48a3fad94f3f9a4ba240026c480d8167",
+              "version_id": "version-cabad5271f6c2a0504a760993d359399",
+              "file_id": "file-5e6161f40001eb54f598ab463841d7da",
+              "content_digest": {
+                "algorithm": "sha256",
+                "value": "33a7106cb7527ebb207fbd046e8bc06eb345b98cdd2b8d52f613f79cba1b35ba"
+              },
+              "role": "original"
+            },
+            "source_path": "E:/BaiduSyncdisk/艺路繁华艺术素质教育/中国舞/VID_20261129_173301.mp4",
+            "bytes": 29793774,
+            "width": 1920,
+            "height": 1080,
+            "duration_ms": 21050,
+            "fps": 30.0
+          },
+          {
+            "selection_asset_id": "candidate-0441cd736778bd6fc9e1dca1daed8ac7",
+            "title": "VID_20261129_173338.mp4",
+            "fixed_ref": {
+              "schema": "himind.media-asset-ref.v1",
+              "catalog_id": "catalog-c1d6d565a65139bc36c4c897b26da96e",
+              "library_id": "lib-03e94ad08942fe5b42bc456ddadb3e4c",
+              "asset_id": "asset-aa703824ea75c1d22643b6780bbb0c02",
+              "version_id": "version-6b7861b263e0040f40a804bae02fbceb",
+              "file_id": "file-975b0aedfbb18c4cc3861f02368a2cab",
+              "content_digest": {
+                "algorithm": "sha256",
+                "value": "4e25edf9defd1bf0868801c75c5d97b81d278b3a4b0b6d61245b160b50dce384"
+              },
+              "role": "original"
+            },
+            "source_path": "E:/BaiduSyncdisk/艺路繁华艺术素质教育/中国舞/VID_20261129_173338.mp4",
+            "bytes": 43528670,
+            "width": 1920,
+            "height": 1080,
+            "duration_ms": 27949,
+            "fps": 30.010003334444814
+          }
+        ]
+      },
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30,
+        "fit": "cover"
+      },
+      "shot_plan": {
+        "count_min": 3,
+        "count_max": 5,
+        "duration_seconds_min": 3.8,
+        "duration_seconds_max": 5.2,
+        "preferred_duration_seconds": 5.0,
+        "source_window": "避开首尾各 0.5 秒，优先动作开始后的完整动作段",
+        "ordering": [
+          "课堂全景破题",
+          "动作或示范近景",
+          "老师辅助/细节",
+          "完整动作或品牌落版"
+        ]
+      },
+      "transitions": {
+        "video": {
+          "type": "fade",
+          "duration_frames": 9,
+          "alignment": "center"
+        },
+        "audio_fade_frames": 7,
+        "avoid_hard_cut": true
+      },
+      "audio": {
+        "preserve_classroom_original": true,
+        "original_gain_db": -4,
+        "bgm_name": "Reverie · Scott Buckley · 温柔叙事",
+        "bgm_gain_db": -18,
+        "bgm_fade_in_frames": 24,
+        "bgm_fade_out_frames": 36,
+        "mix_policy": "课堂原声为主，BGM 低音量托底；发布前核对 BGM 授权",
+        "bgm_fixed_ref": {
+          "schema": "himind.media-asset-ref.v1",
+          "catalog_id": "catalog-c1d6d565a65139bc36c4c897b26da96e",
+          "library_id": "lib-3c786cf5e00691d24287f844285cef18",
+          "asset_id": "asset-efb9bd539c9a5ace09412d260057fff1",
+          "version_id": "version-e94f6ac8d8461ef963c8be64b79dd26d",
+          "file_id": "file-ad13e37c6d9ef50b0b484c2e39b5cd46",
+          "content_digest": {
+            "algorithm": "sha256",
+            "value": "5a8c1795d31eb350cdc6759316545a04c818c578e44fb3dcb8d5eeebd5121d48"
+          },
+          "role": "original"
+        },
+        "bgm_snapshot": {
+          "title": "Reverie · Scott Buckley · 温柔叙事",
+          "source_path": "E:\\HiMind媒体库\\2026抖音热门BGM\\assets\\在线采集\\Reverie · Scott Buckley · 温柔叙事__b61021d67a43\\【无版权音乐】Reverie - Scott Buckley [BV1Wh411h7BS]__e54f8ff00f5e.mp3",
+          "duration_ms": 223503,
+          "fixed_ref": {
+            "schema": "himind.media-asset-ref.v1",
+            "catalog_id": "catalog-c1d6d565a65139bc36c4c897b26da96e",
+            "library_id": "lib-3c786cf5e00691d24287f844285cef18",
+            "asset_id": "asset-efb9bd539c9a5ace09412d260057fff1",
+            "version_id": "version-e94f6ac8d8461ef963c8be64b79dd26d",
+            "file_id": "file-ad13e37c6d9ef50b0b484c2e39b5cd46",
+            "content_digest": {
+              "algorithm": "sha256",
+              "value": "5a8c1795d31eb350cdc6759316545a04c818c578e44fb3dcb8d5eeebd5121d48"
+            },
+            "role": "original"
+          }
+        }
+      },
+      "captions": {
+        "enabled": true,
+        "position": "upper_third",
+        "font_family": "Microsoft YaHei",
+        "font_size": 48,
+        "color": "#EBF7FF",
+        "accent_color": "#A5D4F3",
+        "outline_color": "#000000",
+        "outline_width": 2,
+        "duration_frames": 75,
+        "default_title": "中国舞课堂",
+        "text_policy": "短句、每屏不超过 12 个汉字，不遮挡动作主体"
+      },
+      "cover": {
+        "ratio": "9:16",
+        "background": "fullbleed",
+        "brand_mark": "艺 / 路 / 繁 / 华",
+        "title_font": "ma-shan-zheng",
+        "title_weight": "bold",
+        "title_color": "#002FA7",
+        "title_quote_style": "书名号",
+        "footer": "— 中国舞 —",
+        "title_max_chars": 18,
+        "safe_zone": "标题与人物头部保持至少 8% 间距"
+      },
+      "golden_samples": [
+        {
+          "artifact_id": "video-artifact-1796786882047390500",
+          "project_id": "yilu-daily-20261208",
+          "role": "classroom_reference",
+          "duration_seconds": 20.9,
+          "width": 1080,
+          "height": 1920,
+          "fps": 30,
+          "sha256": "d28dcd0fd8c7c646e8f24f07b5655b8560ea1253acd0402e01d3c9b8591bd15f"
+        },
+        {
+          "artifact_id": "video-artifact-1796654000347279000",
+          "project_id": "yilu-dance-floor-20261122",
+          "role": "classroom_reference",
+          "sha256": "4fc09e9ae78f9889951c1b36804354383e219979f2e9c484f21be39bac9f189c"
+        },
+        {
+          "artifact_id": "cn-dance-20261129-douyin-v2",
+          "project_id": "02-2740c26b",
+          "role": "social_performance_reference",
+          "duration_seconds": 20.9,
+          "width": 1080,
+          "height": 1920,
+          "fps": 30,
+          "sha256": "a0a794212bd8a509ebe0d03ee41542dfdea1231c56a2bbce39331c9e599d8dc2"
+        },
+        {
+          "artifact_id": "cover-20261209064350",
+          "project_id": "yilu-daily-20261208",
+          "role": "cover_reference",
+          "sha256": "da7238d7b160abacacb863a88aafd26b47b3fa3e21684b9df8a4d49db6fc1e97"
+        }
+      ],
+      "quality_rules": [
+        {
+          "id": "duration",
+          "level": "error",
+          "expect": "18–22 秒；硬范围 10–30 秒"
+        },
+        {
+          "id": "canvas",
+          "level": "error",
+          "expect": "1080×1920、30 fps"
+        },
+        {
+          "id": "shots",
+          "level": "error",
+          "expect": "3–5 个主镜头，单镜 3.8–5.2 秒"
+        },
+        {
+          "id": "transitions",
+          "level": "error",
+          "expect": "相邻视频镜头均为 6–12 帧柔和转场，无硬切"
+        },
+        {
+          "id": "audio",
+          "level": "error",
+          "expect": "轨道包含课堂原声和 BGM；BGM 明显低于原声且首尾淡入淡出"
+        },
+        {
+          "id": "captions",
+          "level": "warn",
+          "expect": "字幕位于上三分之一，颜色为浅冰蓝，黑色描边约 2 px"
+        },
+        {
+          "id": "cover",
+          "level": "error",
+          "expect": "1080×1440 全幅封面；品牌、蓝色书标题与“中国舞”落款完整"
+        },
+        {
+          "id": "rights",
+          "level": "warn",
+          "expect": "BGM 授权与素材用途在发布前由用户确认"
+        }
+      ]
+    }
+  }
+]

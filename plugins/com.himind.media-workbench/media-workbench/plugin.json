@@ -9,8 +9,8 @@
     "testing-quality"
   ],
   "description": "从创意、脚本、分镜到素材、剪辑与导出的多类型视频创作工作台，支持风格资产复用。",
-  "release_notes": "创作副驾完成 UI 深度打磨：紧凑上下文与单层计划卡、原始提案折叠、对话/计划自动定位、12px 可读性基线，以及抽屉/底部模式的焦点控制；保留创作稿级会话与结构化计划恢复。",
-  "version": "0.97.69",
+  "release_notes": "创作库新增版本化时间线风格：绑定媒体精选集，先生成选片、分镜、卡点、音频与封面计划，用户确认后创建独立工程并物化固定素材；首批沉淀艺路繁华中国舞课堂快剪 v1。",
+  "version": "0.97.70",
   "entry": "bin/media-workbench.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [
@@ -28,7 +28,7 @@
     {
       "plugin_id": "com.himind.media-library",
       "required": false,
-      "min_version": "2.9.1"
+      "min_version": "2.18.18"
     },
     {
       "plugin_id": "com.himind.media-ai",
@@ -8307,6 +8307,73 @@
         "additionalProperties": false
       },
       "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.timeline.style.plan",
+      "description": "按版本化账号时间线风格和媒体精选集生成选片、分镜、卡点、音频与封面计划；不写项目。",
+      "timeout_seconds": 60,
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "creation_asset": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "pack_id": {"type": "string"},
+              "version": {"type": "string"},
+              "content_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+            },
+            "required": ["id", "pack_id", "version", "content_sha256"],
+            "additionalProperties": false
+          },
+          "style_id_or_alias": {"type": "string", "maxLength": 200},
+          "selection_id": {"type": "string", "maxLength": 100},
+          "target_duration_seconds": {"type": "number", "minimum": 1, "maximum": 300},
+          "title": {"type": "string", "maxLength": 80},
+          "subtitle": {"type": "string", "maxLength": 120},
+          "instruction": {"type": "string", "maxLength": 6000},
+          "bgm_ref": {"type": "object", "additionalProperties": true}
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.workbench.timeline.style.apply",
+      "description": "用户确认后创建独立工程，物化精选素材并写入版本化时间线风格工程。",
+      "timeout_seconds": 600,
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {"type": "string"},
+          "project_id": {"type": "string"},
+          "plan": {"type": "object", "additionalProperties": true},
+          "confirmed": {"type": "boolean"},
+          "name": {"type": "string", "maxLength": 120},
+          "instruction": {"type": "string", "maxLength": 6000},
+          "materialized_assets": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "slot_id": {"type": "string", "maxLength": 80},
+                "path": {"type": "string", "maxLength": 2000},
+                "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+              },
+              "required": ["slot_id", "path", "sha256"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["plan", "confirmed"],
+        "additionalProperties": false
+      }
     },
     {
       "id": "media.workbench.timeline.ai-roughcut.plan",

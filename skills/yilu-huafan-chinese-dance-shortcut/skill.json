@@ -1,0 +1,78 @@
+{
+  "id": "com.himind.yilu-huafan-chinese-dance-shortcut",
+  "name": "艺路繁华中国舞课堂快剪",
+  "author": "本地开发者",
+  "categories": [
+    "video-post",
+    "content-production"
+  ],
+  "version": "0.1.0",
+  "scope": "organization",
+  "description": "使用“艺路繁华课堂快剪 v1”账号风格和中国舞媒体精选集完成课堂短视频；用户以艺路繁华、中国舞课堂、课堂快剪或该风格版本发起视频创作时使用。",
+  "release_notes": "首版：绑定创作库版本化课堂风格与“艺路繁华中国舞”媒体精选集，提供计划、确认、应用、质检和渲染流程。",
+  "min_agent_version": "0.3.94",
+  "supported_clients": [
+    "agent-skills"
+  ],
+  "distribution_targets": [
+    "workbench",
+    "github"
+  ],
+  "capabilities": [
+    {
+      "id": "media.workbench.library.list",
+      "required": true,
+      "min_version": "0.97.70",
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media.workbench.timeline.style.plan",
+      "required": true,
+      "min_version": "0.97.70",
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media.workbench.timeline.style.apply",
+      "required": true,
+      "min_version": "0.97.70",
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media.workbench.timeline.qa",
+      "required": true,
+      "min_version": "0.97.70",
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media.workbench.render.start",
+      "required": true,
+      "min_version": "0.97.70",
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media.workbench.render.status",
+      "required": true,
+      "min_version": "0.97.70",
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media-library.asset.materialize",
+      "required": true,
+      "min_version": "2.18.18",
+      "provider": "plugin:com.himind.media-library"
+    }
+  ],
+  "plugin_dependencies": [
+    {
+      "plugin_id": "com.himind.media-workbench",
+      "required": true,
+      "min_version": "0.97.70"
+    }
+  ],
+  "risk_summary": "计划只读；创建工程、物化媒体和正式渲染必须在用户确认后进行。",
+  "contents": [
+    "SKILL.md",
+    "skill.json",
+    "agents/openai.yaml"
+  ]
+}

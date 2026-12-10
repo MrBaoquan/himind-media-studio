@@ -21,11 +21,15 @@ var builtinCreationLibrary []byte
 //go:embed catalog/opuscar-project-styles.json
 var opuscarCreationStyles []byte
 
+//go:embed catalog/yilu-timeline-styles.json
+var yiluTimelineStyles []byte
+
 //go:embed catalog/creation-previews/*
 var builtinCreationPreviews embed.FS
 
 const builtinCreationPack = "media-workbench-base"
 const opuscarCreationPack = "media-workbench-opuscar"
+const yiluTimelinePack = "media-workbench-yilu-huafan"
 const builtinCreationVersion = "1.0.0"
 
 type creationRef struct {
@@ -63,7 +67,9 @@ type creationEntry struct {
 	Inputs           []creationInput       `json:"inputs,omitempty"`
 	Outline          []creationOutlineShot `json:"outline,omitempty"`
 	RecommendedStyle string                `json:"recommended_style,omitempty"`
+	Aliases          []string              `json:"aliases,omitempty"`
 	Visual           map[string]any        `json:"visual,omitempty"`
+	TimelineStyle    map[string]any        `json:"timeline_style,omitempty"`
 	SampleOnly       bool                  `json:"sample_only,omitempty"`
 	SampleResource   string                `json:"sample_resource,omitempty"`
 	SampleMIME       string                `json:"sample_mime,omitempty"`
@@ -99,8 +105,9 @@ func decodeCreationValue(value any, into any) error {
 }
 
 func creationBuiltins() []creationEntry {
-	return append(builtinCreationEntries(builtinCreationLibrary, builtinCreationPack),
-		builtinCreationEntries(opuscarCreationStyles, opuscarCreationPack)...)
+	return append(append(builtinCreationEntries(builtinCreationLibrary, builtinCreationPack),
+		builtinCreationEntries(opuscarCreationStyles, opuscarCreationPack)...),
+		builtinCreationEntries(yiluTimelineStyles, yiluTimelinePack)...)
 }
 
 func builtinCreationEntries(data []byte, packID string) []creationEntry {
@@ -112,7 +119,7 @@ func builtinCreationEntries(data []byte, packID string) []creationEntry {
 	for i := range entries {
 		entry := &entries[i]
 		entryHash := hash
-		if packID == opuscarCreationPack {
+		if packID == opuscarCreationPack || packID == yiluTimelinePack {
 			// Another style's addition must not change an existing project's pin.
 			encoded, err := json.Marshal(entry)
 			if err != nil {
@@ -186,7 +193,7 @@ func creationCatalog(root string) ([]creationEntry, []string) {
 }
 
 func creationPackEntries(pack map[string]any, ref creationRef, state string, installed bool) []creationEntry {
-	if ref.PackID == "" || ref.PackID == builtinCreationPack || ref.PackID == opuscarCreationPack || ref.Version == "" {
+	if ref.PackID == "" || ref.PackID == builtinCreationPack || ref.PackID == opuscarCreationPack || ref.PackID == yiluTimelinePack || ref.Version == "" {
 		return nil
 	}
 	var manifest struct {
@@ -216,7 +223,7 @@ func creationPackEntries(pack map[string]any, ref creationRef, state string, ins
 	var entries []creationEntry
 	for _, entry := range manifest.Entries {
 		if !idPattern.MatchString(entry.ID) || strings.TrimSpace(entry.Name) == "" ||
-			(entry.Kind != "project_template" && entry.Kind != "project_style" && entry.Kind != "shot_template") {
+			(entry.Kind != "project_template" && entry.Kind != "project_style" && entry.Kind != "shot_template" && entry.Kind != "timeline_style") {
 			continue
 		}
 		ref.ID = entry.ID
@@ -266,7 +273,7 @@ func creationAvailability(entry creationEntry, query creationQuery, root string)
 	case len(entry.Aspects) > 0 && query.Aspect != "" && !slices.Contains(entry.Aspects, query.Aspect):
 		entry.Availability = "incompatible"
 		entry.Reason = "不支持当前画幅。"
-	case query.Duration > 0 && ((entry.MinDuration > 0 && query.Duration < float64(entry.MinDuration)) ||
+	case entry.Kind != "timeline_style" && query.Duration > 0 && ((entry.MinDuration > 0 && query.Duration < float64(entry.MinDuration)) ||
 		(entry.MaxDuration > 0 && query.Duration > float64(entry.MaxDuration))):
 		entry.Availability = "incompatible"
 		entry.Reason = "不支持当前镜头时长。"
@@ -405,7 +412,7 @@ func creationManagedBrowserEntry(entry creationEntry) bool {
 
 func exactCreationEntry(root string, ref creationRef) (creationEntry, error) {
 	entries := creationBuiltins()
-	if ref.PackID != builtinCreationPack && ref.PackID != opuscarCreationPack {
+	if ref.PackID != builtinCreationPack && ref.PackID != opuscarCreationPack && ref.PackID != yiluTimelinePack {
 		entries, _ = creationCatalog(root)
 	}
 	for _, entry := range entries {

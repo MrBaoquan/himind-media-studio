@@ -6,10 +6,10 @@
     "video-post",
     "content-production"
   ],
-  "version": "0.1.0",
+  "version": "0.2.0",
   "scope": "organization",
   "description": "指导 AI 安全使用自媒体创作台的创作稿上下文、Proposal、Action Plan、预览、质检和渲染能力完成视频相关工作；用户要求继续创作台项目、审阅或修改创作稿、执行导出任务时使用。",
-  "release_notes": "创建初始版本，提供创作台上下文、提案、计划、任务与交付的安全操作流程。",
+  "release_notes": "增加账号时间线风格的解析、计划、确认、应用、质检与渲染编排。",
   "min_agent_version": "0.3.94",
   "supported_clients": [
     "agent-skills"
@@ -18,183 +18,207 @@
     {
       "id": "media.workbench.intent.plan",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.creative.list",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.creative.get",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.creative.ai-draft.plan",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.creative.ai-draft.apply",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.creative.ai-draft.undo",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.conversation.context",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.conversation.proposal.stage",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.copilot.plan.list",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.copilot.plan.apply",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.copilot.plan.undo",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.copilot.plan.reject",
       "required": true,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.project.get",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media.workbench.library.list",
+      "required": false,
+      "min_version": "0.97.70",
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media.workbench.timeline.style.plan",
+      "required": false,
+      "min_version": "0.97.70",
+      "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media.workbench.timeline.style.apply",
+      "required": false,
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.timeline.get",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.timeline.command.plan",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.timeline.validate",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.timeline.apply",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.timeline.save",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.preview.start",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.preview.status",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.preview.review",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.quality.check",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.creative.review.run",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.feedback.list",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.feedback.record",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.render.start",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.render.status",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.render.cancel",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
     },
     {
       "id": "media.workbench.artifact.export",
       "required": false,
-      "min_version": "0.97.69",
+      "min_version": "0.97.70",
       "provider": "app:com.himind.media-workbench"
+    },
+    {
+      "id": "media-library.asset.materialize",
+      "required": false,
+      "min_version": "2.18.18",
+      "provider": "plugin:com.himind.media-library"
     }
   ],
   "plugin_dependencies": [
     {
       "plugin_id": "com.himind.media-workbench",
       "required": true,
-      "min_version": "0.97.69"
+      "min_version": "0.97.70"
     }
   ],
   "risk_summary": "读取和生成待审计划只写本地计划；应用、撤销、正式渲染和可能产生费用的任务必须由用户明确确认。",

@@ -33,9 +33,13 @@ const (
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 
 type requestInput struct {
-	Action                    string        `json:"action,omitempty"`
-	CreationAsset             creationRef   `json:"creation_asset,omitempty"`
-	CreationQuery             creationQuery `json:"creation_query,omitempty"`
+	Action                    string           `json:"action,omitempty"`
+	CreationAsset             creationRef      `json:"creation_asset,omitempty"`
+	CreationQuery             creationQuery    `json:"creation_query,omitempty"`
+	StyleIDOrAlias            string           `json:"style_id_or_alias,omitempty"`
+	SelectionID               string           `json:"selection_id,omitempty"`
+	BGMRef                    map[string]any   `json:"bgm_ref,omitempty"`
+	MaterializedAssets        []map[string]any `json:"materialized_assets,omitempty"`
 	keepCandidate             bool
 	ContentSHA256             string `json:"content_sha256,omitempty"`
 	Background                bool   `json:"background,omitempty"`
@@ -701,6 +705,10 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return creationLibraryApply(in)
 	case "media.workbench.library.render":
 		return creationLibraryRender(in)
+	case "media.workbench.timeline.style.plan":
+		return timelineStylePlanCapability(in)
+	case "media.workbench.timeline.style.apply":
+		return timelineStyleApplyCapability(in)
 	case "media.workbench.capability.list":
 		return capabilityList(in)
 	case "media.workbench.capability.describe":
