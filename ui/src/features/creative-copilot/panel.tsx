@@ -1,8 +1,9 @@
-import {useEffect, useId, useRef, useState, type CSSProperties} from 'react';
+import {useEffect, useId, useRef, useState, type CSSProperties, type UIEvent} from 'react';
 import {createPortal} from 'react-dom';
-import {AlertTriangle, ArrowUpRight, CheckCircle2, Clock3, ListChecks, Loader2, Pin, PinOff, RefreshCw, RotateCcw, Send, Sparkles, Square, Trash2, X} from 'lucide-react';
+import {AlertTriangle, ArrowUpRight, CheckCircle2, ListChecks, Loader2, Pin, PinOff, RefreshCw, RotateCcw, Send, Sparkles, Square, Trash2, X} from 'lucide-react';
 import {callCapability} from '../../api/capability';
 import {
+  contextChangeSummary,
   contextChoice,
   contextTransition,
   copilotSessionKey,
@@ -123,21 +124,48 @@ function errorText(error: unknown) {
   if (message.includes('CONTEXT_STALE')) return '当前创作稿或选区已经变化，请重新核对上下文。';
   if (/MODEL_ROUTE|AUTH_REQUIRED/.test(message)) return '无法连接模型，请在 Agent 的 AI 连接中检查。';
   if (message.includes('CONTEXT_TOO_LARGE')) return '本轮上下文超过宿主上限，请缩小选区。';
+  if (message.includes('capability broker body too large')) return '创作上下文超过宿主请求上限，请缩小选区后重试。';
   return message;
+}
+
+type ProposalLike = {schema?: string; text?: string};
+
+function proposalText(value: ProposalLike | string | undefined): string {
+  let text = typeof value === 'string' ? value : String(value?.text || '');
+  for (let depth = 0; depth < 3 && text.trim().startsWith('{'); depth += 1) {
+    try {
+      const parsed = JSON.parse(text) as {schema?: unknown; text?: unknown; proposal?: {schema?: unknown; text?: unknown}};
+      const nested = parsed.proposal && typeof parsed.proposal.text === 'string' ? parsed.proposal : parsed;
+      if (typeof nested.text !== 'string') break;
+      text = nested.text;
+    } catch {
+      break;
+    }
+  }
+  return text.trim();
+}
+
+function normalizeProposal(value: ProposalLike | undefined): {schema: string; text: string} | undefined {
+  if (!value) return undefined;
+  const text = proposalText(value);
+  if (!text) return undefined;
+  return {schema: value.schema || '', text};
 }
 
 function restoredTurn(item: RestoreItem): TurnView | null {
   const requestId = String(item.requestId || item.request || '').trim();
   if (!requestId) return null;
   const result = item.result;
+  const proposal = normalizeProposal(result?.proposal);
+  const text = proposalText(result?.text);
   return {
     requestId,
     prompt: String(item.message || ''),
     state: String(result?.state || item.state || 'unknown'),
     target: item.target,
-    proposalSchema: String(item.proposalSchema || result?.proposal?.schema || ''),
-    reply: result?.proposal?.text || result?.text,
-    proposal: result?.proposal,
+    proposalSchema: String(item.proposalSchema || proposal?.schema || ''),
+    reply: proposal?.text || text,
+    proposal,
     questions: result?.questions,
   };
 }
@@ -179,6 +207,8 @@ export function CreativeCopilot({
   const inputId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const stickToLogBottom = useRef(true);
   const previousFocus = useRef<HTMLElement | null>(null);
   const session = useRef<Session | null>(null);
   const sessionCreativeId = useRef('');
@@ -245,6 +275,34 @@ export function CreativeCopilot({
       previousFocus.current?.focus();
     };
   }, [open, onOpenChange]);
+
+  useEffect(() => {
+    if (!open || layout.mode === 'docked') return;
+    const trapFocus = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !panelRef.current) return;
+      const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+      )).filter((element) => element.getClientRects().length > 0);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', trapFocus, true);
+    return () => document.removeEventListener('keydown', trapFocus, true);
+  }, [open, layout.mode]);
+
+  useEffect(() => {
+    if (!open || !stickToLogBottom.current) return;
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [open, turns]);
 
   useEffect(() => {
     if (!open || !prefill || appliedPrefill.current === prefill.id) return;
@@ -382,6 +440,20 @@ export function CreativeCopilot({
     setStatus('已解除固定，后续发送使用当前上下文。');
   }
 
+  function handleLogScroll(event: UIEvent<HTMLDivElement>) {
+    const element = event.currentTarget;
+    stickToLogBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
+  }
+
+  function revealPlan(planId: string) {
+    stickToLogBottom.current = false;
+    window.setTimeout(() => {
+      const plan = Array.from(logRef.current?.querySelectorAll<HTMLElement>('[data-plan-id]') || [])
+        .find((element) => element.dataset.planId === planId);
+      plan?.scrollIntoView({block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    }, 0);
+  }
+
   function upsertPlan(plan: CopilotPlan) {
     setPlans((current) => {
       const next = current.filter((item) => item.plan_id !== plan.plan_id);
@@ -415,7 +487,10 @@ export function CreativeCopilot({
         text: turn.proposal.text,
         request: turn.requestId,
       });
-      if (payload.plan) upsertPlan(payload.plan);
+      if (payload.plan) {
+        upsertPlan(payload.plan);
+        revealPlan(payload.plan.plan_id);
+      }
       setTurns((current) => current.map((item) => item.requestId === turn.requestId ? {...item, proposalState: 'staged'} : item));
       setStatus(payload.plan?.status === 'pending_confirmation'
         ? '提案已保存为动作计划；请审阅后手动确认执行。'
@@ -531,20 +606,24 @@ export function CreativeCopilot({
         onStatus: (item) => setStatus(item.state === 'running' ? '副驾正在处理当前上下文…'
           : item.state === 'stopping' ? '正在等待停止回执…' : '正在核对本轮状态…'),
       });
-      setTurns((current) => current.map((turn) => turn.requestId === active.requestId ? {
-        ...turn,
-        state: result.state,
-        reply: result.proposal?.text || result.text || turn.reply,
-        proposal: result.proposal || turn.proposal,
-        target: active.target,
-        proposalSchema: active.proposalSchema,
-        questions: result.questions || turn.questions,
-      } : turn));
+      setTurns((current) => current.map((turn) => {
+        if (turn.requestId !== active.requestId) return turn;
+        const proposal = normalizeProposal(result.proposal) || turn.proposal;
+        return {
+          ...turn,
+          state: result.state,
+          reply: proposal?.text || proposalText(result.text) || turn.reply,
+          proposal,
+          target: active.target,
+          proposalSchema: active.proposalSchema,
+          questions: result.questions || turn.questions,
+        };
+      }));
       setStatus(result.state === 'completed' ? '本轮已完成。' : result.state === 'canceled' ? '本轮已停止。' : '本轮状态需要核对。');
     } catch (cause) {
       if (!controller.signal.aborted) {
         const message = errorText(cause);
-        setError(message);
+        setStatus('本轮处理失败，请查看会话中的错误。');
         setTurns((current) => current.map((turn) => turn.requestId === active.requestId ? {...turn, state: 'failed', error: message} : turn));
       }
     } finally {
@@ -569,6 +648,7 @@ export function CreativeCopilot({
     const requestId = crypto.randomUUID();
     setError('');
     setDraft('');
+    stickToLogBottom.current = true;
     setStatus(pinned ? '正在使用固定目标投递…' : '正在投递到当前创作上下文…');
     setTurns((current) => [...current, {requestId, prompt: message, state: 'sending'}]);
     try {
@@ -602,7 +682,7 @@ export function CreativeCopilot({
       void startWatch(active);
     } catch (cause) {
       const messageText = errorText(cause);
-      setError(messageText);
+      setStatus('发送失败，请查看会话中的错误。');
       setTurns((current) => current.map((turn) => turn.requestId === requestId ? {...turn, state: 'failed', error: messageText} : turn));
     }
   }
@@ -626,6 +706,7 @@ export function CreativeCopilot({
       role="dialog"
       aria-modal={open && layout.mode !== 'docked' ? true : undefined}
       aria-labelledby={titleId}
+      aria-busy={watching || restoring}
     >
       <header className="creative-copilot-head">
         <div className="creative-copilot-title">
@@ -644,17 +725,25 @@ export function CreativeCopilot({
       ) : (
         <>
           <div className="creative-copilot-context" aria-label="当前副驾上下文">
-            <div><span>阶段</span><strong>{copilotStageLabel(context.stage)}</strong></div>
-            <div><span>创作稿</span><strong>{context.creative.title} · 第 {context.creative.revision} 版</strong></div>
-            <div><span>选区</span><strong>{copilotSelectionLabel(context.selection)}</strong></div>
-            {context.project ? <div><span>项目</span><strong>{context.project.name} · 第 {context.project.revision} 版</strong></div> : null}
-            {context.timeline ? <div><span>时间线</span><strong>第 {context.timeline.revision} 版{context.timeline.hasClips ? '' : ' · 空'}</strong></div> : null}
-            {pinned ? <div className="creative-copilot-pin"><span>固定目标</span><strong>{pinned.label}</strong><button type="button" className="btn btn-ghost" onClick={clearPin}><PinOff size={12} />解除</button></div> : null}
+            <div className="creative-copilot-context-primary">
+              <span className="creative-copilot-stage-badge">{copilotStageLabel(context.stage)}</span>
+              <strong title={context.creative.title}>{context.creative.title}</strong>
+              <small>第 {context.creative.revision} 版</small>
+            </div>
+            <div className="creative-copilot-context-selection">
+              <span>选区</span>
+              <strong title={copilotSelectionLabel(context.selection)}>{copilotSelectionLabel(context.selection)}</strong>
+            </div>
+            {context.project || context.timeline ? <div className="creative-copilot-context-refs">
+              {context.project ? <span title={`${context.project.name} · 第 ${context.project.revision} 版`}>项目 · {context.project.name} · r{context.project.revision}</span> : null}
+              {context.timeline ? <span>时间线 · r{context.timeline.revision}{context.timeline.hasClips ? '' : ' · 空'}</span> : null}
+            </div> : null}
+            {pinned ? <div className="creative-copilot-pin"><span>固定目标</span><strong title={pinned.label}>{pinned.label}</strong><button type="button" className="btn btn-ghost" onClick={clearPin}><PinOff size={12} />解除</button></div> : null}
           </div>
 
           {transition?.kind === 'changed' ? (
             <div className="creative-copilot-context-change" role="status">
-              <div><strong>上下文已变化</strong><p>从「{contextLabel(transition.previous)}」切到「{contextLabel(transition.next)}」。</p></div>
+              <div><strong>上下文已变化</strong><p>{contextChangeSummary(transition.previous, transition.next) || `从「${contextLabel(transition.previous)}」切到「${contextLabel(transition.next)}」。`}</p></div>
               <div className="creative-copilot-context-actions">
                 <button type="button" className="btn btn-primary" onClick={() => chooseContext('use_current')}>使用新上下文</button>
                 <button type="button" className="btn" onClick={() => chooseContext('pin_previous')}><Pin size={12} />固定旧目标</button>
@@ -670,7 +759,7 @@ export function CreativeCopilot({
             </div>
           ) : null}
 
-          <div className="creative-copilot-log" role="log" aria-live="polite">
+          <div ref={logRef} className="creative-copilot-log" role="log" aria-live="polite" onScroll={handleLogScroll}>
             <section className="creative-copilot-card-section" aria-label="计划与后台任务">
               <div className="creative-copilot-section-head">
                 <div><strong>计划与任务</strong><small>{plans.length} 个计划 · {jobs.length} 个后台任务</small></div>
@@ -679,29 +768,39 @@ export function CreativeCopilot({
                 </button>
               </div>
               {planError ? <p className="creative-copilot-error" role="alert">{planError}</p> : null}
-              {!plansLoading && plans.length === 0 ? <div className="creative-copilot-card-empty"><ListChecks size={16} /><span>还没有持久计划。副驾提出建议后，审阅并保存为计划即可在这里恢复。</span></div> : null}
+              {!plansLoading && plans.length === 0 && jobs.length === 0 ? <div className="creative-copilot-card-empty"><ListChecks size={16} /><span>暂无计划或后台任务。提案审阅后会保存在这里，导出任务启动后会出现在下方。</span></div> : null}
               {plans.map((plan) => {
                 const confirmation = pendingConfirmation?.kind === 'plan' && pendingConfirmation.planId === plan.plan_id ? pendingConfirmation : null;
                 const canExecute = plan.status === 'pending_confirmation' && ['creative_goal', 'creative_sections', 'timeline_commands', 'creative_review', 'render_job'].includes(plan.kind);
                 const canUndo = plan.status === 'applied' && ['creative_goal', 'creative_sections', 'timeline_commands'].includes(plan.kind);
                 const canReject = ['reviewed', 'pending_confirmation', 'blocked', 'stale'].includes(plan.status);
                 const commandCount = plan.timeline_plan?.commands?.length || 0;
+                const sourceText = proposalText(String(plan.source_text || plan.summary || '')).trim();
+                const impactSummaries = (plan.impact || []).map((item) => String(item.summary || '').trim()).filter(Boolean);
                 return (
-                  <article key={plan.plan_id} className="creative-copilot-plan" data-status={plan.status} data-kind={plan.kind}>
-                    <section className="creative-copilot-proposal-card" data-card="proposal">
-                      <header><span>Proposal · 提案</span><small>{planStatusLabel(plan.status)}</small></header>
-                      <strong>{plan.title || '创作副驾建议'}</strong>
-                      <p>{plan.source_text || plan.summary || '提案没有可显示的摘要。'}</p>
-                      <div className="creative-copilot-card-meta">
-                        {plan.stage ? <span>{copilotStageLabel(plan.stage as CopilotContextSnapshot['stage'])}</span> : null}
-                        {plan.base_creative_revision ? <span>创作稿第 {plan.base_creative_revision} 版</span> : null}
-                        {plan.base_timeline_revision ? <span>时间线第 {plan.base_timeline_revision} 版</span> : null}
+                  <article key={plan.plan_id} className="creative-copilot-plan" data-plan-id={plan.plan_id} data-status={plan.status} data-kind={plan.kind}>
+                    <header className="creative-copilot-plan-head" data-card="proposal">
+                      <div>
+                        <span>Proposal · 提案</span>
+                        <strong>{plan.title || '创作副驾建议'}</strong>
                       </div>
-                    </section>
+                      <small className="creative-copilot-plan-status">{planStatusLabel(plan.status)}</small>
+                    </header>
+                    <div className="creative-copilot-card-meta">
+                      {plan.stage ? <span>{copilotStageLabel(plan.stage as CopilotContextSnapshot['stage'])}</span> : null}
+                      {plan.base_creative_revision ? <span>创作稿第 {plan.base_creative_revision} 版</span> : null}
+                      {plan.base_timeline_revision ? <span>时间线第 {plan.base_timeline_revision} 版</span> : null}
+                    </div>
+                    {impactSummaries.length ? <ul className="creative-copilot-impact-list">{impactSummaries.map((summary) => <li key={summary}>{summary}</li>)}</ul> : null}
+                    {sourceText ? (
+                      <details className="creative-copilot-plan-source">
+                        <summary>查看原始提案</summary>
+                        <p>{sourceText}</p>
+                      </details>
+                    ) : null}
                     <section className="creative-copilot-action-plan" data-card="action_plan">
                       <header><span>Action Plan · 动作计划</span><small>{planKindLabel(plan.kind)}</small></header>
                       <dl>
-                        <div><dt>状态</dt><dd>{planStatusLabel(plan.status)}</dd></div>
                         <div><dt>执行方式</dt><dd>{canExecute || canUndo ? '插件校验版本后由用户确认执行' : '仅供审阅，不会自动执行'}</dd></div>
                         {commandCount ? <div><dt>时间线命令</dt><dd>{commandCount} 条</dd></div> : null}
                         {plan.section ? <div><dt>草稿范围</dt><dd>{plan.section === 'storyboard' ? '分镜' : '故事与脚本'}</dd></div> : null}
@@ -728,7 +827,6 @@ export function CreativeCopilot({
                   </article>
                 );
               })}
-              {!plansLoading && jobs.length === 0 ? <div className="creative-copilot-card-empty"><Clock3 size={16} /><span>当前项目没有后台任务。导出或生成任务启动后会在这里显示。</span></div> : null}
               {jobs.map((job) => {
                 const confirmation = pendingConfirmation?.kind === 'job' && pendingConfirmation.jobId === job.job_id ? pendingConfirmation : null;
                 const active = jobIsActive(job.status);
@@ -736,7 +834,7 @@ export function CreativeCopilot({
                   <article key={job.job_id} className="creative-copilot-job" data-card="job" data-status={job.status}>
                     <header><span>Job · 后台任务</span><small>{jobStatusLabel(job.status)}</small></header>
                     <div className="creative-copilot-job-title"><strong>{jobStageLabel(job.stage)}</strong><code>{job.job_id}</code></div>
-                    <div className="creative-copilot-progress" role="progressbar" aria-label="任务进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={jobProgress(job)}><i style={{width: `${jobProgress(job)}%`}} /></div>
+                    <div className="creative-copilot-progress" role="progressbar" aria-label="任务进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={jobProgress(job)}><i style={{transform: `scaleX(${jobProgress(job) / 100})`}} /></div>
                     <div className="creative-copilot-card-meta"><span>{jobProgress(job)}%</span>{job.updated_at ? <span>更新于 {shortTime(job.updated_at)}</span> : null}{job.artifact_id ? <span>产物 {job.artifact_id}</span> : null}</div>
                     {job.message ? <p>{job.message}</p> : null}
                     <div className="creative-copilot-card-actions">
@@ -776,7 +874,7 @@ export function CreativeCopilot({
                       </div>
                     ) : null}
                     {turn.proposalState === 'dismissed' ? <small className="creative-copilot-dismissed">该建议已忽略，没有写入工程。</small> : null}
-                    {turn.error ? <p className="creative-copilot-error">{turn.error}</p> : null}
+                    {turn.error ? <p className="creative-copilot-error" role="alert">{turn.error}</p> : null}
                   </div>
                 </article>
               );
@@ -787,7 +885,7 @@ export function CreativeCopilot({
             <label htmlFor={inputId}>给副驾的要求</label>
             <textarea ref={inputRef} id={inputId} className="field-textarea" rows={3} maxLength={8000} value={draft} disabled={watching || restoring || transition?.kind === 'changed'} onChange={(event) => setDraft(event.target.value)} placeholder="例如：检查当前镜头为什么节奏拖沓，并给出三个修改方向" />
             <div className="creative-copilot-compose-actions">
-              <p role="status">{restoring ? '正在恢复会话…' : status}</p>
+              <p role="status" aria-live="polite">{restoring ? '正在恢复会话…' : status}</p>
               {watching ? <button type="button" className="btn" onClick={() => void stop()} disabled={!activeRequest}><Square size={12} />停止</button> : <button type="submit" className="btn btn-primary" disabled={!draft.trim() || !!transition?.kind && transition.kind === 'changed'}><Send size={12} />发送</button>}
             </div>
             {error ? <p className="creative-copilot-error" role="alert">{error}</p> : null}

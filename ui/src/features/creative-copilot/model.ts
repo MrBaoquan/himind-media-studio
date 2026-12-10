@@ -164,6 +164,26 @@ export function targetMatchesContext(target: CopilotTarget | null | undefined, c
 export function copilotSelectionLabel(selection: CopilotSelection): string {
   return selection.kind === 'none' ? '整条创作稿' : selection.label;
 }
+export function contextChangeSummary(previous: CopilotContextSnapshot, next: CopilotContextSnapshot): string {
+  const changes: string[] = [];
+  if (previous.stage !== next.stage) changes.push(`阶段 ${copilotStageLabel(previous.stage)} → ${copilotStageLabel(next.stage)}`);
+  if (previous.creative.revision !== next.creative.revision) changes.push(`创作稿第 ${previous.creative.revision} 版 → 第 ${next.creative.revision} 版`);
+  if (previous.creative.title !== next.creative.title) changes.push(`创作稿「${previous.creative.title}」→「${next.creative.title}」`);
+  if (stableSerialize(selectionIdentity(previous.selection)) !== stableSerialize(selectionIdentity(next.selection))) {
+    changes.push(`选区「${copilotSelectionLabel(previous.selection)}」→「${copilotSelectionLabel(next.selection)}」`);
+  }
+  if (previous.project?.id !== next.project?.id || previous.project?.revision !== next.project?.revision) {
+    const before = previous.project ? `项目「${previous.project.name}」第 ${previous.project.revision} 版` : '无项目';
+    const after = next.project ? `项目「${next.project.name}」第 ${next.project.revision} 版` : '无项目';
+    changes.push(`${before} → ${after}`);
+  }
+  if (previous.timeline?.revision !== next.timeline?.revision || previous.timeline?.hasClips !== next.timeline?.hasClips) {
+    const before = previous.timeline ? `时间线第 ${previous.timeline.revision} 版${previous.timeline.hasClips ? '' : '（空）'}` : '无时间线';
+    const after = next.timeline ? `时间线第 ${next.timeline.revision} 版${next.timeline.hasClips ? '' : '（空）'}` : '无时间线';
+    changes.push(`${before} → ${after}`);
+  }
+  return changes.join('；');
+}
 
 export function pinCopilotTarget(context: CopilotContextSnapshot, pinnedAt = new Date().toISOString()): CopilotPinnedTarget {
   return {

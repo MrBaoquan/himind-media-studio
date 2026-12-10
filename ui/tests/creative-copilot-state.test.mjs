@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   actionPlanDecision,
+  contextChangeSummary,
   contextChoice,
   contextTransition,
   copilotContextFingerprint,
@@ -67,6 +68,24 @@ test('stage, project, timeline and selection changes all produce a new context v
   assert.equal(versions.size, 5);
   assert.equal(copilotSelectionLabel(base.selection), '镜头 3 · 转场');
   assert.equal(copilotSelectionLabel({kind: 'none'}), '整条创作稿');
+});
+
+test('context change copy names the authoritative fields that changed', () => {
+  const base = context();
+  const next = context({
+    stage: 'cut',
+    creative: {...base.creative, revision: 5},
+    project: {...base.project, revision: 8},
+    timeline: {...base.timeline, revision: 12},
+    selection: {kind: 'timeline_clip', id: 'clip-9', label: '片段 9', revision: 3},
+  });
+  const summary = contextChangeSummary(base, next);
+  assert.match(summary, /阶段 分镜 → 剪辑/);
+  assert.match(summary, /创作稿第 4 版 → 第 5 版/);
+  assert.match(summary, /选区「镜头 3 · 转场」→「片段 9」/);
+  assert.match(summary, /项目「第一条成片」第 7 版 → 项目「第一条成片」第 8 版/);
+  assert.match(summary, /时间线第 11 版 → 时间线第 12 版/);
+  assert.equal(contextChangeSummary(base, base), '');
 });
 
 test('context transition distinguishes same, changed, pinned, creative switch and blocked states', () => {

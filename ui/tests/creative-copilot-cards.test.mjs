@@ -137,3 +137,26 @@ test('current sends let the backend canonicalize project and timeline versions b
   assert.match(panel, /canonicalTarget\.id !== resolveTarget\.id/);
   assert.match(panel, /pinned targets keep their exact version/i);
 });
+test('persistent plan cards keep action details visible and collapse long proposal source text', () => {
+  assert.match(panel, /data-plan-id=\{plan\.plan_id\}/);
+  assert.match(panel, /className="creative-copilot-plan-head"/);
+  assert.match(panel, /className="creative-copilot-impact-list"/);
+  assert.match(panel, /<details className="creative-copilot-plan-source">/);
+  assert.match(panel, /<summary>查看原始提案<\/summary>/);
+  assert.match(css, /\.creative-copilot-plan-source p \{[^}]*max-height: 240px/s);
+});
+
+test('copilot visual rules use semantic tokens and maintain the readable type floor', () => {
+  assert.match(css, /font-size: var\(--text-xs\)/);
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}/);
+  assert.doesNotMatch(css, /rgba?\(/);
+  assert.match(css, /background: var\(--surface-app\)/);
+  assert.match(css, /border-left: 1px solid var\(--border-strong\)/);
+});
+test('proposal envelopes are unwrapped before display, staging and persisted-source rendering', () => {
+  assert.match(panel, /function proposalText\(value: ProposalLike \| string \| undefined\): string/);
+  assert.match(panel, /JSON\.parse\(text\).*proposal/s);
+  assert.match(panel, /normalizeProposal\(result\?\.proposal\)/);
+  assert.match(panel, /normalizeProposal\(result\.proposal\)/);
+  assert.match(panel, /const sourceText = proposalText\(String\(plan\.source_text/);
+});

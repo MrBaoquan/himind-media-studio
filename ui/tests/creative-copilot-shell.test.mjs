@@ -50,3 +50,21 @@ test('copilot layout exposes docked, drawer and bottom modes without a permanent
   assert.match(css, /max-height: min\(60dvh, 620px\)/);
   assert.match(panel, /showLauncher/);
 });
+
+test('new turns stay visible without hijacking an intentional scroll upward', () => {
+  assert.match(panel, /const logRef = useRef<HTMLDivElement>/);
+  assert.match(panel, /const stickToLogBottom = useRef\(true\)/);
+  assert.match(panel, /element\.scrollHeight - element\.scrollTop - element\.clientHeight < 96/);
+  assert.match(panel, /log\.scrollTop = log\.scrollHeight/);
+  assert.match(panel, /stickToLogBottom\.current = true/);
+  assert.match(panel, /scrollIntoView/);
+  assert.match(panel, /prefers-reduced-motion/);
+});
+
+test('drawer and bottom modes trap keyboard focus while docked mode stays non-modal', () => {
+  assert.match(panel, /layout\.mode === 'docked'/);
+  assert.match(panel, /const trapFocus = \(event: KeyboardEvent\)/);
+  assert.match(panel, /event\.shiftKey && document\.activeElement === first/);
+  assert.match(panel, /!event\.shiftKey && document\.activeElement === last/);
+  assert.match(panel, /aria-busy=\{watching \|\| restoring\}/);
+});

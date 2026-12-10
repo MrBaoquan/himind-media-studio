@@ -88,6 +88,7 @@
   --surface-panel: var(--panel);
   --surface-canvas: var(--ink-950);
   --surface-hover: var(--hover);
+  --surface-scrim: rgba(0, 0, 0, 0.42);
   --text-primary: var(--fg);
   --text-secondary: var(--fg-muted);
   --text-tertiary: var(--fg-dim);
