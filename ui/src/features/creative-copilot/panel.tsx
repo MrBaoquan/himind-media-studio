@@ -563,13 +563,24 @@ export function CreativeCopilot({
     }
     const sendContext = pinned ? transition?.previous || approvedContext || context : approvedContext || context;
     const target = pinned?.target || createCopilotTarget(sendContext);
+    // The backend can reverse-link a creative to a project/timeline that the current project detail has not loaded yet.
+    // Resolve the canonical backend version for the current target; pinned targets keep their exact version.
+    const resolveTarget = pinned ? target : {...target, version: ''};
     const requestId = crypto.randomUUID();
     setError('');
     setDraft('');
     setStatus(pinned ? '正在使用固定目标投递…' : '正在投递到当前创作上下文…');
     setTurns((current) => [...current, {requestId, prompt: message, state: 'sending'}]);
     try {
-      const resolved = await session.current.resolve(target);
+      const canonical = pinned ? {target} : await callCapability<ResolvedContext>('media.workbench.conversation.context', {
+        workspace_root: workspace,
+        target: resolveTarget,
+      });
+      const canonicalTarget = canonical.target;
+      if (!canonicalTarget?.version || canonicalTarget.kind !== resolveTarget.kind || canonicalTarget.id !== resolveTarget.id) {
+        throw new Error('PLUGIN_CONVERSATION_CONTEXT_INVALID');
+      }
+      const resolved = await session.current.resolve(canonicalTarget);
       setTurns((current) => current.map((turn) => turn.requestId === requestId ? {
         ...turn,
         target: resolved.target,

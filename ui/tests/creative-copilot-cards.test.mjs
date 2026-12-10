@@ -130,3 +130,10 @@ test('an unsaved timeline is omitted from copilot context instead of becoming re
   assert.match(app, /\? \{revision: timelineSummary\.revision, hasClips: timelineSummary\.hasClips\}/);
   assert.doesNotMatch(app, /timelineSummary\.revision \?\? 0/);
 });
+test('current sends let the backend canonicalize project and timeline versions before delivery', () => {
+  assert.match(panel, /const resolveTarget = pinned \? target : \{\.\.\.target, version: ''\}/);
+  assert.match(panel, /media\.workbench\.conversation\.context/);
+  assert.match(panel, /session\.current\.resolve\(canonicalTarget\)/);
+  assert.match(panel, /canonicalTarget\.id !== resolveTarget\.id/);
+  assert.match(panel, /pinned targets keep their exact version/i);
+});
