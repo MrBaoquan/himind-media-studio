@@ -3,72 +3,136 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>视频封面工具</title>
+  <title>封面制作工具</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="shell">
     <header class="topbar">
-      <div>
-        <p class="eyebrow">COVER WORKBENCH</p>
-        <h1>视频封面工具</h1>
-        <p class="intro">选择视频、点选干净画面，输入已确认的主副标题，生成统一的 3:4 封面。</p>
+      <div class="app-heading">
+        <h1>封面制作</h1>
+        <span class="workspace-status" id="workspace-status">正在连接工作区</span>
       </div>
-      <div class="status-chip" id="workspace-status">正在连接本机服务</div>
     </header>
 
     <main class="workspace">
-      <section class="panel source-panel">
-        <div class="panel-head"><span>01</span><div><h2>选择视频</h2><p>通过媒体处理工具受控导入，不改原文件。</p></div></div>
-        <button class="primary" id="pick-video">选择视频</button>
-        <div class="source-card" id="source-card" hidden>
-          <strong id="source-name"></strong>
-          <small id="source-meta"></small>
+      <section class="panel source-panel" aria-labelledby="source-heading">
+        <div class="panel-heading">
+          <h2 id="source-heading">底图</h2>
         </div>
-        <button class="secondary" id="load-frames" disabled>生成候选画面</button>
-        <div class="frame-grid" id="frame-grid"></div>
-        <label class="range-field" id="focus-field" hidden>
-          <span>画面焦点</span><input type="range" id="focus-y" min="0" max="100" value="50"><output id="focus-value">居中</output>
-        </label>
+        <div class="source-tabs" role="group" aria-label="底图来源">
+          <button class="source-tab active" id="source-image-tab" type="button" aria-pressed="true">图片</button>
+          <button class="source-tab" id="source-video-tab" type="button" aria-pressed="false">视频截帧</button>
+        </div>
+
+        <div id="image-source-pane">
+          <button class="dropzone" id="image-dropzone" type="button" aria-label="选择图片…">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
+            <strong>选择图片…</strong>
+            <span>也可拖入图片</span>
+            <small>PNG、JPG、WEBP</small>
+          </button>
+          <div class="source-card image-source-card" id="image-source-card" hidden>
+            <img id="source-image-thumb" alt="">
+            <div class="source-copy">
+              <strong id="image-source-name"></strong>
+              <small id="image-source-meta"></small>
+            </div>
+            <button class="text-button" id="replace-image" type="button">更换图片…</button>
+          </div>
+        </div>
+
+        <div id="video-source-pane" hidden>
+          <button class="secondary pick-video" id="pick-video" type="button">选择视频…</button>
+          <div class="source-card" id="source-card" hidden>
+            <strong id="source-name"></strong>
+            <small id="source-meta"></small>
+          </div>
+          <button class="secondary full-width" id="load-frames" type="button" disabled>提取候选画面</button>
+          <div class="frame-grid" id="frame-grid"></div>
+          <label class="range-field" id="focus-field" hidden>
+            <span>垂直取景</span>
+            <input type="range" id="focus-y" min="0" max="100" value="50">
+            <output id="focus-value">居中</output>
+          </label>
+        </div>
+
+        <p class="status" id="source-status" role="status"></p>
       </section>
 
-      <section class="panel preview-panel">
-        <div class="panel-head"><span>02</span><div><h2>检查封面</h2><p>先看真实 3:4，再看手机列表里的阅读效果。</p></div></div>
+      <section class="panel preview-panel" aria-labelledby="preview-heading">
+        <div class="panel-heading preview-heading">
+          <h2 id="preview-heading">预览</h2>
+          <span class="preview-format">3:4</span>
+        </div>
         <div class="preview-stage">
           <div class="cover-placeholder" id="cover-placeholder">
-            <span>选择画面并输入标题后生成预览</span>
+            <span id="preview-placeholder-text">选择图片或视频画面</span>
           </div>
           <img id="cover-preview" alt="封面预览" hidden>
         </div>
-        <div class="mobile-check" id="mobile-check" hidden>
-          <div class="mini-cover"><img id="mini-cover-image" alt="手机列表预览"><span class="mini-play">▶ 12.8万</span></div>
-          <div class="mobile-copy"><strong>作品列表检查</strong><span>检查标题可读性；实际遮挡以平台投稿页为准。</span></div>
-        </div>
-        <div class="quality-row" id="quality-row" hidden>
-          <div><b id="safe-score">--</b><span>画面对比参考</span></div>
-          <div><b id="title-lines">--</b><span>主标题行数</span></div>
-          <div><b id="detail-lines">--</b><span>补充信息行数</span></div>
+        <div class="preview-footer">
+          <p class="status" id="preview-status" role="status"></p>
+          <button class="text-button" id="retry-preview" type="button" hidden>重试预览</button>
         </div>
       </section>
 
-      <aside class="panel control-panel">
-        <div class="panel-head"><span>03</span><div><h2>文案与导出</h2><p>只改内容，版式由品牌模板锁定。</p></div></div>
-        <label class="field"><span>主标题 <em id="title-count">0 / 30</em></span><textarea id="title" rows="2" maxlength="30" placeholder="例如：合肥的太阳照常升起"></textarea></label>
-        <label class="field"><span>补充信息 <em id="detail-count">0 / 40</em></span><textarea id="detail" rows="2" maxlength="40" placeholder="例如：但这座城市的气质，已经不一样了"></textarea></label>
-        <label class="field"><span>品牌与封面样式</span><select id="cover-template" aria-label="品牌与封面样式" disabled><option>正在读取模板…</option></select></label>
-        <button class="secondary" id="refresh-templates">刷新封面素材包</button>
-        <p class="hint" id="template-status" role="status"></p>
-        <div class="template-card"><small>1080×1440 / 1728×2304 · 自动适配主副标题</small></div>
-        <button class="primary" id="render-cover" disabled>生成封面</button>
-        <p class="hint" id="status">请选择一条视频。</p>
-        <div class="outputs" id="outputs"></div>
+      <aside class="panel inspector-panel" aria-label="封面设置">
+        <section class="settings-section" aria-labelledby="copy-heading">
+          <div class="panel-heading"><h2 id="copy-heading">文字</h2></div>
+          <label class="field">
+            <span>标题 <em id="title-count">0 / 30</em></span>
+            <textarea id="title" rows="2" maxlength="30" placeholder="输入封面标题"></textarea>
+          </label>
+          <label class="field">
+            <span>副标题 <em id="detail-count">0 / 40</em></span>
+            <textarea id="detail" rows="2" maxlength="40" placeholder="补充说明（可选）"></textarea>
+          </label>
+        </section>
+
+        <section class="settings-section" aria-labelledby="style-heading">
+          <div class="panel-heading"><h2 id="style-heading">样式</h2></div>
+          <label class="field style-field">
+            <span class="visually-hidden">品牌与封面样式</span>
+            <select id="cover-template" aria-label="品牌与封面样式" disabled><option>正在读取样式…</option></select>
+          </label>
+          <div class="style-footer">
+            <p class="inline-status" id="template-status" role="status"></p>
+            <button class="text-button refresh-button" id="refresh-templates" type="button">刷新</button>
+          </div>
+        </section>
+
+        <section class="settings-section export-section" aria-labelledby="export-heading">
+          <div class="panel-heading"><h2 id="export-heading">导出位置</h2></div>
+          <div class="destination-row">
+            <div class="destination-path" id="output-directory">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.25A1.25 1.25 0 0 1 3.75 4h4l1.5 1.75h7A1.25 1.25 0 0 1 17.5 7v7.75A1.25 1.25 0 0 1 16.25 16H3.75A1.25 1.25 0 0 1 2.5 14.75z"/></svg>
+              <span id="output-directory-label">正在读取文件夹…</span>
+            </div>
+            <button class="secondary change-folder" id="pick-output-directory" type="button" aria-label="选择导出文件夹">选择…</button>
+          </div>
+          <div class="destination-hint">
+            <p class="folder-hint" id="output-directory-hint">工作区默认位置</p>
+            <button class="text-button" id="reset-output-directory" type="button" hidden>恢复默认</button>
+          </div>
+        </section>
+
+        <div class="export-action">
+          <p class="export-spec">PNG · 1080 × 1440 和 1728 × 2304</p>
+          <button class="primary" id="render-cover" type="button" disabled>导出封面</button>
+          <p class="status" id="status" role="status"></p>
+        </div>
+
+        <section class="recent-export" id="recent-export" hidden aria-labelledby="recent-export-heading">
+          <div class="recent-export-heading">
+            <h2 id="recent-export-heading">最近导出</h2>
+            <button class="text-button" id="open-output-directory" type="button">打开所在位置</button>
+          </div>
+          <p class="last-export-path" id="last-export-path"></p>
+          <div class="output-list" id="outputs"></div>
+        </section>
       </aside>
     </main>
-
-    <footer class="footer">
-      <span>标题确认后生成封面 · 底图必须无标题、无字幕</span>
-      <span id="template-id">请选择封面样式</span>
-    </footer>
   </div>
   <script src="app.js"></script>
 </body>

@@ -2,16 +2,16 @@
   "id": "com.himind.video-cover",
   "capability_namespace": "media.cover",
   "icon": "assets/icon.png",
-  "name": "视频封面工具",
+  "name": "封面制作工具",
   "author": "本地开发者",
   "categories": [
     "video-post",
     "visual-design",
     "content-production"
   ],
-  "description": "从视频帧生成封面，提供无品牌标题与品牌模板，支持多比例预览和本地导出。",
-  "release_notes": "品牌素材包可定义固定排版、专用字体与默认副标题，支持艺路繁华中国舞版式。",
-  "version": "0.2.7",
+  "description": "从图片或视频帧制作封面，实时预览并导出到指定的工作区文件夹。",
+  "release_notes": "支持导入与拖放图片，编辑时自动预览，记住导出文件夹并提供打开所在位置。",
+  "version": "0.2.9",
   "entry": "bin/video-cover.exe",
   "runtime": "process-jsonrpc-stdio",
   "storage": "managed-v1",
@@ -52,7 +52,7 @@
     },
     {
       "id": "media.cover.layout.render",
-      "description": "从视频帧合成可选模板与比例的封面",
+      "description": "基于图片或视频帧合成封面并导出到所选工作区目录",
       "availability": "local",
       "execution_mode": "sync",
       "timeout_seconds": 300,
@@ -82,8 +82,8 @@
           },
           "title": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 30
+            "maxLength": 30,
+            "description": "用于排版的标题。仅预览时允许为空。"
           },
           "detail": {
             "type": "string",
@@ -422,8 +422,8 @@
     "views": [
       {
         "id": "media.cover.main",
-        "title": "视频封面工具",
-        "short_title": "视频封面",
+        "title": "封面制作工具",
+        "short_title": "封面制作",
         "icon": "image",
         "quick_access": true,
         "order": 64,
