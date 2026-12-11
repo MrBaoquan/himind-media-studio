@@ -38,7 +38,7 @@ description: 指导 AI 安全使用自媒体创作台的创作稿上下文、Pro
 - 当前会话没有直接暴露 `media.workbench.*` 时，先用 `system.capability.search` 搜索一个短前缀（如 `media.workbench`）或单个精确 id。不要在一次查询里拼接多个 capability id，这种查询可能返回空结果。
 - 用 `system.capability.activate` 激活本轮真正需要的只读或计划能力，再调用 `system.capability.invoke`。按 `system.capability.describe` 返回的 Schema 传参。
 - 如果调用返回 `MCP tool call requires approval, but approval policy is never`，说明当前会话权限不允许工具审批，不是能力不存在。停止操作，明确告诉用户：请在允许工具审批的新会话中重试（例如“工作区开发”权限），不要声称已读取状态。
-- 不得用 `node_repl`、`cua_repl`、直接读取 `plugin-data`、扫描工程目录或坐标点击来替代创作台领域能力。只有领域能力确实缺失且用户明确要求时，才讨论降级路径。
+- 不得用 `node_repl`、`cua_repl`、直接读取拓展私有数据目录、扫描工程目录或坐标点击来替代创作台领域能力。只有领域能力确实缺失且用户明确要求时，才讨论降级路径。
 - 普通交流不搜索、不激活、不调用任何工具。
 
 详细操作见：

@@ -89,7 +89,7 @@ func checkProjectRoot(folder string) error {
 	var agentHome string
 	if dataRoot := os.Getenv("HIMIND_PLUGIN_DATA_ROOT"); dataRoot != "" {
 		pluginData := filepath.Dir(dataRoot)
-		if strings.EqualFold(filepath.Base(pluginData), "plugin-data") {
+		if strings.EqualFold(filepath.Base(pluginData), "extension-data") {
 			agentHome, _ = filepath.EvalSymlinks(filepath.Dir(pluginData))
 		}
 	}

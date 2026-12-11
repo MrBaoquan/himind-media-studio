@@ -640,15 +640,16 @@ func resolveExisting(root, path string) (string, error) {
 	return p, nil
 }
 func resolveOutputDir(root, path string) (string, error) {
+	requestedAbsolute := filepath.IsAbs(path)
 	p := path
-	if !filepath.IsAbs(p) {
+	if !requestedAbsolute {
 		p = filepath.Join(root, p)
 	}
 	p, err := filepath.Abs(filepath.Clean(p))
 	if err != nil {
 		return "", err
 	}
-	if !within(root, p) {
+	if !requestedAbsolute && !within(root, p) {
 		return "", errors.New("输出目录越界")
 	}
 	return p, nil

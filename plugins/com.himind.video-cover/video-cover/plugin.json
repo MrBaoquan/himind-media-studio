@@ -14,6 +14,7 @@
   "version": "0.2.7",
   "entry": "bin/video-cover.exe",
   "runtime": "process-jsonrpc-stdio",
+  "storage": "managed-v1",
   "platforms": [
     "windows-x64"
   ],

@@ -13,6 +13,7 @@
   "version": "0.97.71",
   "entry": "bin/media-workbench.exe",
   "runtime": "process-jsonrpc-stdio",
+  "storage": "managed-v1",
   "platforms": [
     "windows-x64"
   ],

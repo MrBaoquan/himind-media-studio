@@ -4,7 +4,7 @@
 
 - 用户明确给出 `workspace_root` 时使用该路径。
 - 用户没有给出时，先调用不带 `workspace_root` 的 `media.workbench.creative.list`。该调用使用创作台配置的默认项目位置，并在响应中返回权威 `workspace_root`。
-- 不得从当前代码工作区、插件安装目录或 `plugin-data` 目录猜测创作项目位置。
+- 不得从当前代码工作区、插件安装目录或拓展私有数据目录猜测创作项目位置。
 
 先只读定位对象：
 

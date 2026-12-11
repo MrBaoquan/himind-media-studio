@@ -98,3 +98,15 @@ func TestProjectLocationSharedDefaultAndExplicitOverride(t *testing.T) {
 		t.Fatalf("reset to system path: %v, %v", reset, rpcErr)
 	}
 }
+
+func TestProjectLocationRejectsManagedAgentDataRoot(t *testing.T) {
+	agentHome := t.TempDir()
+	pluginRoot := filepath.Join(agentHome, "extension-data", "com.himind.media-workbench")
+	if err := os.MkdirAll(pluginRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HIMIND_PLUGIN_DATA_ROOT", pluginRoot)
+	if err := checkProjectRoot(agentHome); err == nil {
+		t.Fatal("accepted Agent data root as a project workspace")
+	}
+}

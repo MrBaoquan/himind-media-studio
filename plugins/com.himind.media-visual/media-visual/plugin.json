@@ -11,6 +11,7 @@
   "version": "0.7.2",
   "entry": "bin/media-visual.exe",
   "runtime": "process-jsonrpc-stdio",
+  "storage": "managed-v1",
   "platforms": [
     "windows-x64"
   ],

@@ -12,6 +12,7 @@
   "version": "0.1.4",
   "entry": "bin/douyin-review.exe",
   "runtime": "process-jsonrpc-stdio",
+  "storage": "managed-v1",
   "platforms": [
     "windows-x64"
   ],

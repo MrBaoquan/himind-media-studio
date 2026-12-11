@@ -10,6 +10,7 @@
   "version": "0.4.1",
   "entry": "bin/media-inspiration.exe",
   "runtime": "process-jsonrpc-stdio",
+  "storage": "managed-v1",
   "platforms": [
     "windows-x64"
   ],
