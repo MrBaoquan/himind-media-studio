@@ -173,6 +173,34 @@ func TestTimelineMediaSpecsUseRotatedDisplayAndPerClipFit(t *testing.T) {
 	}
 }
 
+func TestTimelineMediaSpecEvaluationHoldsStillImageForClipDuration(t *testing.T) {
+	ffmpeg, err := toolPath("ffmpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "source.jpg")
+	cmd := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=108x240", "-frames:v", "1", "-y", path)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("fixture: %v: %s", err, output)
+	}
+	doc := timelineDoc{
+		Schema: "himind.timeline.v1", Timebase: timelineTimebase{Num: 30, Den: 1},
+		DurationFrames: 90, Canvas: timelineCanvas{Width: 108, Height: 192},
+		Tracks: []timelineTrack{{ID: "V1", Kind: "video", Clips: []timelineClip{{
+			ID: "still", MediaID: "photo", TrackID: "V1", DurationFrames: 90, SourceOutFrame: 90,
+		}}}},
+	}
+	check, blockers, warnings := timelineMediaSpecEvaluation(root, requestInput{Timeline: doc, MediaPaths: map[string]string{"photo": "source.jpg"}})
+	items := check["items"].([]map[string]any)
+	if len(items) != 1 || items[0]["kind"] != "image" || len(blockers) != 0 {
+		t.Fatalf("still image must remain usable for three seconds: items=%v blockers=%v", items, blockers)
+	}
+	if !stringSliceContains(warnings, "MEDIA_ASPECT_RATIO_MISMATCH: photo") {
+		t.Fatalf("image framing warning must remain visible: %v", warnings)
+	}
+}
+
 func TestTimelineMediaSpecEvaluationBlocksSourceRangeBeyondFile(t *testing.T) {
 	if _, err := toolPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")

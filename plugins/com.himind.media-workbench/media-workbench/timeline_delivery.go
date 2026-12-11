@@ -304,7 +304,9 @@ func timelineMediaSpecEvaluation(root string, in requestInput) (map[string]any, 
 				sourceFrames = clip.DurationFrames
 			}
 			requestedSeconds := float64(clip.SourceInFrame+sourceFrames) * float64(doc.Timebase.Den) / math.Max(1, float64(doc.Timebase.Num))
-			if actualDuration > 0 && requestedSeconds > actualDuration+0.05 {
+			// Still images are held for the clip duration. A probe's synthetic
+			// single-frame duration is not a limit on their timeline usage.
+			if probe.Kind != "image" && actualDuration > 0 && requestedSeconds > actualDuration+0.05 {
 				codes = append(codes, "MEDIA_SOURCE_RANGE_EXCEEDS_DURATION")
 				messages = append(messages, fmt.Sprintf("片段读取到 %.3fs，素材仅 %.3fs", requestedSeconds, actualDuration))
 				blockers = append(blockers, "MEDIA_SOURCE_RANGE_EXCEEDS_DURATION: "+mediaID)

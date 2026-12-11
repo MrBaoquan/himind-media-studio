@@ -9,8 +9,8 @@
     "testing-quality"
   ],
   "description": "从创意、脚本、分镜到素材、剪辑与导出的多类型视频创作工作台，支持风格资产复用。",
-  "release_notes": "创作库新增版本化时间线风格：绑定媒体精选集，先生成选片、分镜、卡点、音频与封面计划，用户确认后创建独立工程并物化固定素材；首批沉淀艺路繁华中国舞课堂快剪 v1。",
-  "version": "0.97.70",
+  "release_notes": "修复静态图片片段导出时被单帧探测时长错误拦截；保留视频与音频源区间越界检查。",
+  "version": "0.97.71",
   "entry": "bin/media-workbench.exe",
   "runtime": "process-jsonrpc-stdio",
   "platforms": [

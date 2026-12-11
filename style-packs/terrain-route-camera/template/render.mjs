@@ -93,9 +93,10 @@ function frameOptions() {
   if (!Number.isFinite(duration) || duration <= 0 || duration > DURATION) {
     throw new Error("Duration must be at most " + DURATION + " seconds");
   }
+  const frameFormat = String(args["frame-format"] || "png").toLowerCase() === "jpg" ? "jpg" : "png";
   return {
     count: Math.max(1, Math.round(duration * FPS)),
-    extension: args["frame-format"] === "png" ? "png" : "jpg",
+    extension: frameFormat,
     directory: output(args["frames-dir"], "out/frames"),
   };
 }
