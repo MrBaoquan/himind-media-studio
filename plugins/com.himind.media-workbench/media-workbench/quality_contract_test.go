@@ -85,6 +85,9 @@ func TestArtifactExportBlocksFailedQuality(t *testing.T) {
 		t.Fatalf("failed quality must block export: %#v", result)
 	}
 	blockers, _ := result["blockers"].([]map[string]any)
+	if result["reason_code"] != "ARTIFACT_QUALITY_INCOMPLETE" || result["next"] != "media.workbench.quality.artifact.record" {
+		t.Fatal("incomplete inspection requires original-file retry")
+	}
 	if len(blockers) != 1 || blockers[0]["code"] != "ARTIFACT_QUALITY_FAILED" {
 		t.Fatalf("unexpected blockers: %#v", result["blockers"])
 	}

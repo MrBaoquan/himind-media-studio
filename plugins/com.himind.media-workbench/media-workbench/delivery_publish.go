@@ -125,24 +125,31 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 	}
 	outDir := strings.TrimSpace(in.OutputDir)
+	batchID := ""
+	if in.DeliveryBatch != nil {
+		if artifactItem == nil {
+			return nil, himindjsonrpc.InvalidParams("项目导出需要已登记的成片")
+		}
+		destination, planErr := planDeliveryDestination(root, projectID, in.DeliveryBatch)
+		if planErr != nil {
+			return nil, himindjsonrpc.InvalidParams(planErr.Error())
+		}
+		outDir, batchID = destination.Path, in.DeliveryBatch.ID
+	}
 	libraryID := strings.TrimSpace(in.LibraryID)
 	if outDir == "" && libraryID == "" {
 		return nil, himindjsonrpc.InvalidParams("output_dir or library_id is required")
 	}
 	publishedPath := ""
 	publishedSHA := ""
+	publishedCovers := make([]publishedCoverOutput, 0)
+	manifestPath := ""
+	manifestSHA := ""
 	if outDir != "" {
 		if !filepath.IsAbs(outDir) {
 			return nil, himindjsonrpc.InvalidParams("output_dir must be an absolute path")
 		}
 		outDir = filepath.Clean(outDir)
-		if err := os.MkdirAll(outDir, 0o755); err != nil {
-			return nil, himindjsonrpc.InternalError(err.Error())
-		}
-		outInfo, statErr := os.Stat(outDir)
-		if statErr != nil || !outInfo.IsDir() {
-			return nil, himindjsonrpc.InvalidParams("output_dir must be a directory")
-		}
 		filename := safeDeliveryFilename(firstNonEmpty(in.Filename, filepath.Base(source)))
 		dirKey := filepath.Clean(outDir)
 		if resolved, resolveErr := filepath.EvalSymlinks(dirKey); resolveErr == nil {
@@ -157,17 +164,33 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			return nil, himindjsonrpc.InternalError("该目录正在保存文件，请稍后重试。")
 		}
 		defer unlock()
-		publishedPath, err = copyDeliveryVariant(source, outDir, filename)
+		if in.DeliveryBatch != nil {
+			_, err = ensureWorkspaceDirectories(root, outDir)
+		} else {
+			err = os.MkdirAll(outDir, 0o755)
+		}
 		if err != nil {
 			return nil, himindjsonrpc.InternalError(err.Error())
 		}
-		publishedSHA, _ = fileSHA256(publishedPath)
+		if in.DeliveryBatch != nil {
+			saved, saveErr := saveProjectDelivery(root, projectID, outDir, *in.DeliveryBatch, artifactItem, coverItem)
+			if saveErr != nil {
+				return nil, himindjsonrpc.InternalError(saveErr.Error())
+			}
+			publishedPath, publishedSHA, publishedCovers = saved.PublishedPath, saved.PublishedSHA256, saved.CoverOutputs
+		} else {
+			publishedPath, err = copyDeliveryVariant(source, outDir, filename)
+			if err != nil {
+				return nil, himindjsonrpc.InternalError(err.Error())
+			}
+			publishedSHA, err = fileSHA256(publishedPath)
+			if err != nil {
+				return nil, himindjsonrpc.InternalError(err.Error())
+			}
+		}
 	}
 
-	publishedCovers := make([]publishedCoverOutput, 0)
-	manifestPath := ""
-	manifestSHA := ""
-	if coverItem != nil && outDir != "" && publishedPath != "" {
+	if in.DeliveryBatch == nil && coverItem != nil && outDir != "" && publishedPath != "" {
 		baseName := strings.TrimSuffix(filepath.Base(publishedPath), filepath.Ext(publishedPath))
 		for _, output := range coverItem.Cover.Outputs {
 			sourceCover, coverErr := workspaceFile(root, output.Path)
@@ -214,7 +237,7 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	publication := deliveryPublication{
 		Schema: "himind.delivery-publication.v1", State: "published",
-		ProjectID: projectID, ArtifactID: artifactID, CoverArtifactID: coverArtifactID, CoverState: coverState,
+		ProjectID: projectID, ArtifactID: artifactID, BatchID: batchID, CoverArtifactID: coverArtifactID, CoverState: coverState,
 		CoverOutputs: publishedCovers, ManifestPath: manifestPath, ManifestSHA256: manifestSHA,
 		SourcePath:    workspaceRelativePath(root, source),
 		PublishedPath: publishedPath, PublishedSHA256: publishedSHA,
@@ -230,7 +253,7 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			adoptSource = source
 		}
 		title := firstNonEmpty(strings.TrimSpace(in.Title), strings.TrimSuffix(filepath.Base(adoptSource), filepath.Ext(adoptSource)))
-		hash, hashErr := fileSHA256(source)
+		hash, hashErr := fileSHA256Stream(source)
 		if hashErr != nil {
 			return nil, himindjsonrpc.InternalError(hashErr.Error())
 		}
@@ -241,7 +264,7 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			result, adoptErr = flushMediaArchive(root, intent.ID)
 		}
 		if adoptErr != nil {
-			return deliveryPublicationBlocked(root, artifactItem, &publication, "MEDIA_LIBRARY_ADOPT_FAILED", adoptErr.Error(), "检查媒体资源库状态与目标库写入权限后重试", "", nil)
+			return deliveryPublicationBlocked(root, artifactItem, &publication, "MEDIA_LIBRARY_ADOPT_FAILED", adoptErr.Error(), "检查媒体资源库状态与目标库写入权限后重试", publishedPath, nil)
 		}
 		libraryResult = result
 		publication.MediaLibrary = result
@@ -252,6 +275,9 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	payload := map[string]any{
 		"state": "published", "source_path": workspaceRelativePath(root, source),
 		"published_path": publishedPath, "published_sha256": publishedSHA, "size": info.Size(),
+	}
+	if outDir != "" {
+		payload["output_dir"] = outDir
 	}
 	if len(publishedCovers) > 0 {
 		payload["cover_outputs"] = publishedCovers
@@ -343,12 +369,20 @@ func recordDeliveryPublication(root string, item *artifact, publication delivery
 		if existing.State == "published" && publication.State == "published" &&
 			existing.PublishedPath == publication.PublishedPath && existing.PublishedSHA256 == publication.PublishedSHA256 &&
 			existing.CoverArtifactID == publication.CoverArtifactID && existing.ManifestSHA256 == publication.ManifestSHA256 &&
-			existing.LibraryID == publication.LibraryID {
+			existing.LibraryID == publication.LibraryID && existing.BatchID == publication.BatchID {
 			return nil
 		}
 	}
 	if item.Role == "" {
 		item.Role = "delivery"
+	}
+	if publication.BatchID != "" {
+		for i := range item.Publications {
+			if item.Publications[i].BatchID == publication.BatchID {
+				item.Publications[i] = publication
+				return writeArtifactRecord(sidecar, *item)
+			}
+		}
 	}
 	item.Publications = append(item.Publications, publication)
 	return writeArtifactRecord(sidecar, *item)
@@ -378,6 +412,24 @@ func addPublicationAvailability(item *artifact) {
 			}
 		}
 	}
+}
+
+func recordedDeliveryFile(item artifact, path string) (string, string) {
+	if !filepath.IsAbs(path) {
+		return "", ""
+	}
+	for index := len(item.Publications) - 1; index >= 0; index-- {
+		publication := item.Publications[index]
+		if publication.PublishedPath == path {
+			return publication.PublishedPath, publication.PublishedSHA256
+		}
+		for _, cover := range publication.CoverOutputs {
+			if cover.Path == path {
+				return cover.Path, cover.SHA256
+			}
+		}
+	}
+	return "", ""
 }
 
 func safeDeliveryFilename(value string) string {

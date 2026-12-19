@@ -223,12 +223,19 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
       return;
     }
     if (!selected?.path) return;
-    callCapability<Record<string, any>>('media-library.asset.preview', {
+    const preview = (options: Record<string, unknown>) => callCapability<Record<string, any>>('media-library.asset.preview', {
+      ...options,
       asset_id: selected.id,
       path: selected.path,
       kind: selected.kind,
       max_bytes: 16 * 1024 * 1024,
-    }).then((result) => {
+    });
+    const request = selected.kind === 'image' ? preview({prefer_stream: true}).catch(reason => {
+      // Older library versions reject the optional preview preference.
+      if (active && /prefer_stream|additional properties|未知字段/i.test(String(reason))) return preview({});
+      throw reason;
+    }) : preview({});
+    request.then((result) => {
       if (!active) return;
       const url = String(result.stream_url || result.data_url || result.file_url || '').trim();
       if (url) setPreviewUrl(url);

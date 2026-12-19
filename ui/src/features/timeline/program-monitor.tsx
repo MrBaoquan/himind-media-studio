@@ -9,6 +9,8 @@ import {monitorObjectPosition, monitorPrimaryTransform, monitorOverlayGeometry, 
 import {MonitorTextLayer} from './monitor-text-layer';
 import {MonitorCaptionLayer} from './monitor-caption-layer';
 import {MonitorSafeArea} from './monitor-safe-area';
+import {supportsDouyin} from './douyin-safe-area';
+import {SafeTextAction} from './safe-text-action';
 import {MonitorPictureLayer, type PicturePreview} from './monitor-picture-layer';
 import {hasTimelineCaptions} from './caption-layout';
 import {useFrameVerification} from './use-frame-verification';
@@ -141,7 +143,8 @@ function VideoBuffer({workspace, clip, artifact, mediaRef, proxyPath, originalSi
   />;
 }
 
-export function ProgramMonitor({timeline, artifacts, workspace, playhead, onPlayhead, playing, onPlaying, height = 220, previewPaths = {}, previewSizes = {}, previewPending = false, selectedText = '', textBusy = false, onSelectText, onEditText, onUpdateText, onSelectPicture, onUpdatePicture, verifySignal = 0, deliveryPreset, burnSubtitles}: {
+export function ProgramMonitor({onFitText, timeline, artifacts, workspace, playhead, onPlayhead, playing, onPlaying, height = 220, previewPaths = {}, previewSizes = {}, previewPending = false, selectedText = '', textBusy = false, onSelectText, onEditText, onUpdateText, onSelectPicture, onUpdatePicture, onSetCoverFrame, verifySignal = 0, deliveryPreset, burnSubtitles}: {
+  onFitText?: (commands: Array<Record<string, unknown>>) => Promise<boolean>;
   verifySignal?: number;
   deliveryPreset: string;
   burnSubtitles: boolean;
@@ -151,6 +154,7 @@ export function ProgramMonitor({timeline, artifacts, workspace, playhead, onPlay
   previewSizes?: Record<string, {width: number; height: number}>;
   selectedText?: string; textBusy?: boolean; onSelectText?: (id: string) => void; onEditText?: (id: string) => void; onUpdateText?: (id: string, style: TimelineTextStyle) => void;
   onSelectPicture?: (id: string) => void; onUpdatePicture?: (id: string, transform: TimelineTransform) => void;
+  onSetCoverFrame?: () => void;
 }) {
   const fps = timelineFps(timeline?.timebase);
   const duration = Math.max(1, timeline?.duration_frames ?? 1, ...(timeline?.tracks.flatMap((track) => track.clips.map((item) => item.start_frame + item.duration_frames)) ?? [0]));
@@ -182,7 +186,7 @@ export function ProgramMonitor({timeline, artifacts, workspace, playhead, onPlay
   const [showGuides, setShowGuides] = useState(false);
   const [pictureZoom, setPictureZoom] = useState<'fit' | 'actual'>('fit');
   const [showDouyinSafeArea, setShowDouyinSafeArea] = useState(false);
-  const isVerticalCanvas = Boolean(timeline && timeline.canvas.width * 16 === timeline.canvas.height * 9);
+  const isVerticalCanvas = Boolean(timeline && supportsDouyin(timeline.canvas.width, timeline.canvas.height));
   const [showCaptions, setShowCaptions] = usePersistentState('himind.timeline.preview.captions', true);
   const [rangeRequest, setRangeRequest] = useState<{
     timeline: Timeline; artifacts: Artifact[]; frame: number; preset: string; captions: boolean;
@@ -272,7 +276,8 @@ export function ProgramMonitor({timeline, artifacts, workspace, playhead, onPlay
             {bufferStatus.proxy && bufferStatus.width && bufferStatus.height ? <p>代理预览 {bufferStatus.width}×{bufferStatus.height}</p> : null}
             <label>画面缩放<select className="field" value={pictureZoom} onChange={event => setPictureZoom(event.target.value === 'actual' ? 'actual' : 'fit')}><option value="fit">适合窗口</option><option value="actual">100%</option></select></label>
             <button type="button" className="btn" aria-pressed={showGuides} onClick={() => setShowGuides(value => !value)}><ScanLine size={14} />画面辅助信息与安全框</button>
-            <button type="button" className="btn" aria-pressed={isVerticalCanvas && showDouyinSafeArea} disabled={!isVerticalCanvas} title={isVerticalCanvas ? '绿框为标题参考，遮罩为互动与文案区' : '适用于 9:16 画布'} onClick={() => setShowDouyinSafeArea(value => !value)}><Shield size={14} />抖音 9:16 安全区</button>
+            <button type="button" className="btn" aria-pressed={isVerticalCanvas && showDouyinSafeArea} disabled={!isVerticalCanvas} title={isVerticalCanvas ? '绿框为重要内容区，红色为遮挡参考，仅供预览' : '适用于 9:16 画布'} onClick={() => setShowDouyinSafeArea(value => !value)}><Shield size={14} />抖音 9:16 安全区</button>
+            {showDouyinSafeArea && isVerticalCanvas && timeline && onFitText ? <SafeTextAction timeline={timeline} disabled={textBusy || playing || verifiedFrame} apply={onFitText} /> : null}
             <button type="button" className="btn" aria-pressed={showCaptions && hasCaptions} disabled={!hasCaptions} title="仅切换监视器字幕" onClick={() => setShowCaptions(value => !value)}><Captions size={14} />字幕预览</button>
             <button type="button" className="btn" aria-pressed={verifiedFrame} disabled={!hasVideo || playing || verification.pending} onClick={() => void verification.verify()}><Focus size={14} />核对当前帧</button>
             <button type="button" className="btn" disabled={!hasVideo} onClick={event => {
@@ -319,6 +324,7 @@ export function ProgramMonitor({timeline, artifacts, workspace, playhead, onPlay
       <span className="nle-transport-time">{timecode(safePlayhead, fps)}</span>
       <input className="program-monitor-scrub nle-scrub" type="range" min={0} max={duration - 1} value={Math.floor(safePlayhead)} onChange={(event) => onPlayhead(Number(event.target.value))} aria-label="播放头位置" />
       <span className="program-monitor-duration nle-transport-duration">{timecode(duration, fps)}</span>
+      {onSetCoverFrame ? <button type="button" className="btn btn-ghost program-monitor-cover-action" data-testid="timeline-set-cover" disabled={textBusy || playing || !clip} onClick={onSetCoverFrame}><ScanLine size={14} />设为封面</button> : null}
     </div>
     {verification.error ? <UserError error={verification.error} context="核对当前帧" onRetry={() => void verification.verify()} compact /> : null}
     <p className="monitor-preview-scope" role="status">{verification.pending ? '正在更新调色与合成效果…' : verifiedFrame ? `导出效果 · 第 ${Math.floor(safePlayhead)} 帧 · 字幕${showCaptions ? '开启' : '关闭'}${verification.result?.sequence_frames !== timeline?.duration_frames ? ` · 成片 ${verification.result?.sequence_frames} 帧，与时间轴长度不同` : ''}；暂停编辑后自动更新。` : `${clip && bufferStatus.ready ? `${bufferStatus.label}${bufferStatus.width && bufferStatus.height ? ` ${bufferStatus.width}×${bufferStatus.height}` : ''} · ` : ''}暂停后核对调色与合成效果。`}</p>

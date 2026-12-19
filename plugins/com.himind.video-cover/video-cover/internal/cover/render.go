@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,20 +53,22 @@ type RenderInput struct {
 	TemplateSHA256    string `json:"template_sha256,omitempty"`
 	EngineVersion     string `json:"engine_version,omitempty"`
 
-	WorkspaceRoot string       `json:"workspace_root"`
-	SourceImage   string       `json:"source_image"`
-	OutputDir     string       `json:"output_dir"`
-	Filename      string       `json:"filename"`
-	TemplateID    string       `json:"template_id"`
-	Title         string       `json:"title"`
-	Detail        string       `json:"detail"`
-	Typography    *Typography  `json:"typography,omitempty"`
-	FocusX        float64      `json:"focus_x"`
-	FocusY        float64      `json:"focus_y"`
-	Outputs       []OutputSpec `json:"outputs"`
-	Inline        bool         `json:"inline"`
-	PreviewOnly   bool         `json:"preview_only,omitempty"`
-	Adjustments   Adjustments  `json:"adjustments,omitempty"`
+	WorkspaceRoot  string          `json:"workspace_root"`
+	SourceImage    string          `json:"source_image"`
+	OutputDir      string          `json:"output_dir"`
+	Filename       string          `json:"filename"`
+	TemplateID     string          `json:"template_id"`
+	Title          string          `json:"title"`
+	TitleLayout    *TitleLayout    `json:"title_layout,omitempty"`
+	Detail         string          `json:"detail"`
+	Typography     *Typography     `json:"typography,omitempty"`
+	StyleOverrides *StyleOverrides `json:"style_overrides,omitempty"`
+	FocusX         float64         `json:"focus_x"`
+	FocusY         float64         `json:"focus_y"`
+	Outputs        []OutputSpec    `json:"outputs"`
+	Inline         bool            `json:"inline"`
+	PreviewOnly    bool            `json:"preview_only,omitempty"`
+	Adjustments    Adjustments     `json:"adjustments,omitempty"`
 }
 
 type RenderedFile struct {
@@ -116,18 +119,42 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 		return RenderResult{}, err
 	}
 	templateID := t.ID
-	fonts := assets.TitleFonts
+	editable := in.StyleOverrides != nil
+	original := t.original != nil && !editable
+	builtin := assets
 	if t.pack != nil {
 		assets = t.assets
 	}
-	if t.style.FixedTypography != nil {
+	if t.original != nil && editable {
+		assets, err = t.original.editorAssets()
+		if err != nil {
+			return RenderResult{}, err
+		}
+		t.assets = assets
+	}
+	fonts := builtin.TitleFonts
+	if editable {
+		fonts = make(map[string][]byte)
+		for id, data := range builtin.TitleFonts {
+			fonts[id] = data
+		}
+		for id, data := range assets.TitleFonts {
+			fonts[id] = data
+		}
+		fonts["noto-serif"] = builtin.SerifFont
+		if t.pack != nil || t.original != nil {
+			fonts["noto-sans"] = assets.SansFont
+		}
+		t.EditableTitleLines = true
+	} else if t.style.FixedTypography != nil && !original {
 		if in.Typography.custom() || in.Adjustments != (Adjustments{}) {
 			return RenderResult{}, errors.New("当前封面采用固定版式，可修改标题、副标题和画面焦点")
 		}
 		in.Typography = t.style.FixedTypography
 		fonts = assets.TitleFonts
+		t.style.FixedTypography = nil
 	}
-	if strings.TrimSpace(in.Detail) == "" {
+	if !editable && strings.TrimSpace(in.Detail) == "" {
 		in.Detail = t.style.DefaultDetail
 	}
 	if strings.TrimSpace(in.WorkspaceRoot) == "" {
@@ -141,8 +168,21 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 	if err != nil {
 		return RenderResult{}, err
 	}
-	if len([]rune(in.Title)) > 30 || len([]rune(in.Detail)) > 40 {
+	if t.EditableTitleLines {
+		in.Title = strings.TrimSpace(strings.ReplaceAll(in.Title, "\r\n", "\n"))
+		if strings.Count(in.Title, "\n") > 1 {
+			return RenderResult{}, errors.New("主标题最多两行，请合并多余的行")
+		}
+	}
+	titleLength := runeCount(in.Title)
+	if t.EditableTitleLines {
+		titleLength -= strings.Count(in.Title, "\n")
+	}
+	if titleLength > 30 || len([]rune(in.Detail)) > 40 {
 		return RenderResult{}, errors.New("主标题最多 30 字，副标题最多 40 字")
+	}
+	if err := in.TitleLayout.validate(in.Title, t.EditableTitleLines); err != nil {
+		return RenderResult{}, err
 	}
 	if in.EngineVersion != "" && in.EngineVersion != EngineVersion {
 		return RenderResult{}, errors.New("封面引擎版本不兼容，请刷新后重新生成")
@@ -153,12 +193,15 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 	if err := in.Adjustments.validate(); err != nil {
 		return RenderResult{}, err
 	}
+	if err := in.StyleOverrides.validate(); err != nil {
+		return RenderResult{}, err
+	}
 	if err := in.Typography.validate(fonts, t.SignatureCN != "" || t.SignatureEN != ""); err != nil {
 		return RenderResult{}, err
 	}
 
 	var serifFont, sansFont *opentype.Font
-	if t.original == nil {
+	if !original {
 		serifFont, err = opentype.Parse(assets.SerifFont)
 		if err != nil {
 			return RenderResult{}, fmt.Errorf("字体加载失败：%w", err)
@@ -209,8 +252,8 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 		if spec.Width > 4096 || spec.Height > 4096 {
 			return RenderResult{}, errors.New("封面最长边不能超过 4096 像素")
 		}
-		plainBrand := !t.FixedLayout && templateID == "fullbleed-v1" && in.Typography != nil && in.Typography.PlainBackground
-		if t.AspectRatio == "3:4" && !plainBrand && !sameAspect(spec.Width, spec.Height) {
+		plainBrand := !t.FixedLayout && templateID == "fullbleed-v1" && in.Typography.plainBackground()
+		if !editable && t.AspectRatio == "3:4" && !plainBrand && !sameAspect(spec.Width, spec.Height) {
 			return RenderResult{}, fmt.Errorf("输出尺寸必须是 3:4：%dx%d", spec.Width, spec.Height)
 		}
 		if in.PreviewOnly {
@@ -221,9 +264,9 @@ func Render(assets Assets, in RenderInput) (RenderResult, error) {
 		var quality Quality
 		var warnings []string
 		var layers []PreviewLayer
-		if t.original != nil {
+		if original {
 			canvas, err = t.original.render(src, spec.Width, spec.Height, in)
-		} else if templateID == NeutralTemplateID && !in.Typography.customNeutralLayout() {
+		} else if !editable && templateID == NeutralTemplateID && !in.Typography.customNeutralLayout() {
 			canvas, quality, layers, err = renderNeutral(src, sansFont, spec.Width, spec.Height, in)
 		} else {
 			canvas, quality, warnings, layers, err = renderStyle(src, t, serifFont, sansFont, fonts, spec.Width, spec.Height, in)
@@ -468,6 +511,14 @@ func verticalAlpha(t float64) float64 {
 	}
 }
 func paintGrain(dst *image.RGBA) {
+	paintGrainWithStrength(dst, .37)
+}
+
+func paintGrainWithStrength(dst *image.RGBA, strength float64) {
+	if strength <= 0 {
+		return
+	}
+	alpha := uint8(math.Round(7 * strength / .37))
 	b := dst.Bounds()
 	seed := uint32(0x9e3779b9)
 	for y := b.Min.Y; y < b.Max.Y; y += 3 {
@@ -477,7 +528,7 @@ func paintGrain(dst *image.RGBA) {
 				continue
 			}
 			c := uint8(80 + seed%96)
-			blendPixel(dst, x, y, color.NRGBA{c, c, c, 7})
+			blendPixel(dst, x, y, color.NRGBA{c, c, c, alpha})
 		}
 	}
 }
@@ -639,6 +690,18 @@ func resolveExisting(root, path string) (string, error) {
 	}
 	return p, nil
 }
+func isExtensionAuthoringDir(folder string) bool {
+	for parent := filepath.Clean(folder); ; parent = filepath.Dir(parent) {
+		for _, marker := range []string{"extensions.json", "plugin.json", "skill.json", "workflow.json", filepath.Join("src", "extension_toolchain.rs")} {
+			if info, err := os.Stat(filepath.Join(parent, marker)); err == nil && !info.IsDir() {
+				return true
+			}
+		}
+		if filepath.Dir(parent) == parent {
+			return false
+		}
+	}
+}
 func resolveOutputDir(root, path string) (string, error) {
 	requestedAbsolute := filepath.IsAbs(path)
 	p := path
@@ -651,6 +714,9 @@ func resolveOutputDir(root, path string) (string, error) {
 	}
 	if !requestedAbsolute && !within(root, p) {
 		return "", errors.New("输出目录越界")
+	}
+	if isExtensionAuthoringDir(p) {
+		return "", errors.New("输出目录不能位于扩展开发目录内，请选择扩展开发目录之外的文件夹")
 	}
 	return p, nil
 }
@@ -673,11 +739,13 @@ func sanitizeFilename(s string) string {
 	}
 	return string(r)
 }
-func firstNonEmpty(a, b string) string {
-	if strings.TrimSpace(a) != "" {
-		return a
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
 	}
-	return b
+	return ""
 }
 func appendUnique(dst []string, items ...string) []string {
 	seen := map[string]bool{}

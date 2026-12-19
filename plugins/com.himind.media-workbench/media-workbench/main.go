@@ -2,9 +2,7 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -20,6 +18,7 @@ import (
 	"time"
 
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
+	"himind-plugin/media-workbench/internal/visual"
 )
 
 const (
@@ -33,6 +32,8 @@ const (
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 
 type requestInput struct {
+	Studio                    studioChange     `json:"studio,omitempty"`
+	Inspection                string           `json:"inspection,omitempty"`
 	Action                    string           `json:"action,omitempty"`
 	CreationAsset             creationRef      `json:"creation_asset,omitempty"`
 	CreationQuery             creationQuery    `json:"creation_query,omitempty"`
@@ -50,8 +51,10 @@ type requestInput struct {
 	renderControl             *timelineRenderControl
 	WorkspaceRoot             string                          `json:"workspace_root"`
 	IsolatedProject           bool                            `json:"isolated_project,omitempty"`
+	NamingPolicyVersion       string                          `json:"naming_policy_version,omitempty"`
 	ProjectSpace              *projectSpaceInput              `json:"space,omitempty"`
 	ProjectLink               *projectLinkInput               `json:"link,omitempty"`
+	ProjectNamingMigration    *projectNamingMigrationRequest  `json:"project_migration,omitempty"`
 	ProjectRemoval            *projectRemovalInput            `json:"removal,omitempty"`
 	ProjectID                 string                          `json:"project_id"`
 	ProductionID              string                          `json:"production_id,omitempty"`
@@ -160,11 +163,16 @@ type requestInput struct {
 	Cover                     *coverMetadata                  `json:"cover,omitempty"`
 	CoverTemplate             *coverTemplateReference         `json:"cover_template,omitempty"`
 	CoverTypography           *coverTypography                `json:"typography,omitempty"`
+	CoverTitleLayout          *coverTitleLayout               `json:"title_layout,omitempty"`
+	CoverSourceFrame          *coverSourceFrame               `json:"source_frame,omitempty"`
 	CoverAdjustments          *coverAdjustments               `json:"adjustments,omitempty"`
+	CoverStyleOverrides       *coverStyleOverrides            `json:"style_overrides,omitempty"`
 	CoverRatio                string                          `json:"cover_ratio,omitempty"`
+	CoverFocusX               *int                            `json:"cover_focus_x,omitempty"`
 	CoverFocusY               *int                            `json:"cover_focus_y,omitempty"`
 	VideoOnly                 bool                            `json:"video_only,omitempty"`
 	CoverArtifactID           string                          `json:"cover_artifact_id,omitempty"`
+	DeliveryBatch             *deliveryBatch                  `json:"delivery_batch,omitempty"`
 	ArtifactRole              string                          `json:"artifact_role,omitempty"`
 	ExternalAssetRef          *externalAssetRef               `json:"external_asset_ref,omitempty"`
 	SourcePath                string                          `json:"source_path,omitempty"`
@@ -207,6 +215,8 @@ type requestInput struct {
 	Renderer              string         `json:"renderer"`
 	Message               string         `json:"message"`
 	OpenMode              string         `json:"mode"`
+	PublishedArtifactPath string         `json:"published_path,omitempty"`
+	Playback              bool           `json:"playback,omitempty"`
 	Offset                int64          `json:"offset,omitempty"`
 	MaxBytes              int64          `json:"max_bytes,omitempty"`
 	Request               string         `json:"request,omitempty"`
@@ -268,6 +278,7 @@ type requestInput struct {
 	CommandText          string                      `json:"command_text,omitempty"`
 	SpeedKeyframes       []timelineSpeedKeyframe     `json:"speed_keyframes,omitempty"`
 	VoiceProvider        string                      `json:"voice_provider,omitempty"`
+	BeatID               string                      `json:"beat_id,omitempty"`
 	Voice                string                      `json:"voice,omitempty"`
 	VoiceModel           string                      `json:"voice_model,omitempty"`
 	VoiceLicense         string                      `json:"voice_license,omitempty"`
@@ -408,6 +419,7 @@ type project struct {
 	AlbumID                string                  `json:"album_id,omitempty"`
 	DefaultCover           *coverTemplateReference `json:"default_cover,omitempty"`
 	DefaultDeliveryPreset  string                  `json:"default_delivery_preset,omitempty"`
+	NamingPolicyVersion    string                  `json:"naming_policy_version,omitempty"`
 	ProjectLinkState       string                  `json:"project_link_state,omitempty"`
 	IndependentWorkspace   bool                    `json:"independent_workspace,omitempty"`
 	RemovalKind            string                  `json:"removal_kind,omitempty"`
@@ -430,6 +442,8 @@ type project struct {
 	SourceDir                    string  `json:"source_dir,omitempty"`
 	Entry                        string  `json:"entry,omitempty"`
 	SourceHash                   string  `json:"source_hash,omitempty"`
+	VisualHash string `json:"visual_hash,omitempty"`
+	SourceStamp string `json:"source_stamp,omitempty"`
 	PreviewStatus                string  `json:"preview_status,omitempty"`
 	PreviewHash                  string  `json:"preview_hash,omitempty"`
 	VideoOut                     string  `json:"video_out,omitempty"`
@@ -536,6 +550,7 @@ type deliveryPublication struct {
 	State           string                 `json:"state"`
 	ProjectID       string                 `json:"project_id"`
 	ArtifactID      string                 `json:"artifact_id"`
+	BatchID         string                 `json:"batch_id,omitempty"`
 	CoverArtifactID string                 `json:"cover_artifact_id,omitempty"`
 	CoverState      string                 `json:"cover_state,omitempty"`
 	CoverOutputs    []publishedCoverOutput `json:"cover_outputs,omitempty"`
@@ -552,6 +567,7 @@ type deliveryPublication struct {
 }
 
 type coverOutput struct {
+	FileModified string `json:"file_modified,omitempty"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	Path   string `json:"path"`
@@ -560,32 +576,36 @@ type coverOutput struct {
 }
 
 type coverMetadata struct {
-	PackContentSHA256 string            `json:"pack_content_sha256,omitempty"`
-	PackID            string            `json:"pack_id,omitempty"`
-	PackVersion       string            `json:"pack_version,omitempty"`
-	StyleID           string            `json:"style_id,omitempty"`
-	BrandID           string            `json:"brand_id,omitempty"`
-	TemplateSHA256    string            `json:"template_sha256,omitempty"`
-	EngineVersion     string            `json:"engine_version,omitempty"`
-	Schema            string            `json:"schema"`
-	State             string            `json:"state"`
-	VideoArtifactID   string            `json:"video_artifact_id"`
-	TimelineRevision  int               `json:"timeline_revision"`
-	TimelineSHA256    string            `json:"timeline_sha256"`
-	SourceTimeMS      int64             `json:"source_time_ms"`
-	TemplateID        string            `json:"template_id"`
-	Title             string            `json:"title"`
-	Detail            string            `json:"detail,omitempty"`
-	Typography        *coverTypography  `json:"typography,omitempty"`
-	Adjustments       *coverAdjustments `json:"adjustments,omitempty"`
-	CopySHA256        string            `json:"copy_sha256"`
-	TitleSafeScore    int               `json:"title_safe_score"`
-	FocusX            float64           `json:"focus_x,omitempty"`
-	FocusY            float64           `json:"focus_y,omitempty"`
-	Outputs           []coverOutput     `json:"outputs,omitempty"`
+	PackContentSHA256 string               `json:"pack_content_sha256,omitempty"`
+	PackID            string               `json:"pack_id,omitempty"`
+	PackVersion       string               `json:"pack_version,omitempty"`
+	StyleID           string               `json:"style_id,omitempty"`
+	BrandID           string               `json:"brand_id,omitempty"`
+	TemplateSHA256    string               `json:"template_sha256,omitempty"`
+	EngineVersion     string               `json:"engine_version,omitempty"`
+	Schema            string               `json:"schema"`
+	State             string               `json:"state"`
+	VideoArtifactID   string               `json:"video_artifact_id"`
+	TimelineRevision  int                  `json:"timeline_revision"`
+	TimelineSHA256    string               `json:"timeline_sha256"`
+	SourceTimeMS      int64                `json:"source_time_ms"`
+	SourceFrameSHA256 string               `json:"source_frame_sha256,omitempty"`
+	TemplateID        string               `json:"template_id"`
+	Title             string               `json:"title"`
+	TitleLayout       *coverTitleLayout    `json:"title_layout,omitempty"`
+	Detail            string               `json:"detail,omitempty"`
+	Typography        *coverTypography     `json:"typography,omitempty"`
+	Adjustments       *coverAdjustments    `json:"adjustments,omitempty"`
+	StyleOverrides    *coverStyleOverrides `json:"style_overrides,omitempty"`
+	CopySHA256        string               `json:"copy_sha256"`
+	TitleSafeScore    int                  `json:"title_safe_score"`
+	FocusX            *float64             `json:"focus_x,omitempty"`
+	FocusY            *float64             `json:"focus_y,omitempty"`
+	Outputs           []coverOutput        `json:"outputs,omitempty"`
 }
 
 type artifact struct {
+	FileModified string `json:"file_modified,omitempty"`
 	ID               string                `json:"artifact_id"`
 	Kind             string                `json:"kind"`
 	Title            string                `json:"title,omitempty"`
@@ -673,6 +693,35 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return creativeCopilotPlanReject(copilotIn)
 	case "media.workbench.sound.get", "media.workbench.sound.save":
 		return projectSoundCapability(request)
+	case "media.workbench.visual.reference.pack",
+		"media.workbench.visual.reference.validate",
+		"media.workbench.visual.reference.character.consistency",
+		"media.workbench.visual.reference.style-profile",
+		"media.workbench.visual.reference.style-compare",
+		"media.workbench.visual.image.compare",
+		"media.workbench.visual.image.qa",
+		"media.workbench.visual.video.qa",
+		"media.workbench.visual.video.scenes",
+		"media.workbench.visual.video.contact-sheet",
+		"media.workbench.visual.upscale":
+		return visual.Handle(request)
+	case "media.workbench.audio.align", "media.workbench.audio.alignment.get", "media.workbench.audio.subtitle.from-alignment", "media.workbench.audio.qa.sync", "media.workbench.audio.qa.intelligibility":
+		var alignIn alignmentInput
+		if rpcError := himindjsonrpc.DecodeParams(request, &alignIn); rpcError != nil {
+			return nil, rpcError
+		}
+		switch request.Method {
+		case "media.workbench.audio.align":
+			return audioAlignCapability(alignIn)
+		case "media.workbench.audio.alignment.get":
+			return audioAlignmentGetCapability(alignIn)
+		case "media.workbench.audio.subtitle.from-alignment":
+			return audioSubtitleFromAlignmentCapability(alignIn)
+		case "media.workbench.audio.qa.sync":
+			return audioQASyncCapability(alignIn)
+		default:
+			return audioQAIntelligibilityCapability(alignIn)
+		}
 	}
 	var in requestInput
 	if rpcError := himindjsonrpc.DecodeParams(request, &in); rpcError != nil {
@@ -743,6 +792,18 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return templateSchema(in)
 	case "media.workbench.project.create":
 		return projectCreate(in)
+	case "media.workbench.project.naming.rules":
+		return projectNamingRulesCapability(in)
+	case "__himind.maintenance.project_naming.plan":
+		if os.Getenv("HIMIND_PROJECT_NAMING_MAINTENANCE") != "1" {
+			return nil, himindjsonrpc.InvalidParams("项目命名迁移仅对本地一次性维护工具开放")
+		}
+		return projectNamingMigrationPlanCapability(in)
+	case "__himind.maintenance.project_naming.apply":
+		if os.Getenv("HIMIND_PROJECT_NAMING_MAINTENANCE") != "1" {
+			return nil, himindjsonrpc.InvalidParams("项目命名迁移仅对本地一次性维护工具开放")
+		}
+		return projectNamingMigrationApply(in)
 	case "media.workbench.ui.audit.save":
 		return uiDiagnosticsSave(in)
 	case "media.workbench.project.duplicate":
@@ -807,6 +868,8 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return hostAssetRequest("catalog.install", in)
 	case "media.workbench.stylepack.scaffold":
 		return stylePackScaffold(in)
+	case "media.workbench.project.continuity":
+		return studioUpdate(in)
 	case "media.workbench.project.context":
 		return projectContext(in)
 	case "media.workbench.creative.code-plan":
@@ -952,11 +1015,15 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 	case "media.workbench.shot.continuity.prepare":
 		return shotContinuityPrepareCapability(in)
 	case "media.workbench.audio.catalog":
-		return consumeAudioService("audio.catalog", in)
+		return audioCatalogCapability(in)
+	case "media.workbench.audio.voice.list":
+		return audioVoiceListCapability(in)
 	case "media.workbench.audio.runtime.install":
-		return consumeAudioService("audio.runtime.install", in)
+		return audioRuntimeInstallCapability(in)
 	case "media.workbench.audio.speech":
-		return consumeAudioService("audio.speech", in)
+		return audioSpeechCapability(in)
+	case "media.workbench.audio.clip.regenerate":
+		return audioClipRegenerateCapability(in)
 	case "media.workbench.timeline.templates.list":
 		return editTemplateListCapability(), nil
 	case "media.workbench.timeline.template.apply":
@@ -1021,12 +1088,16 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return timelineGetCapability(in)
 	case "media.workbench.timeline.save":
 		return timelineSaveCapability(in)
+	case "media.workbench.delivery.plan":
+		return deliveryPlanCapability(in)
 	case "media.workbench.delivery.publish":
 		return deliveryPublishCapability(in)
 	case "media.workbench.timeline.export":
 		return timelineExportCapability(in)
 	case "media.workbench.timeline.frame":
 		return timelineFrameCapability(in)
+	case "media.workbench.cover.frame.capture":
+		return coverFrameCaptureCapability(in)
 	case "media.workbench.timeline.preview.range":
 		return timelineRangePreviewCapability(in)
 	case "media.workbench.timeline.history.apply":
@@ -1070,15 +1141,15 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 	case "media.workbench.subtitle.generate":
 		return subtitleGenerateCapability(in)
 	case "media.workbench.audio.bgm":
-		return consumeAudioService("audio.bgm.generate", in)
+		return audioBGMCapability(in)
 	case "media.workbench.audio.mix":
-		return consumeAudioService("audio.mix.render", in)
+		return audioMixCapability(in)
 	case "media.workbench.audio.qa":
-		return consumeAudioService("audio.qa.signal", in)
+		return audioQACapability(in)
 	case "media.workbench.audio.status":
-		return consumeAudioService("audio.manifest.get", in)
+		return audioStatusCapability(in)
 	case "media.workbench.audio.build":
-		return consumeAudioService("audio.pipeline.render", in)
+		return audioBuildCapability(in)
 	case "media.workbench.source.register":
 		return registerProjectSource(in)
 	case "media.workbench.source.adopt":
@@ -1380,10 +1451,22 @@ func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	emptyProject := in.OpenMode == "source_cut" || in.OpenMode == "blank"
-	if strings.TrimSpace(in.Name) == "" {
+	if in.NamingPolicyVersion != "" && in.NamingPolicyVersion != "1" {
+		return nil, himindjsonrpc.InvalidParams("不支持此项目命名规则版本")
+	}
+	name := strings.TrimSpace(in.Name)
+	if in.NamingPolicyVersion == "1" {
+		var nameErr error
+		name, nameErr = normalizeProjectName(name)
+		if nameErr != nil {
+			return nil, himindjsonrpc.InvalidParams(nameErr.Error())
+		}
+		in.IsolatedProject = true
+	} else if name == "" {
 		return nil, himindjsonrpc.InvalidParams("请输入项目名称")
 	}
+	in.Name = name
+	emptyProject := in.OpenMode == "source_cut" || in.OpenMode == "blank"
 	if _, ok := findTemplate(in.TemplateID); !emptyProject && !ok {
 		return nil, himindjsonrpc.InvalidParams("unknown template_id")
 	}
@@ -1422,8 +1505,15 @@ func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
 			prefix := strings.TrimRight(id[:min(len(id), 48)], "-")
 			id = prefix + "-" + suffix
 		}
-		finalRoot = filepath.Join(root, id)
+		folderName := id
+		if in.NamingPolicyVersion == "1" {
+			folderName = projectFolderName(in.Name)
+		}
+		finalRoot = filepath.Join(root, folderName)
 		if _, statErr := os.Lstat(finalRoot); !os.IsNotExist(statErr) {
+			if in.NamingPolicyVersion == "1" {
+				return nil, himindjsonrpc.InvalidParams("已有同名项目文件夹，请补充主题或日期后重试")
+			}
 			return nil, himindjsonrpc.InvalidParams("项目目录已存在或不可用，请重新打开新建窗口")
 		}
 		root = staged
@@ -1444,6 +1534,7 @@ func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
 	item := project{ID: id, Name: in.Name, Description: in.Description, CreativeBrief: strings.TrimSpace(in.CreativeBrief), Template: in.TemplateID, Style: in.StyleID, CreatedAt: nowValue, UpdatedAt: nowValue, Revision: 1, Recipe: recipe}
 	item.OwnerAccountID, item.AlbumID, item.DefaultCover = ownerAccountID, albumID, defaultCover
 	item.IndependentWorkspace = in.IsolatedProject
+	item.NamingPolicyVersion = in.NamingPolicyVersion
 	item.DefaultDeliveryPreset = defaultDeliveryPreset
 	if emptyProject {
 		item.Mode = in.OpenMode
@@ -1470,6 +1561,7 @@ func projectCreate(in requestInput) (any, *himindjsonrpc.Error) {
 	return map[string]any{
 		"project":        item,
 		"workspace_root": finalRoot,
+		"project_folder": finalRoot,
 		"project_path":   projectRoot,
 		"next":           []string{"调用 recipe.validate", "调用 preview.start", "根据反馈修改 Recipe 后再次预览", "调用 quality.check 和 render.start"},
 	}, nil
@@ -1497,9 +1589,25 @@ func projectDuplicate(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
+	if in.NamingPolicyVersion != "" && in.NamingPolicyVersion != "1" {
+		return nil, himindjsonrpc.InvalidParams("不支持此项目命名规则版本")
+	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
-		name = source.Name + " 副本"
+		name = projectCopyName(source.Name)
+	}
+	namingPolicyVersion := source.NamingPolicyVersion
+	if in.NamingPolicyVersion == "1" {
+		namingPolicyVersion = "1"
+	}
+	if namingPolicyVersion == "1" {
+		name, err = normalizeProjectName(name)
+		if err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
+	}
+	if projectMode(source) == "code" {
+		return duplicateCode(sourceRoot, targetRoot, source, in, name)
 	}
 	id := slug(name)
 	if id == "" || !idPattern.MatchString(id) {
@@ -1564,7 +1672,25 @@ func projectDuplicate(in requestInput) (any, *himindjsonrpc.Error) {
 		brief = strings.TrimSpace(in.CreativeBrief)
 	}
 	nowValue := nextProjectTimestamp()
-	item := project{ID: id, Name: name, Description: source.Description, CreativeBrief: brief, Template: templateID, Style: styleID, CreatedAt: nowValue, UpdatedAt: nowValue, Revision: 1, Recipe: recipe}
+	var item project
+	if namingPolicyVersion == "1" {
+		created, createErr := projectCreate(requestInput{
+			WorkspaceRoot: targetRoot, ProjectID: id, Name: name, Description: source.Description,
+			CreativeBrief: brief, IsolatedProject: true, NamingPolicyVersion: "1", OpenMode: "blank",
+		})
+		if createErr != nil {
+			return nil, createErr
+		}
+		createdResult := asMap(created)
+		item, _ = createdResult["project"].(project)
+		targetRoot = asString(createdResult["workspace_root"])
+		projectPath = asString(createdResult["project_path"])
+	} else {
+		item = project{ID: id, Name: name, Description: source.Description, CreativeBrief: brief, Template: templateID, Style: styleID, NamingPolicyVersion: namingPolicyVersion, CreatedAt: nowValue, UpdatedAt: nowValue, Revision: 1, Recipe: recipe}
+	}
+	item.ID, item.Name, item.Description = id, name, source.Description
+	item.CreativeBrief, item.Template, item.Style = brief, templateID, styleID
+	item.NamingPolicyVersion, item.CreatedAt, item.UpdatedAt, item.Revision, item.Recipe = namingPolicyVersion, nowValue, nowValue, 1, recipe
 	if strings.TrimSpace(in.Description) != "" {
 		item.Description = in.Description
 	}
@@ -1771,7 +1897,7 @@ func projectGet(in requestInput) (any, *himindjsonrpc.Error) {
 	// 让 UI 的写入操作不必再猜一次 workspace_root。
 	item.WorkspaceRoot = root
 	jobs := projectJobs(root, item.ID)
-	artifacts := enrichCoverArtifacts(root, item.ID, projectArtifacts(root, item.ID))
+	artifacts := previewCoverArtifacts(root, item.ID, previewArtifactList(root, item.ID))
 	for i := range artifacts {
 		addPublicationAvailability(&artifacts[i])
 	}
@@ -1921,7 +2047,18 @@ func projectUpdate(in requestInput) (any, *himindjsonrpc.Error) {
 		}, nil
 	}
 	if in.Name != "" {
-		item.Name = in.Name
+		name := strings.TrimSpace(in.Name)
+		if item.NamingPolicyVersion == "1" {
+			var nameErr error
+			name, nameErr = normalizeProjectName(name)
+			if nameErr != nil {
+				return nil, himindjsonrpc.InvalidParams(nameErr.Error())
+			}
+			if item.NamingPolicyVersion == "1" && name != item.Name {
+				return nil, himindjsonrpc.InvalidParams("项目改名需通过命名迁移计划同步调整文件夹")
+			}
+		}
+		item.Name = name
 	}
 	if in.Description != "" {
 		item.Description = in.Description
@@ -2091,6 +2228,10 @@ func jobStatus(in requestInput, stage string) (any, *himindjsonrpc.Error) {
 	if err := readJSON(filepath.Join(root, metadataDir, jobDir, in.JobID+".json"), &item); err != nil {
 		return nil, himindjsonrpc.InvalidParams("job not found")
 	}
+	if item.Adapter == "artifact-inspection" && (item.Status == "queued" || item.Status == "quality") && !inspectionLive(item) {
+		item.Status = "failed"
+		item.Message = "检查进程中断，可对原文件复检"
+	}
 	if item.Stage != stage {
 		return nil, himindjsonrpc.InvalidParams("job stage mismatch")
 	}
@@ -2130,7 +2271,7 @@ func jobCancel(in requestInput, stage string) (any, *himindjsonrpc.Error) {
 	if item.Status == "completed" || item.Status == "failed" || item.Status == "cancelled" {
 		return map[string]any{"job": item, "cancelled": false, "message": "任务已结束，无需取消"}, nil
 	}
-	if item.Adapter == "timeline-ffmpeg" {
+	if item.Adapter == "timeline-ffmpeg" || item.Adapter == "artifact-inspection" {
 		root, _ := workspace(in.WorkspaceRoot)
 		marker := filepath.Join(root, metadataDir, jobDir, item.ID+".json.cancel")
 		if err := os.WriteFile(marker, []byte("cancel\n"), 0600); err != nil {
@@ -2376,6 +2517,11 @@ func renderStart(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams("render_retention requires a background timeline render")
 	}
 	if hasTimeline {
+		if p, err := loadProject(root, in.ProjectID); err == nil {
+			if blockers := checkDecisions(root, p, &in.Timeline, ""); len(blockers) > 0 {
+				return map[string]any{"state": "blocked", "blockers": blockers}, nil
+			}
+		}
 		if in.Background {
 			return startTimelineBackgroundRender(root, in)
 		}
@@ -2387,6 +2533,11 @@ func renderStart(in requestInput) (any, *himindjsonrpc.Error) {
 	recipe, item, err := resolveRecipe(root, in)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	if item != nil && item.ID != "" {
+		if blockers := checkDecisions(root, *item, nil, ""); len(blockers) > 0 {
+			return map[string]any{"state": "blocked", "blockers": blockers}, nil
+		}
 	}
 	// 物化数据资产引用：作业快照里始终是完整数据。
 	recipe, refErr := materializeRecipe(root, recipe)
@@ -2521,10 +2672,13 @@ func artifactExport(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	item, sidecar, lookupErr := findArtifactRecord(root, "", in.ArtifactID)
 	if lookupErr == nil {
-		if (item.QualityStatus == "failed" || item.QualityStatus == "error") && !in.AllowFailed {
+		if item.QualityStatus == "error" && !in.AllowFailed {
+			return map[string]any{"state": "blocked", "artifact": item, "path": item.Path, "reason_code": "ARTIFACT_QUALITY_INCOMPLETE", "blockers": []map[string]any{issue("ARTIFACT_QUALITY_FAILED", "artifact", "检查未完成，原文件已保留", "对原件重新检查")}, "retryable": true, "next": "media.workbench.quality.artifact.record"}, nil
+		}
+		if item.QualityStatus == "failed" && !in.AllowFailed {
 			return map[string]any{
 				"state": "blocked", "artifact": item, "path": item.Path,
-				"blockers":  []map[string]any{issue("ARTIFACT_QUALITY_FAILED", "artifact", "视觉 QA 未通过或无法完成，母版不能进入交付", "修复 quality_report 中的失败项并重新渲染；仅调试时可传 allow_failed=true")},
+				"blockers":  []map[string]any{issue("ARTIFACT_QUALITY_FAILED", "artifact", "成片存在质量问题，请查看检查报告", "修复 quality_report 中的失败项并重新渲染；仅调试时可传 allow_failed=true")},
 				"retryable": true, "next": "修复质量失败项后重新渲染，再调用 artifact.export",
 			}, nil
 		}
@@ -2573,13 +2727,15 @@ func artifactOpen(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams("artifact unavailable: " + err.Error())
 	}
-	if !item.Ready {
+	if !item.Ready && in.PublishedArtifactPath == "" {
 		return nil, himindjsonrpc.InvalidParams("artifact not ready")
 	}
 	artifactPath := item.Path
-	if item.SHA256 != "" {
-		if err := verifyArtifactDigest(artifactPath, item.SHA256); err != nil {
-			return nil, himindjsonrpc.InvalidParams(err.Error())
+	digest := item.SHA256
+	if in.PublishedArtifactPath != "" {
+		artifactPath, digest = recordedDeliveryFile(item, in.PublishedArtifactPath)
+		if artifactPath == "" || digest == "" {
+			return nil, himindjsonrpc.InvalidParams("未找到对应的导出文件记录")
 		}
 	}
 	mode := strings.ToLower(strings.TrimSpace(in.OpenMode))
@@ -2592,11 +2748,22 @@ func artifactOpen(in requestInput) (any, *himindjsonrpc.Error) {
 	target := artifactPath
 	if mode == "folder" {
 		target = filepath.Dir(artifactPath)
+		if info, err := os.Stat(target); err != nil || !info.IsDir() {
+			return nil, himindjsonrpc.InvalidParams("导出文件夹当前不可用")
+		}
+	} else if digest != "" {
+		if err := verifyArtifactDigest(artifactPath, digest); err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
 	}
 	var command *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		command = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", target)
+		if mode == "folder" {
+			command = exec.Command("explorer.exe", target)
+		} else {
+			command = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", target)
+		}
 	case "darwin":
 		command = exec.Command("open", target)
 	default:
@@ -2611,7 +2778,8 @@ func artifactOpen(in requestInput) (any, *himindjsonrpc.Error) {
 			"path":      artifactPath,
 		}, nil
 	}
-	return map[string]any{"opened": true, "mode": mode, "artifact": item, "path": artifactPath}, nil
+	go func() { _ = command.Wait() }()
+	return map[string]any{"opened": true, "mode": mode, "artifact": item, "path": artifactPath, "target": target}, nil
 }
 
 const (
@@ -2644,7 +2812,10 @@ func artifactRead(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams("artifact not ready")
 	}
 	artifactPath := item.Path
-	if in.Offset == 0 && item.SHA256 != "" {
+	if in.Playback && (in.Offset != 0 || in.MaxBytes != 0) {
+		return nil, himindjsonrpc.InvalidParams("播放请求与分页读取不能同时使用")
+	}
+	if !in.Playback && in.Offset == 0 && item.SHA256 != "" {
 		if err := verifyArtifactDigest(artifactPath, item.SHA256); err != nil {
 			return nil, himindjsonrpc.InvalidParams(err.Error())
 		}
@@ -2654,6 +2825,12 @@ func artifactRead(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams("artifact file is missing")
 	}
 
+	if in.Playback {
+		if item.Size > 0 && info.Size() != item.Size {
+			return nil, himindjsonrpc.InvalidParams("视频大小已变化，请更新登记后重试")
+		}
+		return map[string]any{"stream_url": playbackURL(item), "size": info.Size(), "kind": item.Kind, "integrity": previewIntegrity(item, info)}, nil
+	}
 	paged := in.Offset != 0 || in.MaxBytes != 0
 	if paged {
 		maxBytes := in.MaxBytes
@@ -2960,7 +3137,7 @@ func describeArtifact(id, kind, path, projectID, renderer string, ready bool, li
 	case strings.HasPrefix(kind, "image/"), strings.HasPrefix(kind, "audio/"):
 		role = "media"
 	}
-	item := artifact{ID: id, Kind: kind, Title: filepath.Base(path), Role: role, Path: path, Size: info.Size(), SHA256: hash, ProjectID: projectID, CreatedAt: now(), Renderer: renderer, Ready: ready}
+	item := artifact{ID: id, Kind: kind, Title: filepath.Base(path), Role: role, Path: path, Size: info.Size(), FileModified: mediaModified(info), SHA256: hash, ProjectID: projectID, CreatedAt: now(), Renderer: renderer, Ready: ready}
 	if lineage != nil {
 		lineageSnapshot := *lineage
 		item.Lineage = &lineageSnapshot
@@ -3562,12 +3739,7 @@ func appendJSONLine(path string, value any) error {
 	return err
 }
 func fileSHA256(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	return fileSHA256Stream(path)
 }
 
 var projectTimestampMu sync.Mutex

@@ -109,3 +109,28 @@ func TestStoreSeparatesWorkspacesAndFeedback(t *testing.T) {
 		t.Fatal("private feedback leaked across workspaces")
 	}
 }
+
+func TestOpenStoreRejectsUnmanagedExtensionRepoAndAllowsManagedDefault(t *testing.T) {
+	extRepo := t.TempDir()
+	if err := os.WriteFile(extRepo+string(os.PathSeparator)+"extensions.json", []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HIMIND_PLUGIN_DATA_ROOT", "")
+	if _, err := openStore(extRepo); err == nil || !strings.Contains(err.Error(), "扩展开发目录") {
+		t.Fatalf("expected extension authoring repo guard error, got: %v", err)
+	}
+	if _, err := os.Stat(extRepo + string(os.PathSeparator) + ".himind-media"); !os.IsNotExist(err) {
+		t.Fatalf("guard must not create .himind-media inside extension repo")
+	}
+
+	managedRoot := t.TempDir()
+	t.Setenv("HIMIND_PLUGIN_DATA_ROOT", managedRoot)
+	s, err := openStore("")
+	if err != nil {
+		t.Fatalf("managed default workspace should open without workspace_root: %v", err)
+	}
+	defer s.close()
+	if !strings.HasPrefix(s.root, managedRoot) {
+		t.Fatalf("expected store root under %s, got %s", managedRoot, s.root)
+	}
+}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	_ "embed"
+	"encoding/json"
 	"math"
 	"sort"
 	"strings"
@@ -11,10 +13,14 @@ import (
 	"himind-plugin/media-workbench/internal/himindjsonrpc"
 )
 
+//go:embed schemas/douyin-safe-area.json
+var douyinProfile []byte
+
 type labelViewport struct {
-	Width    float64   `json:"width"`
-	Height   float64   `json:"height"`
-	SafeArea []float64 `json:"safe_area"`
+	SafeProfile string    `json:"safe_profile,omitempty"`
+	Width       float64   `json:"width"`
+	Height      float64   `json:"height"`
+	SafeArea    []float64 `json:"safe_area"`
 }
 
 type labelInput struct {
@@ -106,6 +112,39 @@ func normalizeLabelViewport(vp *labelViewport) labelViewport {
 		out.SafeArea = []float64{0, 0, out.Width, out.Height}
 	}
 	return out
+}
+
+// A caller's narrower map viewport (e.g. below a title) remains binding.
+func placementViewport(input *labelViewport) (labelViewport, *himindjsonrpc.Error) {
+	vp := normalizeLabelViewport(input)
+	if input == nil || input.SafeProfile == "" {
+		return vp, nil
+	}
+	var profile struct {
+		Width, Height float64
+		Core          [4]float64
+	}
+	if err := json.Unmarshal(douyinProfile, &profile); err != nil || profile.Width <= 0 || profile.Height <= 0 {
+		return vp, himindjsonrpc.InvalidParams("invalid safe area profile")
+	}
+	if input.SafeProfile != "douyin" || vp.Width*profile.Height != vp.Height*profile.Width || input.Width < 0 || input.Height < 0 {
+		return vp, himindjsonrpc.InvalidParams("safe_profile 仅支持 douyin 和 9:16 画布")
+	}
+	if len(input.SafeArea) != 0 && len(input.SafeArea) != 4 {
+		return vp, himindjsonrpc.InvalidParams("safe_area 需提供 [x,y,w,h]")
+	}
+	scale := vp.Width / profile.Width
+	core := profile.Core
+	x, y, right, bottom := safeAreaBounds(vp)
+	x, y = math.Max(x, core[0]*scale), math.Max(y, core[1]*scale)
+	right = math.Min(right, (core[0]+core[2])*scale)
+	bottom = math.Min(bottom, (core[1]+core[3])*scale)
+	if right <= x || bottom <= y {
+		return vp, himindjsonrpc.InvalidParams("地图区域与抖音安全区没有交集")
+	}
+	vp.SafeProfile = input.SafeProfile
+	vp.SafeArea = []float64{x, y, right - x, bottom - y}
+	return vp, nil
 }
 
 func safeAreaBounds(vp labelViewport) (float64, float64, float64, float64) {
@@ -291,7 +330,10 @@ func labelPlace(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams("labels is required")
 	}
 	started := time.Now()
-	vp := normalizeLabelViewport(in.Viewport)
+	vp, err := placementViewport(in.Viewport)
+	if err != nil {
+		return nil, err
+	}
 	labels := append([]labelInput(nil), in.Labels...)
 	sort.SliceStable(labels, func(i, j int) bool {
 		if labels[i].Priority != labels[j].Priority {
@@ -364,7 +406,10 @@ func labelValidate(in requestInput) (any, *himindjsonrpc.Error) {
 	if len(in.PlacementInputs) == 0 {
 		return nil, himindjsonrpc.InvalidParams("placements is required")
 	}
-	vp := normalizeLabelViewport(in.Viewport)
+	vp, err := placementViewport(in.Viewport)
+	if err != nil {
+		return nil, err
+	}
 	findings := []labelFinding{}
 	boxes := []labelBox{}
 	ids := []string{}

@@ -84,8 +84,9 @@ export function CandidateReview({project, workspace, artifacts, onRefresh, onExp
     if (!selected || busy) return;
     setBusy('qa'); setError(''); setNotice('');
     try {
-      const result = await callCapability<any>('media.workbench.quality.artifact.record', {workspace_root: workspace, project_id: project.id, artifact_id: selected.artifact_id, sha256: selected.sha256});
-      setNotice(result?.quality?.ok ? '所选成片画面检查通过；内容与权利仍需分别确认。' : '所选成片画面检查有待处理项。');
+      await callCapability('media.workbench.quality.artifact.record', {workspace_root: workspace, project_id: project.id, artifact_id: selected.artifact_id, sha256: selected.sha256,background:true,inspection:'deep'});
+      setNotice('已启动后台复检，可在续作与交付中继续查看。');
+      window.dispatchEvent(new Event('studio-checks'));
       await onRefresh();
     } catch (reason) { setError(String(reason)); } finally { setBusy(''); }
   }

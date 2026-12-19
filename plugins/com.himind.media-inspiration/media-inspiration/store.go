@@ -74,31 +74,53 @@ type store struct {
 	root string
 }
 
+func isExtensionAuthoringDir(folder string) bool {
+	for parent := filepath.Clean(folder); ; parent = filepath.Dir(parent) {
+		for _, marker := range []string{"extensions.json", "plugin.json", "skill.json", "workflow.json", filepath.Join("src", "extension_toolchain.rs")} {
+			if info, err := os.Stat(filepath.Join(parent, marker)); err == nil && !info.IsDir() {
+				return true
+			}
+		}
+		if filepath.Dir(parent) == parent {
+			return false
+		}
+	}
+}
+
 func openStore(workspace string) (*store, error) {
+	managedDataRoot := strings.TrimSpace(os.Getenv("HIMIND_PLUGIN_DATA_ROOT"))
+	var dataRoot string
 	if strings.TrimSpace(workspace) == "" {
-		return nil, errors.New("workspace_root不能为空")
+		if managedDataRoot == "" {
+			return nil, errors.New("workspace_root不能为空")
+		}
+		dataRoot = filepath.Join(managedDataRoot, "workspaces", "default")
+	} else {
+		root, err := filepath.Abs(workspace)
+		if err != nil {
+			return nil, err
+		}
+		root, err = filepath.EvalSymlinks(root)
+		if err != nil {
+			return nil, fmt.Errorf("工作区不可用：%w", err)
+		}
+		info, err := os.Stat(root)
+		if err != nil || !info.IsDir() {
+			return nil, errors.New("工作区必须为已存在的目录")
+		}
+		key := filepath.Clean(root)
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		dataRoot = managedDataRoot
+		if dataRoot == "" {
+			if isExtensionAuthoringDir(root) {
+				return nil, errors.New("不能在扩展开发目录内写入灵感数据，请设置 HIMIND_PLUGIN_DATA_ROOT 或选择扩展开发目录之外的工作区")
+			}
+			dataRoot = filepath.Join(root, ".himind-media", "inspiration")
+		}
+		dataRoot = filepath.Join(dataRoot, "workspaces", digest(key)[:24])
 	}
-	root, err := filepath.Abs(workspace)
-	if err != nil {
-		return nil, err
-	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, fmt.Errorf("工作区不可用：%w", err)
-	}
-	info, err := os.Stat(root)
-	if err != nil || !info.IsDir() {
-		return nil, errors.New("工作区必须为已存在的目录")
-	}
-	key := filepath.Clean(root)
-	if runtime.GOOS == "windows" {
-		key = strings.ToLower(key)
-	}
-	dataRoot := os.Getenv("HIMIND_PLUGIN_DATA_ROOT")
-	if dataRoot == "" {
-		dataRoot = filepath.Join(root, ".himind-media", "inspiration")
-	}
-	dataRoot = filepath.Join(dataRoot, "workspaces", digest(key)[:24])
 	if err := os.MkdirAll(dataRoot, 0755); err != nil {
 		return nil, err
 	}

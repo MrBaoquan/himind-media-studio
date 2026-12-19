@@ -342,8 +342,9 @@ func timelineStyleApplyCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	var projectRoot string
 	var projectItem project
 	if strings.TrimSpace(in.ProjectID) == "" {
+		projectName := projectNameWithSuffix(title, time.Now().Format("01021504"))
 		created, rpcErr := projectCreate(requestInput{
-			WorkspaceRoot: in.WorkspaceRoot, IsolatedProject: true, Name: title + "-" + time.Now().Format("20060102-150405"),
+			WorkspaceRoot: in.WorkspaceRoot, IsolatedProject: true, NamingPolicyVersion: "1", Name: projectName,
 			Description: "艺路繁华课堂快剪", CreativeBrief: brief, OpenMode: "source_cut",
 		})
 		if rpcErr != nil {
@@ -414,8 +415,9 @@ func timelineStyleApplyCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	cover := asMap(plan["cover"])
 	coverStrategy := asMap(cover["strategy"])
-	mashan := &coverTextOverride{Font: "ma-shan-zheng", FontSize: 92, Color: firstNonEmpty(asString(coverStrategy["title_color"]), "#002FA7"), Bold: true}
-	detail := &coverTextOverride{Font: "zcool-xiaowei", FontSize: 40, Color: "#EBF7FF", Outline: true, OutlineWidth: 2, OutlineColor: "#000000"}
+	enabled := true
+	mashan := &coverTextOverride{Font: "ma-shan-zheng", FontSize: 92, Color: firstNonEmpty(asString(coverStrategy["title_color"]), "#002FA7"), Bold: &enabled}
+	detail := &coverTextOverride{Font: "zcool-xiaowei", FontSize: 40, Color: "#EBF7FF", Outline: &enabled, OutlineWidth: 2, OutlineColor: "#000000"}
 	draft := coverDraft{Schema: "himind.cover-draft.v1", Title: asString(cover["title"]), Detail: asString(cover["detail"]),
 		Typography: &coverTypography{Title: mashan, Detail: detail}, Ratio: "9:16", Notes: asString(coverStrategy["safe_zone"]), UpdatedAt: now()}
 	if writeErr := writeJSON(coverDraftPath(projectRoot, projectItem.ID), draft); writeErr != nil {

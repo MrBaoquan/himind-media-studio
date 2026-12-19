@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
+	"himind-plugin/media-inspiration/internal/douyinreview"
 	"himind-plugin/media-inspiration/internal/himindjsonrpc"
 )
 
@@ -53,6 +55,9 @@ func main() {
 }
 
 func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
+	if strings.HasPrefix(request.Method, "media.inspiration.douyin.") {
+		return douyinreview.Handle(request)
+	}
 	var in input
 	if err := himindjsonrpc.DecodeParams(request, &in); err != nil {
 		return nil, err

@@ -1,7 +1,9 @@
 package cover
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -25,5 +27,13 @@ func TestResolveOutputDirKeepsWorkspaceDefaultsAndAcceptsSelectedAbsolutePath(t 
 	}
 	if output != selected {
 		t.Fatalf("selected output = %q, want %q", output, selected)
+	}
+
+	extRepo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(extRepo, "extensions.json"), []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = resolveOutputDir(extRepo, filepath.Join("输出", "封面")); err == nil || !strings.Contains(err.Error(), "扩展开发目录") {
+		t.Fatalf("expected extension repo output guard error, got: %v", err)
 	}
 }

@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -312,6 +314,237 @@ func voiceOptionsFromRequest(in requestInput, provider, voice string) voiceSynth
 	}
 }
 
+func stableJSONSHA256(value any) (string, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func audioClipRegenerateCapability(in requestInput) (any, *himindjsonrpc.Error) {
+	root, err := workspace(in.WorkspaceRoot)
+	if err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	if strings.TrimSpace(in.CreativeID) == "" || strings.TrimSpace(in.BeatID) == "" {
+		return nil, himindjsonrpc.InvalidParams("creative_id and beat_id are required")
+	}
+	beats, item, err := loadAudioBeats(root, in.CreativeID)
+	if err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	var beat *audioBeat
+	for index := range beats {
+		if beats[index].ID == strings.TrimSpace(in.BeatID) {
+			beat = &beats[index]
+			break
+		}
+	}
+	if beat == nil {
+		return nil, himindjsonrpc.InvalidParams("beat not found: " + in.BeatID)
+	}
+	manifest, err := loadAudioManifest(root, item.ID)
+	if err != nil || manifest == nil {
+		return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("AUDIO_MANIFEST_MISSING", "audio", "尚无完整音频 manifest", "先生成一次完整配音与混音")}, "retryable": true}, nil
+	}
+	provider := firstNonEmpty(strings.TrimSpace(in.VoiceProvider), "piper")
+	rate := 4
+	if in.VoiceRate != nil {
+		rate = *in.VoiceRate
+	}
+	volume := 100
+	if in.VoiceVolume != nil {
+		volume = *in.VoiceVolume
+	}
+	audioDir := filepath.Join(creativeRoot(root, item.ID), "audio")
+	output := filepath.Join(audioDir, "voice-"+beat.ID+".wav")
+	clip, err := synthesizeVoiceWithOptions(root, beat.Narration, output, rate, volume, in.AllowRestrictedVoice, voiceOptionsFromRequest(in, provider, in.Voice))
+	if err != nil {
+		return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("AUDIO_SPEECH_FAILED", "audio", err.Error(), "检查 Provider、声音或许可后重试")}, "retryable": true}, nil
+	}
+	clip.BeatID = beat.ID
+	clip.Start = beat.Start
+	clip.WindowSeconds = beat.DurationSeconds
+	applyFitPolicy(&clip)
+
+	replaced := false
+	for index := range manifest.Clips {
+		if manifest.Clips[index].BeatID == beat.ID {
+			manifest.Clips[index] = clip
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		manifest.Clips = append(manifest.Clips, clip)
+	}
+	manifest.VoiceProvider = provider
+	manifest.Voice = clip.Voice
+	manifest.VoiceLicense = clip.License
+	manifest.CommercialVoice = clip.CommercialUse
+	manifest.Rate = rate
+	effective := map[string]float64{}
+	for _, item := range manifest.Clips {
+		effective[item.BeatID] = item.EffectiveDuration
+	}
+	manifest.Subtitles = buildSubtitles(beats, effective, 24, 0.9)
+	subtitlesPath := filepath.Join(audioDir, "subtitles.json")
+	if err := writeJSON(subtitlesPath, map[string]any{"version": "himind.subtitles.v1", "creative_id": item.ID, "generated_at": now(), "subtitles": manifest.Subtitles}); err != nil {
+		return nil, himindjsonrpc.InternalError(err.Error())
+	}
+	manifest.SubtitlesPath = workspaceRelativePath(root, subtitlesPath)
+
+	clipInputs := make([]voiceClipInput, 0, len(manifest.Clips))
+	for _, item := range manifest.Clips {
+		clipInputs = append(clipInputs, voiceClipInput{Path: item.Path, Start: item.Start, WindowSeconds: item.WindowSeconds, Tempo: item.Tempo, FitToWindow: true, Label: item.BeatID})
+	}
+	bgmPath := ""
+	if manifest.BGM != nil {
+		bgmPath = manifest.BGM.Path
+	}
+	mixPath := manifest.MixPath
+	if strings.TrimSpace(mixPath) == "" {
+		mixPath = filepath.ToSlash(filepath.Join(metadataDir, creativeDir, item.ID, "audio", "mix.m4a"))
+	}
+	targetMix, err := workspaceFile(root, mixPath)
+	if err != nil {
+		return nil, himindjsonrpc.InternalError(err.Error())
+	}
+	if err := mixAudio(root, clipInputs, bgmPath, manifest.DurationSeconds, manifest.VoiceGainDB, manifest.BGMGainDB, manifest.Ducking, targetMix); err != nil {
+		return nil, himindjsonrpc.InternalError("重配后混音失败: " + err.Error())
+	}
+	if qa, qaErr := analyzeAudio(targetMix, manifest.DurationSeconds); qaErr == nil && qa != nil {
+		qa.Path = workspaceRelativePath(root, targetMix)
+		manifest.QA = qa
+	}
+	if err := writeJSON(filepath.Join(audioDir, audioManifestName), manifest); err != nil {
+		return nil, himindjsonrpc.InternalError(err.Error())
+	}
+	return map[string]any{"state": "ready", "clip": clip, "manifest": manifest, "subtitles_path": manifest.SubtitlesPath, "mix_path": manifest.MixPath, "next": "重新预览并导出成片"}, nil
+}
+
+func audioVoiceListCapability(in requestInput) (any, *himindjsonrpc.Error) {
+	provider := strings.TrimSpace(in.VoiceProvider)
+	if !strings.HasPrefix(strings.ToLower(provider), "agent:") {
+		return map[string]any{"state": "unsupported", "provider": provider, "items": []any{}, "message": "voice.list is available for Agent cloud providers only"}, nil
+	}
+	serviceID := strings.TrimPrefix(provider, "agent:")
+	result, err := agentVoiceList(serviceID, in.Value)
+	if err != nil {
+		return nil, himindjsonrpc.InternalError(err.Error())
+	}
+	result["provider"] = provider
+	result["service_id"] = serviceID
+	return result, nil
+}
+
+type voicePreviewCacheRecord struct {
+	Version int       `json:"version"`
+	Clip    voiceClip `json:"clip"`
+}
+
+func voicePreviewCachePaths(root string, in requestInput, provider, text string) (string, string, error) {
+	format := strings.ToLower(firstNonEmpty(strings.TrimSpace(in.VoiceFormat), "wav"))
+	switch format {
+	case "wav", "mp3", "opus":
+	default:
+		format = "wav"
+	}
+	speed := any(nil)
+	if in.VoiceSpeed != nil {
+		speed = *in.VoiceSpeed
+	}
+	commercial := false
+	if in.VoiceCommercialUse != nil {
+		commercial = *in.VoiceCommercialUse
+	}
+	rate, volume := 0, 100
+	if in.VoiceRate != nil {
+		rate = *in.VoiceRate
+	}
+	if in.VoiceVolume != nil {
+		volume = *in.VoiceVolume
+	}
+	key, err := stableJSONSHA256(struct {
+		Version         int            `json:"version"`
+		Provider        string         `json:"provider"`
+		Voice           string         `json:"voice"`
+		Model           string         `json:"model"`
+		License         string         `json:"license"`
+		CommercialUse   bool           `json:"commercial_use"`
+		Rate            int            `json:"rate"`
+		Volume          int            `json:"volume"`
+		Speed           any            `json:"speed"`
+		Format          string         `json:"format"`
+		ProviderOptions map[string]any `json:"provider_options,omitempty"`
+		Text            string         `json:"text"`
+	}{
+		Version: 1, Provider: provider, Voice: in.Voice, Model: in.VoiceModel,
+		License: in.VoiceLicense, CommercialUse: commercial, Rate: rate,
+		Volume: volume, Speed: speed, Format: format,
+		ProviderOptions: in.ProviderOptions, Text: text,
+	})
+	if err != nil {
+		return "", "", err
+	}
+	dir := filepath.Join(root, metadataDir, "cache", "voice-previews")
+	return filepath.Join(dir, key+"."+format), filepath.Join(dir, key+".json"), nil
+}
+
+func loadVoicePreviewCache(path, metadataPath string) (voiceClip, bool) {
+	var record voicePreviewCacheRecord
+	if err := readJSON(metadataPath, &record); err != nil || record.Version != 1 {
+		return voiceClip{}, false
+	}
+	if strings.TrimSpace(record.Clip.Path) == "" {
+		return voiceClip{}, false
+	}
+	actual, err := fileSHA256(path)
+	if err != nil || !strings.EqualFold(actual, record.Clip.SHA256) {
+		return voiceClip{}, false
+	}
+	return record.Clip, true
+}
+
+func saveVoicePreviewCache(path, metadataPath string, clip voiceClip) error {
+	if err := writeJSON(metadataPath, voicePreviewCacheRecord{Version: 1, Clip: clip}); err != nil {
+		return err
+	}
+	pruneVoicePreviewCache(filepath.Dir(path), 128)
+	return nil
+}
+
+func pruneVoicePreviewCache(dir string, maxRecords int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) <= maxRecords*2 {
+		return
+	}
+	type cacheEntry struct {
+		path    string
+		modTime time.Time
+	}
+	files := make([]cacheEntry, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		files = append(files, cacheEntry{path: filepath.Join(dir, entry.Name()), modTime: info.ModTime()})
+	}
+	if len(files) <= maxRecords*2 {
+		return
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].modTime.Before(files[j].modTime) })
+	for _, item := range files[:len(files)-maxRecords*2] {
+		_ = os.Remove(item.path)
+	}
+}
+
 func audioSpeechCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	root, err := workspace(in.WorkspaceRoot)
 	if err != nil {
@@ -333,8 +566,22 @@ func audioSpeechCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			return nil, himindjsonrpc.InvalidParams("creative_id or value.text is required")
 		}
 		output := strings.TrimSpace(in.Output)
+		cachePath := ""
+		cacheMetadataPath := ""
 		if output == "" {
-			output = filepath.ToSlash(filepath.Join(metadataDir, "audio", "speech-"+strconv.FormatInt(time.Now().UnixNano(), 10)+".wav"))
+			if strings.HasPrefix(strings.ToLower(provider), "agent:") && asBool(in.Value["preview"]) {
+				var err error
+				cachePath, cacheMetadataPath, err = voicePreviewCachePaths(root, in, provider, text)
+				if err != nil {
+					return nil, himindjsonrpc.InternalError("构建试听缓存键失败: " + err.Error())
+				}
+				output = workspaceRelativePath(root, cachePath)
+				if clip, ok := loadVoicePreviewCache(cachePath, cacheMetadataPath); ok {
+					return map[string]any{"state": "ready", "clip": clip, "provider": provider, "cached": true}, nil
+				}
+			} else {
+				output = filepath.ToSlash(filepath.Join(metadataDir, "audio", "speech-"+strconv.FormatInt(time.Now().UnixNano(), 10)+".wav"))
+			}
 		}
 		path, err := workspaceFile(root, output)
 		if err != nil {
@@ -344,7 +591,13 @@ func audioSpeechCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		if err != nil {
 			return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("AUDIO_SPEECH_FAILED", "audio", err.Error(), "检查 TTS 运行时/voice/license 后重试")}, "retryable": true}, nil
 		}
-		return map[string]any{"state": "ready", "clip": clip, "provider": provider}, nil
+		warnings := []string{}
+		if cachePath != "" {
+			if err := saveVoicePreviewCache(cachePath, cacheMetadataPath, clip); err != nil {
+				warnings = append(warnings, "试听已生成，但缓存元数据写入失败: "+err.Error())
+			}
+		}
+		return map[string]any{"state": "ready", "clip": clip, "provider": provider, "cached": false, "warnings": warnings}, nil
 	}
 
 	beats, item, err := loadAudioBeats(root, in.CreativeID)

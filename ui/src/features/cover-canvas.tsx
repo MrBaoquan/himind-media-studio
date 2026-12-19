@@ -1,36 +1,39 @@
 import {useEffect, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
-import {coverDragPosition, coverLayerBounds, coverLayerNames, type CoverBox, type CoverLayer} from '../utils/cover-preview';
+import {coverCanvasLayer, coverCanvasLayerNames, coverCanvasLayers, coverDragPosition, coverLayerBounds, type CoverBox, type CoverCanvasLayer, type CoverLayer} from '../utils/cover-preview';
 import {bindPointerGesture} from './timeline/pointer-gesture';
 
 type Position = {x: number; y: number};
 type LayerBounds = NonNullable<ReturnType<typeof coverLayerBounds>>;
 
-export function CoverCanvas({background, layers, boxes, width, height, focus, raw, revision, selected, onSelect, onMove}: {
+export function CoverCanvas({background, layers, boxes, width, height, focus, focusX = 50, raw, revision, selected, onSelect, onMove, canMove}: {
   background: string;
-  layers: {role: CoverLayer; data_url: string}[];
+  layers: {role: CoverLayer; line?: number; data_url: string}[];
   boxes: CoverBox[];
   width: number;
   height: number;
   focus: number;
+  focusX?: number;
   raw: boolean;
   revision?: string;
-  selected: CoverLayer;
-  onSelect: (layer: CoverLayer) => void;
-  onMove: (layer: CoverLayer, position: Position) => void;
+  selected: CoverCanvasLayer;
+  onSelect: (layer: CoverCanvasLayer) => void;
+  onMove: (layer: CoverCanvasLayer, position: Position) => void;
+  canMove: (layer: CoverCanvasLayer) => boolean;
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const disposeGesture = useRef<(() => void) | undefined>(undefined);
-  const [moving, setMoving] = useState<{layer: CoverLayer; delta: Position}>();
-  const [committed, setCommitted] = useState<{revision?: string; layer: CoverLayer; delta: Position}>();
+  const [moving, setMoving] = useState<{layer: string; delta: Position}>();
+  const [committed, setCommitted] = useState<{revision?: string; layer: string; delta: Position}>();
   useEffect(() => () => disposeGesture.current?.(), []);
 
   function position(bounds: LayerBounds, delta: Position) {
-    const start = {x: bounds.centerX / width * 100, y: bounds.y / height * 100};
+    const anchor = bounds.align === 'left' ? bounds.x : bounds.align === 'right' ? bounds.x + bounds.width : bounds.centerX;
+    const start = {x: anchor / width * 100, y: bounds.y / height * 100};
     const at = coverDragPosition(start, delta, bounds, {width, height});
     return {at, delta: {x: at.x - start.x, y: at.y - start.y}};
   }
 
-  function startDrag(event: PointerEvent<HTMLButtonElement>, layer: CoverLayer, bounds: LayerBounds) {
+  function startDrag(event: PointerEvent<HTMLButtonElement>, layer: CoverCanvasLayer, bounds: LayerBounds) {
     if (event.button !== 0 || !event.isPrimary) return;
     const area = stage.current?.getBoundingClientRect();
     if (!area?.width || !area.height) return;
@@ -60,7 +63,7 @@ export function CoverCanvas({background, layers, boxes, width, height, focus, ra
     });
   }
 
-  function layerDelta(role: CoverLayer) {
+  function layerDelta(role: string) {
     if (moving?.layer === role) return moving.delta;
     if (committed?.layer === role && committed.revision === revision) return committed.delta;
     return {x: 0, y: 0};
@@ -68,16 +71,17 @@ export function CoverCanvas({background, layers, boxes, width, height, focus, ra
 
   return <div className="cover-canvas" ref={stage} data-testid="cover-canvas"
     style={{aspectRatio: `${width} / ${height}`, '--cover-ratio': width / height} as CSSProperties}>
-    <img src={background} alt="封面预览" draggable={false} style={raw ? {objectFit: 'cover', objectPosition: `50% ${focus}%`} : undefined} />
+    <img src={background} alt="封面预览" draggable={false} style={raw ? {objectFit: 'cover', objectPosition: `${focusX}% ${focus}%`} : undefined} />
     {layers.map(layer => {
-      const delta = layerDelta(layer.role);
-      return <img key={layer.role} src={layer.data_url} alt="" draggable={false} className="cover-canvas-layer" style={{transform: `translate(${delta.x}%, ${delta.y}%)`}} />;
+      const id = coverCanvasLayer(layer);
+      const delta = layerDelta(id);
+      return <img key={id} src={layer.data_url} alt="" draggable={false} className="cover-canvas-layer" style={{transform: `translate(${delta.x}%, ${delta.y}%)`}} />;
     })}
-    {(['title', 'detail', 'brand'] as const).map(layer => {
+    {coverCanvasLayers.map(layer => {
       const bounds = coverLayerBounds(boxes, layer);
-      if (!bounds || !layers.some(item => item.role === layer)) return null;
+      if (!bounds || !canMove(layer) || !layers.some(item => coverCanvasLayer(item) === layer)) return null;
       const delta = layerDelta(layer);
-      return <button key={layer} type="button" className="cover-canvas-target" aria-label={`移动${coverLayerNames[layer]}`} aria-pressed={selected === layer}
+      return <button key={layer} type="button" className="cover-canvas-target" aria-label={`移动${coverCanvasLayerNames[layer]}`} aria-pressed={selected === layer}
         style={{left: `${bounds.x / width * 100 + delta.x}%`, top: `${bounds.y / height * 100 + delta.y}%`, width: `${bounds.width / width * 100}%`, height: `${bounds.height / height * 100}%`}}
         onClick={() => onSelect(layer)}
         onPointerDown={event => startDrag(event, layer, bounds)}

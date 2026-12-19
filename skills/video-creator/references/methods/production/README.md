@@ -90,18 +90,18 @@ materialize 成功后，项目会记录 `source_creative_id` 与 `source_creativ
 9.1. **有旁白的视频必须先做音频底座。** 在最终预览/渲染前调用：
 
    ```text
-   audio.catalog
-   → 如 Piper 未安装：audio.runtime.install
-   → audio.pipeline.render
-   → audio.align
-   → audio.subtitle.from-alignment
+   media.workbench.audio.catalog
+   → 如 Piper 未安装：media.workbench.audio.runtime.install
+   → media.workbench.audio.build
+   → media.workbench.audio.align
+   → media.workbench.audio.subtitle.from-alignment
    → media.workbench.audio.attach
-   → audio.qa.signal
-   → audio.qa.sync
+   → media.workbench.audio.qa
+   → media.workbench.audio.qa.sync
    ```
 
-   - `audio.pipeline.render` 会逐 beat 合成旁白、生成 BGM、混音并完成音频 QA，返回 manifest；
-   - `audio.align` + `audio.subtitle.from-alignment` 生成逐词对齐字幕；`audio.qa.sync` 检查字幕漂移；
+   - `media.workbench.audio.build` 会逐 beat 合成旁白、生成 BGM、混音并完成音频 QA，返回 manifest；
+   - `media.workbench.audio.align` + `media.workbench.audio.subtitle.from-alignment` 生成逐词对齐字幕；`media.workbench.audio.qa.sync` 检查字幕漂移；
    - 受限 voice pack（如 `zh_CN-huayan-medium`）只能用于开发/演示，必须显式传 `allow_restricted_voice=true`；正式交付优先使用可商用 voice pack；
    - 音频 QA 目标：-16±2 LUFS、真峰值 ≤ -1.5 dBTP、无削波、时长误差 ≤ 0.2s；
    - 音频生成会改变项目源码哈希，必须重新 `preview.review` 与 `preview.determinism`；
@@ -143,19 +143,19 @@ materialize 成功后，项目会记录 `source_creative_id` 与 `source_creativ
 
 涉及角色、主体、场景复用，或用 AI 生成关键帧时，按下面的顺序做：
 
-1. **先沉淀参考包，再生成。** 调用 `visual.reference.pack` 把确认可用的参考图写成标准 Asset Pack（`asset-packs/<pack_id>/<version>/asset-pack.json`），记录 SHA-256、尺寸、许可证与商用标记。
+1. **先沉淀参考包，再生成。** 调用 `media.workbench.visual.reference.pack` 把确认可用的参考图写成标准 Asset Pack（`asset-packs/<pack_id>/<version>/asset-pack.json`），记录 SHA-256、尺寸、许可证与商用标记。
    - 许可证未知会返回 `REFERENCE_LICENSE_UNKNOWN`；商业发布前必须补齐 `license` / `license_url`。
    - 参考包可被 `media.workbench.asset.list/read` 发现；Skill 不直接读文件。
-2. **生成前校验。** 调用 `visual.reference.validate`；`state=blocked` 时先修资源或哈希，不要把失效参考带进生成。
-3. **生成后检查一致性。** 调用 `visual.reference.character.consistency`，传入候选图列表与参考包路径：
+2. **生成前校验。** 调用 `media.workbench.visual.reference.validate`；`state=blocked` 时先修资源或哈希，不要把失效参考带进生成。
+3. **生成后检查一致性。** 调用 `media.workbench.visual.reference.character.consistency`，传入候选图列表与参考包路径：
    - `state=drift`：更换候选，或把确认可用的角度补进参考包，再重新校验；
    - `REFERENCE_NEAR_THRESHOLD` 是提醒，发布前人工复核主体细节。
-4. **关键帧画质门禁。** 调用 `visual.image.qa`：
+4. **关键帧画质门禁。** 调用 `media.workbench.visual.image.qa`：
    - `banding_score ≥ 0.78`：加入确定性 dither/grain、提高色彩位深，或改用渐变噪声；
    - `blockiness ≥ 1.8`：提高编码码率，中间帧使用 PNG；
    - `clip_high_ratio > 0.30`：降低发光强度或使用 tone mapping；
    - `sharpness` 过低：检查空帧、景深与降噪强度。
-5. **成片抽帧复检。** 调用 `visual.video.qa`，默认均匀采样 5 帧，或按场景边界传 `times`：
+5. **成片抽帧复检。** 调用 `media.workbench.visual.video.qa`，默认均匀采样 5 帧，或按场景边界传 `times`：
    - `worst_banding ≥ 0.78`：回溯该时间点，按色带门禁处理；
    - `0.60–0.78`：记录为待复核，纸张/平面风格结合 Style Pack 的 `banding_gate` 判断；
    - 抽帧失败、空帧、未解码是 blocker，必须修复后再交付。

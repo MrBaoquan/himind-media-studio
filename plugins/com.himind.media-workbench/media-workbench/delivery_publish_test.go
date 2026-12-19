@@ -5,8 +5,131 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestProjectDeliveryUpdatesCurrentAndRetainsExplicitVersion(t *testing.T) {
+	root := t.TempDir()
+	projectID := "project-exports"
+	if err := writeJSON(filepath.Join(root, metadataDir, projectDir, projectID, "project.json"),
+		project{ID: projectID, IndependentWorkspace: true}); err != nil {
+		t.Fatal(err)
+	}
+	videoPath := filepath.Join(root, metadataDir, artifactDir, "video.mp4")
+	if err := os.MkdirAll(filepath.Dir(videoPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	makeVideo := func(id, contents string) artifact {
+		t.Helper()
+		path := filepath.Join(filepath.Dir(videoPath), id+".mp4")
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+		item, err := makeArtifact(id, "video/mp4", path, projectID, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	first := makeVideo("first-video", "first version")
+	second := makeVideo("second-video", "second version")
+	batch := deliveryBatch{ID: "2026-12-12_09-30-00-123456789abc"}
+	plan, err := planDeliveryDestination(root, projectID, &batch)
+	if err != nil || plan.Path != filepath.Join(root, "成片") || plan.PreviousBatchID != "" {
+		t.Fatalf("unexpected first destination: %+v %v", plan, err)
+	}
+	if _, err := os.Stat(plan.Path); !os.IsNotExist(err) {
+		t.Fatalf("planning created the folder: %v", err)
+	}
+	export := func(item artifact, batch deliveryBatch) map[string]any {
+		t.Helper()
+		value, rpcErr := deliveryPublishCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID,
+			ArtifactID: item.ID, Path: item.Path, DeliveryBatch: &batch, VideoOnly: true})
+		result := asMap(value)
+		if rpcErr != nil || result["state"] != "published" {
+			t.Fatalf("project export failed: %+v %v", result, rpcErr)
+		}
+		return result
+	}
+	firstResult := export(first, batch)
+	current := asString(firstResult["published_path"])
+	historyBatch := deliveryBatch{ID: "2026-12-12_09-31-00-123456789abc", KeepVersion: true}
+	historical := asString(export(first, historyBatch)["published_path"])
+	if historical != filepath.Join(plan.Path, "历史版本", historyBatch.ID, "成片.mp4") {
+		t.Fatalf("unexpected historical version location: %s", historical)
+	}
+	batch2 := deliveryBatch{ID: "2026-12-12_09-32-00-123456789abc", Replaces: batch.ID}
+	secondPlan, err := planDeliveryDestination(root, projectID, &batch2)
+	if err != nil || secondPlan.Path != plan.Path || secondPlan.PreviousBatchID != batch.ID {
+		t.Fatalf("unexpected replacement plan: %+v %v", secondPlan, err)
+	}
+	for range []int{1, 2} {
+		if result := export(second, batch2); result["published_path"] != current {
+			t.Fatalf("replacement moved to another output path: %+v", result)
+		}
+	}
+	if err := verifyArtifactDigest(current, second.SHA256); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyArtifactDigest(historical, first.SHA256); err != nil {
+		t.Fatal(err)
+	}
+	if _, rpcErr := deliveryPublishCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID,
+		ArtifactID: first.ID, Path: first.Path, DeliveryBatch: &batch, VideoOnly: true}); rpcErr == nil || !strings.Contains(rpcErr.Message, "已有更新") {
+		t.Fatalf("stale retry unexpectedly replaced new version: %v", rpcErr)
+	}
+	if err := os.WriteFile(current, []byte("user changed the file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	batch3 := deliveryBatch{ID: "2026-12-12_09-33-00-123456789abc", Replaces: batch2.ID}
+	if _, rpcErr := deliveryPublishCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID,
+		ArtifactID: first.ID, Path: first.Path, DeliveryBatch: &batch3, VideoOnly: true}); rpcErr == nil || !strings.Contains(rpcErr.Message, "已修改或未登记") {
+		t.Fatalf("manually modified output was not protected: %v", rpcErr)
+	}
+}
+
+func TestProjectDeliveryRecoversInterruptedBundle(t *testing.T) {
+	root := t.TempDir()
+	output := filepath.Join(root, "成片")
+	meta := filepath.Join(root, "meta")
+	stage := filepath.Join(meta, "stage-test")
+	for _, dir := range []string{output, stage} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prepare := func(path, content string) string {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		digest, err := fileSHA256(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return digest
+	}
+	video := "成片.mp4"
+	cover := "封面.png"
+	oldVideo := prepare(filepath.Join(stage, "old-"+video), "original video")
+	oldCover := prepare(filepath.Join(output, cover), "original cover")
+	newVideo := prepare(filepath.Join(output, video), "uncommitted video")
+	newCover := prepare(filepath.Join(stage, "new-"+cover), "new cover")
+	transaction := projectDeliveryTransaction{Stage: filepath.Base(stage), Before: map[string]string{video: oldVideo, cover: oldCover},
+		Next: projectDeliveryReceipt{BatchID: "2026-12-12_10-30-00-123456789abc", VideoID: "sample-video", Files: map[string]string{video: newVideo, cover: newCover}}}
+	if err := writeArchiveJSON(filepath.Join(meta, "pending.json"), transaction); err != nil {
+		t.Fatal(err)
+	}
+	if err := recoverProjectDelivery(meta, output, "2026-12-12_10-00-00-123456789abc"); err != nil {
+		t.Fatal(err)
+	}
+	for name, expected := range transaction.Before {
+		if err := verifyArtifactDigest(filepath.Join(output, name), expected); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func makeDeliveryTestVideo(t *testing.T, path string, width, height int) {
 	t.Helper()

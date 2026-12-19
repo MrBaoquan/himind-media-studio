@@ -278,8 +278,8 @@ function capabilityLabel(capability: string): string {
   const labels: Record<string, string> = {
     'media.image.generate': 'AI 图片生成',
     'media.video.generate': 'AI 视频生成',
-    'visual.reference.style-profile': '参考视频分析',
-    'visual.reference.style-compare': '风格一致性检查',
+    'media.workbench.visual.reference.style-profile': '参考视频分析',
+    'media.workbench.visual.reference.style-compare': '风格一致性检查',
     'audio.tts.generate': '旁白生成',
   };
   return labels[capability] ?? '生成能力';
@@ -2353,7 +2353,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
         setError('找不到参考视频。请确认文件仍在工作区，然后重试。');
         return;
       }
-      const result = await callCapability<any>('visual.reference.style-profile', {
+      const result = await callCapability<any>('media.workbench.visual.reference.style-profile', {
         workspace_root: workspace,
         video_path: sourcePath,
         sample_count: 8,
@@ -2415,7 +2415,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
         setError('找不到待检查视频。请确认文件仍在工作区，然后重试。');
         return;
       }
-      const result = await callCapability<any>('visual.reference.style-compare', {
+      const result = await callCapability<any>('media.workbench.visual.reference.style-compare', {
         workspace_root: workspace,
         profile_path: profilePath,
         video_path: targetPath,
@@ -2863,7 +2863,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
         const currentProfile = JSON.parse(new TextDecoder().decode(profileFile.bytes));
         const profileValidation = await validateOutputStyleAuditProfile(preparation, currentProfile);
         if (profileValidation.state !== 'ready') throw new Error(profileValidation.message);
-        const audit = await callCapability<any>('visual.reference.style-compare', preparation.request);
+        const audit = await callCapability<any>('media.workbench.visual.reference.style-compare', preparation.request);
         outputStyleAuditManifest = projectOutputStyleAudit(preparation, audit);
       } catch (err) {
         outputStyleAuditManifest = failedOutputStyleAudit(videoRef, err instanceof Error ? err.message : String(err));
@@ -3792,7 +3792,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
     setError(null);
     setNotice(null);
     try {
-      const result = await callCapability<{state?: string; project?: {id?: string}; blockers?: unknown[]}>('media.workbench.creative.materialize', {workspace_root: workspace, creative_id: selectedId});
+      const result = await callCapability<{state?: string; project?: {id?: string}; blockers?: unknown[]}>('media.workbench.creative.materialize', {workspace_root: workspace, creative_id: selectedId, naming_policy_version: '1'});
       const projectId = result.project?.id;
       if (result.state === 'blocked' || !projectId) throw new Error(`暂时无法创建视频项目：还有 ${result.blockers?.length ?? 0} 个问题需要处理。`);
       await onMaterialized(projectId);

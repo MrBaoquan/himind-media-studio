@@ -69,12 +69,13 @@ func TestCreativeMontageRetryPreservesTimelineEdits(t *testing.T) {
 	}
 	first := prepared.(map[string]any)
 	id := first["project_id"].(string)
+	projectRoot := first["workspace_root"].(string)
 	var doc timelineDoc
-	if err := readJSON(timelineStorePath(in.WorkspaceRoot, id), &doc); err != nil {
+	if err := readJSON(timelineStorePath(projectRoot, id), &doc); err != nil {
 		t.Fatal(err)
 	}
 	doc.Tracks[2].Clips[0].Text = "用户在时间线改过的文字"
-	if saved, err := timelineSaveCapability(requestInput{WorkspaceRoot: in.WorkspaceRoot, ProjectID: id, Timeline: doc}); err != nil || asString(asMap(saved)["state"]) != "ready" {
+	if saved, err := timelineSaveCapability(requestInput{WorkspaceRoot: projectRoot, ProjectID: id, Timeline: doc}); err != nil || asString(asMap(saved)["state"]) != "ready" {
 		t.Fatal("could not save timeline edit", err)
 	}
 	replayed, rpcErr := creativeMontagePrepare(request)
@@ -85,7 +86,7 @@ func TestCreativeMontageRetryPreservesTimelineEdits(t *testing.T) {
 	if second["project_id"] != id || second["reused"] != true {
 		t.Fatal("retry created a different project")
 	}
-	if err := readJSON(timelineStorePath(in.WorkspaceRoot, id), &doc); err != nil || doc.Tracks[2].Clips[0].Text != "用户在时间线改过的文字" {
+	if err := readJSON(timelineStorePath(projectRoot, id), &doc); err != nil || doc.Tracks[2].Clips[0].Text != "用户在时间线改过的文字" {
 		t.Fatal("retry overwrote timeline edit", err)
 	}
 }

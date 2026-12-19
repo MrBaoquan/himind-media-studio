@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {ArrowRight, Film, Image as ImageIcon, Play} from 'lucide-react';
+import {ArrowRight, Film, FolderOpen, Image as ImageIcon, Play} from 'lucide-react';
 import {callCapability} from '../api/capability';
 import {UserError} from '../components/ui';
 import type {Artifact, ProjectSummary} from '../types';
@@ -7,6 +7,7 @@ import {retryCapacity} from '../utils/capability-retry';
 import {candidateRevisionState, matchesTimelineVersion, pairedPreviewCover, selectPreviewCandidate} from '../utils/delivery-candidate';
 import {ArtifactVideo} from './artifact-video';
 import {useArtifactBlob} from './timeline/hooks';
+import {latestExportedFiles, openDeliveryArtifact} from '../utils/delivery-output';
 
 type PreviewSummary = {
   project_id: string;
@@ -42,19 +43,22 @@ function PreviewCover({workspace, artifact}: {workspace: string; artifact: Artif
   return <img src={cover.url} alt={artifact.cover?.title || '所选成片的封面'} onError={() => setFailed(true)} />;
 }
 
-export function ProjectLibraryPreview({project, active, onOpen}: {
+export function ProjectLibraryPreview({project, active, initialTab = 'video', initialVideoId = '', onOpen}: {
   project: ProjectSummary;
   active: boolean;
+  initialTab?: 'video' | 'cover';
+  initialVideoId?: string;
   onOpen: (action: ProjectPreviewAction) => void;
 }) {
   const workspace = project.workspace_root || '';
   const [summary, setSummary] = useState<PreviewSummary | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
+  const [openError, setOpenError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [tab, setTab] = useState<'video' | 'cover'>('video');
-  const [candidateId, setCandidateId] = useState('');
-  const [requestedVideo, setRequestedVideo] = useState('');
+  const [tab, setTab] = useState<'video' | 'cover'>(initialTab);
+  const [candidateId, setCandidateId] = useState(initialVideoId);
+  const [requestedVideo, setRequestedVideo] = useState(initialVideoId);
   const [videoRetry, setVideoRetry] = useState(0);
   const position = useRef({id: '', seconds: 0});
 
@@ -78,8 +82,10 @@ export function ProjectLibraryPreview({project, active, onOpen}: {
   }, [active, workspace, project.id, project.revision, attempt]);
 
   const videos = summary?.videos ?? [];
-  const candidate = status === 'ready' ? selectPreviewCandidate(videos, candidateId, summary?.timeline_revision, summary?.timeline_sha256) : undefined;
+  const candidate = status === 'ready' ? candidateId ? videos.find(item => item.artifact_id === candidateId)
+    : selectPreviewCandidate(videos, '', summary?.timeline_revision, summary?.timeline_sha256) : undefined;
   const cover = pairedPreviewCover(summary?.covers ?? [], candidate);
+  const exported = candidate ? latestExportedFiles([candidate]) : undefined;
   const current = candidate && matchesTimelineVersion(candidate, summary?.timeline_revision, summary?.timeline_sha256);
   const location = () => candidate && position.current.id === candidate.artifact_id ? position.current.seconds : 0;
   const videoRequested = candidate && (candidate.size <= IMMEDIATE_VIDEO_BYTES || requestedVideo === candidate.artifact_id);
@@ -90,23 +96,30 @@ export function ProjectLibraryPreview({project, active, onOpen}: {
         <button type="button" className="segmented-item" aria-pressed={tab === 'video'} onClick={() => setTab('video')}><Film size={13} />视频</button>
         <button type="button" className="segmented-item" aria-pressed={tab === 'cover'} onClick={() => setTab('cover')}><ImageIcon size={13} />封面</button>
       </div>
-      {candidate && videos.length > 1 ? <label className="project-preview-picker"><span>成片版本</span><select className="field" value={candidate.artifact_id} onChange={event => setCandidateId(event.target.value)}>
+      {status === 'ready' && (videos.length > 1 || (!candidate && videos.length > 0)) ? <label className="project-preview-picker"><span>成片版本</span><select className="field" value={candidate?.artifact_id ?? ''} onChange={event => setCandidateId(event.target.value)}>
+        {!candidate && <option value="" disabled>选择其他版本</option>}
         {videos.map(item => <option key={item.artifact_id} value={item.artifact_id}>{previewVersionLabel(item, summary?.covers || [])}</option>)}
       </select></label> : null}
     </header>
     <div className="project-preview-media" data-mode={tab} aria-busy={status === 'loading'}>
       {status === 'loading' ? <p role="status">正在读取工程预览…</p> : status === 'error' ?
         <UserError error={error} context="读取工程预览" compact onRetry={() => setAttempt(value => value + 1)} /> : !candidate ?
-        <p>尚无成片</p> : tab === 'cover' ?
+        <p>{candidateId ? '所选成片已不可用' : '尚无成片'}</p> : tab === 'cover' ?
         cover && active ? <PreviewCover key={cover.artifact_id} workspace={workspace} artifact={cover} /> : <p>该成片暂无已确认封面</p> :
         !videoRequested ? <button type="button" className="btn" onClick={() => setRequestedVideo(candidate.artifact_id)}><Play size={14} />加载视频预览</button> :
         active ? <ArtifactVideo key={candidate.artifact_id + ':' + videoRetry} workspace={workspace} artifact={candidate}
           initialSeconds={location()} label="项目库成片播放器"
           onTime={seconds => {position.current = {id: candidate.artifact_id, seconds};}} onRetry={() => setVideoRetry(value => value + 1)} /> : null}
     </div>
+    {openError && <UserError error={openError} context="打开导出文件夹" compact />}
     <footer className="project-preview-footer">
       {candidate ? <span>{candidateRevisionState(candidate, summary?.timeline_revision, summary?.timeline_sha256)}{cover ? ' · 封面已确认' : ''}</span> : null}
       <div className="project-preview-actions" role="group" aria-label="所选工程操作">
+        {exported && <button type="button" className="btn" onClick={() => {
+          setOpenError('');
+          void openDeliveryArtifact(workspace, exported.video_id, exported.video_path, 'folder')
+            .catch(reason => setOpenError(reason instanceof Error ? reason.message : String(reason)));
+        }}><FolderOpen size={14} />打开所在文件夹</button>}
         <button type="button" className={candidate ? 'btn btn-ghost' : 'btn btn-primary'} onClick={() => onOpen({kind: 'continue', hasTimeline: Boolean(summary?.timeline_revision || project.has_timeline)})}>继续创作<ArrowRight size={14} /></button>
         {candidate && tab === 'video' ? <button type="button" className="btn btn-primary" onClick={() => onOpen({kind: 'review', artifact: candidate, seconds: location()})}>进入审片</button> : null}
         {candidate && tab === 'cover' && current ? <button type="button" className="btn btn-primary" onClick={() => onOpen({kind: 'cover', artifact: candidate, seconds: location()})}>打开封面工作台</button> : null}

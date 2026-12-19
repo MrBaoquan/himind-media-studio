@@ -1,4 +1,5 @@
 import {createTrends} from './trends.js?v=0.4.1';
+import {createReview} from './review.js?v=0.4.1';
 const host = window.__TAURI__?.core?.invoke ?? window.__TAURI_INTERNALS__?.invoke;
 const ROOT = document.querySelector('#app');
 const WORKFLOW = 'com.himind.media.workflow.daily-inspiration';
@@ -246,9 +247,9 @@ function render() {
   ROOT.replaceChildren(el('header',{},[
     el('div',{class:'row between'},[el('div',{class:'app-identity'},[el('div',{class:'row identity-title'},[el('h1',{},'内容灵感'),el('span',{class:'meta app-version',title:'当前页面版本'},`v${UI_VERSION}`)]),el('p',{class:'meta path',title:state.workspace},state.workspace?state.workspace.split(/[\\/]/).filter(Boolean).pop():'尚未绑定创作工作区')]),el('div',{class:'row'},[
       state.config.profiles.length?select('profile_id',state.profileId,state.config.profiles.map(p=>({value:p.id,label:p.name})),e=>void action('正在切换配置',()=>switchProfile(e.target.value))):null,
-      state.view!=='hot'?button(state.busy||'生成本期灵感',()=>void action('正在启动生成',()=>startRun()),selected&&state.view!=='config'?'':'primary',!state.profileId||!host||['queued','running','waiting'].includes(state.runStatus)):null,
+      state.view!=='hot'&&state.view!=='review'?button(state.busy||'生成本期灵感',()=>void action('正在启动生成',()=>startRun()),selected&&state.view!=='config'?'':'primary',!state.profileId||!host||['queued','running','waiting'].includes(state.runStatus)):null,
     ])]),
-    el('nav',{'aria-label':'灵感导航'},[{id:'today',label:'今日灵感'},{id:'hot',label:'热点'},{id:'history',label:'历史收藏'},{id:'config',label:'来源与偏好'}].map(item=>el('button',{type:'button','data-focus':`nav-${item.id}`,'aria-current':state.view===item.id?'page':undefined,disabled:Boolean(state.busy),onclick:()=>void action('正在读取',async()=>{if(item.id!=='hot')trends.pause();state.view=item.id;writeLocal(`inspiration.view:${state.workspace}`,item.id);state.selected='';state.assets=null;detailOpen=false;if(item.id==='hot')await trends.enter();else if(item.id==='history') await loadHistory();else if(item.id==='today') await loadDigests();else await loadSchedule();})},item.label))),
+    el('nav',{'aria-label':'灵感导航'},[{id:'today',label:'今日灵感'},{id:'hot',label:'热点'},{id:'review',label:'作品复盘'},{id:'history',label:'历史收藏'},{id:'config',label:'来源与偏好'}].map(item=>el('button',{type:'button','data-focus':`nav-${item.id}`,'aria-current':state.view===item.id?'page':undefined,disabled:Boolean(state.busy),onclick:()=>void action('正在读取',async()=>{if(item.id!=='hot')trends.pause();state.view=item.id;writeLocal(`inspiration.view:${state.workspace}`,item.id);state.selected='';state.assets=null;detailOpen=false;if(item.id==='hot')await trends.enter();else if(item.id==='review')await review.enter();else if(item.id==='history') await loadHistory();else if(item.id==='today') await loadDigests();else await loadSchedule();})},item.label))),
   ]));
   if(state.error&&!['failed','canceled'].includes(state.runStatus)) ROOT.append(el('div',{class:'message error',role:'alert'},state.error));
   if(state.notice) ROOT.append(el('div',{class:'message',role:'status'},state.notice));
@@ -262,17 +263,18 @@ function render() {
   ROOT.append(el('main',{id:'content',class:state.view==='config'?'config-view':'ideas-view','data-scroll-key':`main:${state.profileId}:${state.view}`,'aria-busy':Boolean(state.busy)},[
     !host?el('section',{class:'panel empty'},[el('h2',{},'需要 Agent 连接'),el('p',{},'请从生产 Agent 的内容灵感入口打开。此页面不提供演示数据。')]):!state.config.profiles.length?el('section',{class:'panel empty'},[el('h2',{},'建立创作配置'),el('p',{},'选择示例后可修改定位、时长和来源。'),el('div',{class:'row'},[
       button('使用皖美拾光示例',()=>void action('正在初始化',async()=>{await cap('media.inspiration.preset.apply',{preset:'wanmei'});await loadConfig();await loadDigests();})),button('使用软件科普示例',()=>void action('正在初始化',async()=>{await cap('media.inspiration.preset.apply',{preset:'software-explainer'});await loadConfig();await loadDigests();})),
-    ])]):state.view==='hot'?trends.page():state.view==='config'?configPage():ideasPage(),
+    ])]):state.view==='hot'?trends.page():state.view==='review'?review.page():state.view==='config'?configPage():ideasPage(),
   ]));
   for(const node of ROOT.querySelectorAll('[data-scroll-key]')) {const position=scrollPositions.get(node.dataset.scrollKey);if(position) {node.scrollTop=position.top;node.scrollLeft=position.left;}}
   if(focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
 }
 async function init() {
   if(!host) {render();return;}
-  try {const ctx=await host('get_plugin_view_context');state.workspace=(ctx.workspace_root||'').trim();if(!state.workspace) throw new Error('尚未绑定创作工作区，请先在生产 Agent 选择现有扩展工作区。');state.profileId=readLocal(`inspiration.profile:${state.workspace}`);state.historyFilter=readLocal(`inspiration.historyFilter:${state.workspace}`)==='all'?'':readLocal(`inspiration.historyFilter:${state.workspace}`)||'saved';state.view=readLocal(`inspiration.view:${state.workspace}`)||'today';if(!['today','hot','history','config'].includes(state.view))state.view='today';await loadConfig();await loadDigests();await loadSchedule();if(state.view==='history')await loadHistory();if(state.view==='hot')await trends.enter();state.runId=readLocal(runKey());state.focusedRun=readLocal(runKey()+':focused')==='1';if(state.runId) void pollRun();}
+  try {const ctx=await host('get_plugin_view_context');state.workspace=(ctx.workspace_root||'').trim()||(ctx.data_dir||ctx.data_root||'').trim();if(!state.workspace) throw new Error('尚未绑定创作工作区，且扩展私有数据目录不可用。');state.profileId=readLocal(`inspiration.profile:${state.workspace}`);state.historyFilter=readLocal(`inspiration.historyFilter:${state.workspace}`)==='all'?'':readLocal(`inspiration.historyFilter:${state.workspace}`)||'saved';state.view=readLocal(`inspiration.view:${state.workspace}`)||'today';if(!['today','hot','review','history','config'].includes(state.view))state.view='today';await loadConfig();await loadDigests();await loadSchedule();if(state.view==='history')await loadHistory();if(state.view==='hot')await trends.enter();if(state.view==='review')await review.enter();state.runId=readLocal(runKey());state.focusedRun=readLocal(runKey()+':focused')==='1';if(state.runId) void pollRun();}
   catch(error) {state.error=safe(error);}render();
 }
 const trends=createTrends({state,el,button,cap,host,action,render,select,field,form,profile,compactWindow,loadConfig,startIdeas:startRun,readLocal,writeLocal});
+const review=createReview({state,el,button,cap,host,action,render,select,profile});
 window.addEventListener('beforeunload',()=>clearTimeout(timer));
 compactWindow.addEventListener('change',()=>{detailOpen=false;render();});
 void init();

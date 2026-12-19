@@ -1100,7 +1100,7 @@ export function App() {
                 initialDeliverySection={activeHandoff?.kind === 'cover' && stage === 'deliver' ? 'cover' : 'settings'}
                 artifacts={detail.artifacts ?? []}
                 durationConflictReason={durationConflict ? currentDurationAudit?.reason : ''}
-                onSaved={refreshDetail}
+                onSaved={async () => {await refreshDetail(); setProjectBrowserRefresh(value => value + 1);}}
                 onReview={() => goStage('review')}
                 active
                 focusObject={timelineFocusObject}
@@ -1266,6 +1266,7 @@ export function App() {
   );
 }
 
+import {ContinuityHub} from './features/continuity-hub';
 function GlobalHeader({
   workspace,
   project,
@@ -1328,6 +1329,7 @@ function GlobalHeader({
         </div>
       ) : null}
       <div className="workbench-header-actions ml-auto flex items-center gap-1.5">
+        <ContinuityHub key={workspace + ':' + project?.id} project={project} workspace={workspace} refresh={onRefresh} />
         <button type="button" className="btn btn-ghost" data-active={copilotOpen} aria-pressed={copilotOpen} aria-label={copilotOpen ? '关闭创作副驾' : '打开创作副驾'} title={copilotEnabled ? '同一创作稿贯穿需求、创意、分镜、剪辑、审片和导出' : '先打开项目文件夹'} disabled={!copilotEnabled} onClick={onToggleCopilot}><Sparkles size={12} /><span className="hidden md:inline">副驾</span></button>
         <button type="button" className="btn btn-ghost header-action-secondary" onClick={onRefresh} title="刷新"><RefreshCw size={12} /><span className="hidden xl:inline">刷新</span></button>
         <button type="button" className="btn btn-ghost header-action-search" onClick={onOpenCommand} title="搜索与操作 Ctrl+K"><Search size={12} /><span>搜索命令</span></button>

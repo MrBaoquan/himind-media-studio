@@ -18,6 +18,7 @@ import (
 )
 
 type bandingLine struct {
+	Severe   bool             `json:"severe,omitempty"`
 	Label    string           `json:"label"`
 	Unique   int              `json:"unique_levels"`
 	MaxRunPX int              `json:"max_flat_run_px"`
@@ -91,7 +92,10 @@ func qualityBanding(in requestInput) (any, *himindjsonrpc.Error) {
 }
 
 func decodeVideoFrame(path string, seconds float64) (image.Image, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	return decodeVideoFrameContext(context.Background(), path, seconds)
+}
+func decodeVideoFrameContext(parent context.Context, path string, seconds float64) (image.Image, error) {
+	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, "ffmpeg",
 		"-hide_banner", "-loglevel", "error",
@@ -206,12 +210,35 @@ func analyzeBandingLine(label string, values []float64, maxRunLimit, minLevels i
 		runs = runs[:12]
 	}
 	return bandingLine{
+		Severe:   len(unique) < minLevels && maxRun > maxRunLimit*2 && steppedGradient(runs),
 		Label:    label,
 		Unique:   len(unique),
 		MaxRunPX: maxRun,
 		OK:       len(unique) >= minLevels && maxRun <= maxRunLimit,
 		Runs:     runs,
 	}
+}
+
+// A single flat strip, logo or hard colour boundary is not a gradient.
+// Require successive gentle steps on the same scanline of the same frame.
+func steppedGradient(runs []map[string]any) bool {
+	streak := 0
+	var previous float64
+	for i := 1; i < len(runs); i++ {
+		delta := runs[i]["value"].(float64) - runs[i-1]["value"].(float64)
+		if math.Abs(delta) < 0.5 || math.Abs(delta) > 16 {
+			streak = 0
+		} else if previous*delta > 0 {
+			streak++
+		} else {
+			streak = 1
+		}
+		if streak >= 3 {
+			return true
+		}
+		previous = delta
+	}
+	return false
 }
 
 func pixelLuma(img image.Image, x, y int) float64 {

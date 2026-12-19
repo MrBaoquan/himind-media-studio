@@ -46,8 +46,10 @@ export function qaStatusView(artifacts: Artifact[] = []): {label: string; tone: 
   switch (latest.quality_status) {
     case 'passed': return {label: '通过', tone: 'ok'};
     case 'warning': return {label: '通过（有提醒）', tone: 'warn'};
-    case 'failed':
-    case 'error': return {label: '未通过', tone: 'err'};
+    case 'failed': return {label: '未通过', tone: 'err'};
+    case 'error': return {label: '检查未完成', tone: 'warn'};
+    case 'preflight': return {label: '仅文件预检', tone: 'warn'};
+    case 'sampled': return {label: '已抽查', tone: 'warn'};
     default: return {label: '处理中', tone: 'warn'};
   }
 }

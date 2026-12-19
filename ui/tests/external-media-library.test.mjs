@@ -20,6 +20,7 @@ test('external media picker searches and previews shared library assets', () => 
   assert.match(picker, /scope: isLocal \? 'sources' : 'library'/);
   assert.match(picker, /asset\.tags\?\.includes\(preferredTag\)/);
   assert.match(picker, /kind: selected\.kind/);
+  assert.match(picker, /prefer_stream: true/);
 });
 
 test('external media becomes a project ProductionAsset with traceable rights metadata', () => {

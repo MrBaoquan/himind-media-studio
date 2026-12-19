@@ -15,11 +15,36 @@ import (
 )
 
 type libraryMedia struct {
-	State        string `json:"state"`
-	ArtifactID   string `json:"artifact_id,omitempty"`
-	CoverID      string `json:"cover_id,omitempty"`
-	WorkingDraft bool   `json:"working_draft,omitempty"`
-	Published    bool   `json:"published,omitempty"`
+	State        string         `json:"state"`
+	ArtifactID   string         `json:"artifact_id,omitempty"`
+	CoverID      string         `json:"cover_id,omitempty"`
+	WorkingDraft bool           `json:"working_draft,omitempty"`
+	Published    bool           `json:"published,omitempty"`
+	LatestExport *libraryExport `json:"latest_export,omitempty"`
+}
+
+type libraryExport struct {
+	VideoID   string `json:"video_id"`
+	VideoPath string `json:"video_path"`
+	CoverPath string `json:"cover_path,omitempty"`
+}
+
+func latestProjectExport(videos []artifact) *libraryExport {
+	var result *libraryExport
+	var publishedAt string
+	for _, video := range videos {
+		for _, publication := range video.Publications {
+			if publication.State != "published" || publication.PublishedPath == "" || publication.PublishedAt < publishedAt {
+				continue
+			}
+			publishedAt = publication.PublishedAt
+			result = &libraryExport{VideoID: video.ID, VideoPath: publication.PublishedPath}
+			if len(publication.CoverOutputs) > 0 {
+				result.CoverPath = publication.CoverOutputs[0].Path
+			}
+		}
+	}
+	return result
 }
 
 func describeLibraryMedia(root, projectID string) libraryMedia {
@@ -37,7 +62,7 @@ func describeLibraryMedia(root, projectID string) libraryMedia {
 			state = "history"
 		}
 	}
-	result := libraryMedia{State: state, ArtifactID: video.ID, WorkingDraft: video.RenderDraftJob != ""}
+	result := libraryMedia{State: state, ArtifactID: video.ID, WorkingDraft: video.RenderDraftJob != "", LatestExport: latestProjectExport(videos)}
 	for _, publication := range video.Publications {
 		if publication.State == "published" {
 			result.Published = true

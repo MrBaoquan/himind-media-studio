@@ -162,7 +162,7 @@ export function AudioPanel({workspace, creativeId, projectId, durationSeconds, o
   const load = useCallback(async () => {
     if (!workspace || !creativeId) return;
     try {
-      const next = await callCapability<AudioCatalog>('audio.catalog', {workspace_root: workspace});
+      const next = await callCapability<AudioCatalog>('media.workbench.audio.catalog', {workspace_root: workspace});
       setCatalog(next);
       setProvider(next.defaults?.provider || 'piper');
       setVoice(next.defaults?.voice || '');
@@ -170,7 +170,7 @@ export function AudioPanel({workspace, creativeId, projectId, durationSeconds, o
       setBgmPreset(next.defaults?.bgm_preset || 'documentary-drone');
       setBgmGain(next.defaults?.bgm_gain_db ?? -20);
       setDucking(next.defaults?.ducking ?? true);
-      const status = await callCapability<{state: string; manifest?: AudioManifest}>('audio.manifest.get', {
+      const status = await callCapability<{state: string; manifest?: AudioManifest}>('media.workbench.audio.status', {
         workspace_root: workspace,
         creative_id: creativeId,
       });
@@ -197,7 +197,7 @@ export function AudioPanel({workspace, creativeId, projectId, durationSeconds, o
     }
     setVoiceBusy(true);
     try {
-      const result = await callCapability<{items?: AgentVoice[]}>('audio.voice.list', {
+      const result = await callCapability<{items?: AgentVoice[]}>('media.workbench.audio.voice.list', {
         workspace_root: workspace,
         voice_provider: providerId,
         value: {query, self_only: false, page_size: 50, page_number: 1},
@@ -223,7 +223,7 @@ export function AudioPanel({workspace, creativeId, projectId, durationSeconds, o
     setRegeneratingBeat(beatId);
     setError(null);
     try {
-      const result = await callCapability<{state: string; manifest?: AudioManifest; blockers?: Array<{message?: string}>}>('audio.clip.regenerate', {
+      const result = await callCapability<{state: string; manifest?: AudioManifest; blockers?: Array<{message?: string}>}>('media.workbench.audio.clip.regenerate', {
         workspace_root: workspace,
         creative_id: creativeId,
         beat_id: beatId,
@@ -253,7 +253,7 @@ export function AudioPanel({workspace, creativeId, projectId, durationSeconds, o
     setError(null);
     setPreviewUrl('');
     try {
-      const result = await callCapability<{state: string; cached?: boolean; clip?: {path?: string}; blockers?: Array<{message?: string}>}>('audio.speech', {
+      const result = await callCapability<{state: string; cached?: boolean; clip?: {path?: string}; blockers?: Array<{message?: string}>}>('media.workbench.audio.speech', {
         workspace_root: workspace,
         voice_provider: provider,
         voice,
@@ -297,7 +297,7 @@ export function AudioPanel({workspace, creativeId, projectId, durationSeconds, o
     setBusyText('正在下载并校验 Piper 运行时与声音（约 150 MB）…');
     setError(null);
     try {
-      const result = await callCapability<{state: string; runtime: AudioRuntimeStatus}>('audio.runtime.install', {
+      const result = await callCapability<{state: string; runtime: AudioRuntimeStatus}>('media.workbench.audio.runtime.install', {
         workspace_root: workspace,
         runtime_id: 'piper',
         dry_run: false,
@@ -319,7 +319,7 @@ export function AudioPanel({workspace, creativeId, projectId, durationSeconds, o
     setBusyText('正在生成旁白、切分字幕、加入音乐并混音…');
     setError(null);
     try {
-      const result = await callCapability<{state: string; manifest: AudioManifest; warnings?: string[]; attached_path?: string; blockers?: any[]}>('audio.pipeline.render', {
+      const result = await callCapability<{state: string; manifest: AudioManifest; warnings?: string[]; attached_path?: string; blockers?: any[]}>('media.workbench.audio.build', {
         workspace_root: workspace,
         creative_id: creativeId,
         project_id: projectId || undefined,
@@ -344,8 +344,8 @@ export function AudioPanel({workspace, creativeId, projectId, durationSeconds, o
       let cues = result.manifest.subtitles;
       let alignmentNote = '';
       try {
-        await callCapability('audio.align', {workspace_root: workspace, creative_id: creativeId});
-        const aligned = await callCapability<{subtitles?: Array<{start: number; end: number; text: string; beat_id?: string}>}>('audio.subtitle.from-alignment', {
+        await callCapability('media.workbench.audio.align', {workspace_root: workspace, creative_id: creativeId});
+        const aligned = await callCapability<{subtitles?: Array<{start: number; end: number; text: string; beat_id?: string}>}>('media.workbench.audio.subtitle.from-alignment', {
           workspace_root: workspace,
           creative_id: creativeId,
           max_chars: 24,
@@ -438,7 +438,7 @@ export function AudioPanel({workspace, creativeId, projectId, durationSeconds, o
     setBusy(true);
     setBusyText('正在复查响度与峰值…');
     try {
-      const result = await callCapability<{qa: AudioQA}>('audio.qa.signal', {
+      const result = await callCapability<{qa: AudioQA}>('media.workbench.audio.qa', {
         workspace_root: workspace,
         path: manifest.mix_path,
         expected_duration_seconds: durationSeconds,

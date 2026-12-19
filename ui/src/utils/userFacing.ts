@@ -95,7 +95,7 @@ const qualityStatusNames: Record<string, string> = {
   passed: '通过',
   warning: '通过（有提醒）',
   failed: '未通过',
-  error: '检查失败',
+  error: '检查未完成', preflight: '仅文件预检', sampled: '已抽查',
   stale: '需要重新检查',
   ready: '已就绪',
   not_generated: '尚未生成',

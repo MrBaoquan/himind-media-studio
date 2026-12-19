@@ -21,8 +21,9 @@ import {SubtitleEditDialog} from './timeline/subtitle-edit-dialog';
 import {CaptionTrackEdit} from './timeline/caption-track-edit';
 import type {CaptionEditTarget} from './timeline/subtitle-edit';
 import {TextPanel} from './timeline/text-panel';
-import {callCapability, hostInvoke} from '../api/capability';
+import {callCapability} from '../api/capability';
 import type {Artifact, HistoryEntry, StudioMode, Timeline, TimelineClip, TimelineDiff, TimelineMediaRef, TimelineTool, TimelineTrack, TimelineTextStyle, TimelineTransform} from './timeline/types';
+import type {CoverSourceFrame} from '../utils/cover-source-frame';
 import {usePersistentState, useArtifactBlob, usePreviewBlob} from './timeline/hooks';
 import {EditingSplitter} from './timeline/editing-splitter';
 import {clampLayout, dockedEditingLayout, editingLayout} from './timeline/editing-layout';
@@ -97,6 +98,31 @@ import {LocalDraftRecovery, useLocalDraft} from '../components/local-draft-recov
 import {draftStorageKey} from '../utils/local-draft';
 import {mediaImportPlan, audioImportPlan} from '../utils/timeline-import';
 import {videoArtifacts as deliveryArtifacts} from '../utils/project-status';
+import {latestExportedFiles, openDeliveryArtifact} from '../utils/delivery-output';
+
+type DeliveryBatch = {id: string; keep_version?: boolean; replaces?: string};
+type DeliveryDirectoryPlan = {path: string; root: string; previous_batch_id?: string};
+
+type DeliveryIntent = {
+  includeCover: boolean;
+  outputDir: string;
+  libraryId: string;
+  filename: string;
+  preset: string;
+  size: VideoDimensions;
+  burnSubtitles: boolean;
+  videoId?: string;
+  coverId?: string;
+  batch?: DeliveryBatch;
+  directory?: string;
+};
+
+function newDeliveryBatchId() {
+  const timestamp = new Intl.DateTimeFormat('sv-SE', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(new Date()).replace(/\s+/, '_').replaceAll(':', '-');
+  return timestamp + '-' + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+}
 
 function commentCategoryLabel(category: string): string {
   const labels: Record<string, string> = {general: '整体', picture: '画面', sound: '声音', subtitle: '字幕', edit: '剪辑'};
@@ -133,7 +159,7 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
   defaultDeliveryPreset?: string;
   artifacts?: Artifact[];
   durationConflictReason?: string;
-  onSaved?: () => void;
+  onSaved?: () => void | Promise<void>;
   onReview?: () => void;
   active?: boolean;
   initialMode?: StudioMode;
@@ -192,9 +218,7 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
 
 
   const deliveryScope = JSON.stringify([workspace, projectId]);
-  const [deliveryOutputDir, setDeliveryOutputDir] = usePersistentState<string>('himind.workbench.delivery.output-dir.' + deliveryScope, '');
-  const [recentDeliveryDirs, setRecentDeliveryDirs] = usePersistentState<string[]>('himind.workbench.delivery.recent-output-dirs.' + deliveryScope, []);
-  const [deliveryPickerBusy, setDeliveryPickerBusy] = useState(false);
+  const [keepDeliveryVersion, setKeepDeliveryVersion] = useState(false);
   const [deliveryLibraryID, setDeliveryLibraryID] = usePersistentState<string>('himind.workbench.delivery.media-library-id.' + deliveryScope, '');
   const [externalLibraryOpen, setExternalLibraryOpen] = useState<false | 'media' | 'music'>(false);
   const [davinciOpen, setDavinciOpen] = useState(false);
@@ -205,11 +229,18 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
   const moreMenuPopoverRef = useRef<HTMLDivElement | null>(null);
   const [deliveryProgress, setDeliveryProgress] = useState<DeliveryProgress | null>(null);
   const [deliveryProgressOpen, setDeliveryProgressOpen] = useState(false);
+  const [deliveryOpenError, setDeliveryOpenError] = useState('');
   const deliveryInFlight = useRef(false);
+  const [deliveryIntent, setDeliveryIntent] = usePersistentState<DeliveryIntent | null>(`himind.delivery.v1:${workspace}:${projectId}`, null);
+  const [nextDeliveryBatchId, setNextDeliveryBatchId] = useState(newDeliveryBatchId);
+  const [deliveryDirectoryPlan, setDeliveryDirectoryPlan] = useState<{key: string; plan?: DeliveryDirectoryPlan; error?: string}>();
+  const [directoryPlanAttempt, setDirectoryPlanAttempt] = useState(0);
+  const [coverDraftChanged, setCoverDraftChanged] = useState(false);
   const [deliverySection, setDeliverySection] = useState<'settings' | 'cover'>(initialDeliverySection);
   useEffect(() => {setDeliverySection(initialDeliverySection);}, [initialDeliverySection]);
   const [deliveryDialog, setDeliveryDialog] = useState<'history' | 'checks' | null>(null);
   const [selectedDeliveryId, setSelectedDeliveryId] = useState('');
+  const [selectedCoverFrame, setSelectedCoverFrame] = useState<CoverSourceFrame | null | undefined>(undefined);
   useEffect(() => { setSelectedDeliveryId(deliveryCandidateId); }, [deliveryCandidateId, projectId]);
   const [missingMedia, setMissingMedia] = useState<string[]>([]);
   const [pendingRenderRetention, setPendingRenderRetention] = useState<'working_draft' | 'independent'>('working_draft');
@@ -227,6 +258,24 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
   const [aiDialogOpen, setAiDialogOpen] = useState(false);
   const [aiDraft, setAiDraft] = useState('');
   const [mode, setMode] = useState<StudioMode>(initialMode);
+  const deliveryBatchId = deliveryIntent?.batch?.id ?? nextDeliveryBatchId;
+  const directoryPlanKey = JSON.stringify([workspace, projectId, keepDeliveryVersion, deliveryBatchId]);
+  const directoryPlan = deliveryDirectoryPlan?.key === directoryPlanKey ? deliveryDirectoryPlan : undefined;
+  useEffect(() => {
+    if (!active || mode !== 'deliver' || deliveryIntent?.directory) return;
+    let live = true;
+    const timeout = window.setTimeout(() => {
+      void retryCapacity(() => callCapability<DeliveryDirectoryPlan>('media.workbench.delivery.plan', {
+        workspace_root: workspace, project_id: projectId,
+        delivery_batch: {id: deliveryBatchId, keep_version: keepDeliveryVersion},
+      }), () => live).then(plan => {
+        if (live && plan) setDeliveryDirectoryPlan({key: directoryPlanKey, plan});
+      }).catch(reason => {
+        if (live) setDeliveryDirectoryPlan({key: directoryPlanKey, error: reason instanceof Error ? reason.message : String(reason)});
+      });
+    }, 180);
+    return () => {live = false; window.clearTimeout(timeout);};
+  }, [active, mode, directoryPlanKey, directoryPlanAttempt, deliveryIntent?.directory]);
   const {libraries: mediaLibraries, state: mediaLibraryState, error: mediaLibraryError, reload: reloadMediaLibraries} = useMediaLibraries(active && mode === 'deliver');
   const mediaLibraryBlocker = deliveryLibraryBlocker(deliveryLibraryID, mediaLibraries, mediaLibraryState);
 
@@ -282,7 +331,6 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
   const [targetDuration, setTargetDuration] = useState(15);
   const [deliveryPreset, setDeliveryPreset] = useState(defaultDeliveryPreset);
   const [includeCover, setIncludeCover] = useState(true);
-  const [deliveryName, setDeliveryName] = useState('');
   const [releaseIntent, setReleaseIntent] = useState<'public_noncommercial' | 'public_commercial'>('public_noncommercial');
   const [rightsResult, setRightsResult] = useState<any>(null);
   const [rightsCheckSnapshot, setRightsCheckSnapshot] = useState<Timeline | null>(null);
@@ -669,20 +717,23 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
   }
   const videoArtifacts = artifacts.filter((item) => item.kind.startsWith('video/'));
   const deliveryCandidates = deliveryArtifacts(artifacts).filter((item) => item.ready !== false);
+  const lastExport = deliveryProgress?.phase === 'finished' && deliveryProgress.videoId && deliveryProgress.publishedVideo
+    ? {video_id: deliveryProgress.videoId, video_path: deliveryProgress.publishedVideo, cover_path: deliveryProgress.publishedCover}
+    : latestExportedFiles(deliveryCandidates);
   const [savedTimelineHash, setSavedTimelineHash] = useState('');
   const currentDeliveries = !dirty && timeline ? deliveryCandidates.filter((item) =>
     matchesTimelineVersion(item, timeline.revision, savedTimelineHash)) : [];
   const currentDelivery = currentDeliveries.find(item => deliverySpecState(item, outputSize, deliveryPreset, probedDeliveries[item.artifact_id]) === 'matched')
     ?? currentDeliveries[0];
-  const selectedDelivery = (selectedDeliveryId ? deliveryCandidates.find((item) => item.artifact_id === selectedDeliveryId) : undefined) ?? currentDelivery;
+  const preferredDeliveryId = selectedDeliveryId || deliveryIntent?.videoId;
+  const selectedDelivery = deliveryCandidates.find(item => item.artifact_id === preferredDeliveryId) ?? currentDelivery;
   const selectedDeliveryCurrent = Boolean(selectedDelivery && !dirty && matchesTimelineVersion(selectedDelivery, timeline?.revision, savedTimelineHash));
   const selectedSpec = deliverySpecState(selectedDelivery, outputSize, deliveryPreset, selectedDelivery && probedDeliveries[selectedDelivery.artifact_id]);
-  const deliverySpecMismatch = selectedSpec === 'size-mismatch' || selectedSpec === 'preset-mismatch';
   const deliverySpecWarning = selectedSpec === 'size-mismatch' ? '已有成片尺寸与本次目标不符，请更新主版本'
     : selectedSpec === 'preset-mismatch' ? '已有成片使用了其他生成预设，请更新主版本' : '';
   const currentCover = selectedDelivery && artifacts.find((item) => item.role === 'cover' && item.cover?.state === 'approved' &&
     item.cover.video_artifact_id === selectedDelivery.artifact_id && item.cover.timeline_sha256 === selectedDelivery.lineage?.timeline_sha256);
-  const deliveryDestination = Boolean(deliveryOutputDir.trim() || deliveryLibraryID.trim());
+  const waitingForCover = Boolean(deliveryIntent?.includeCover && deliveryIntent.videoId && deliveryIntent.videoId === selectedDelivery?.artifact_id);
   const deliveryActive = deliveryProgress?.phase === 'render' || deliveryProgress?.phase === 'verify' || deliveryProgress?.phase === 'save';
   const deliveryLocked = deliveryActive || Boolean(exportJob.reference);
   useEffect(() => {
@@ -1051,76 +1102,98 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
     }
     return Array.from(missing);
   }
-  function rememberDeliveryDir(path: string) {
-    const value = path.trim();
-    if (!value) return;
-    setRecentDeliveryDirs((current) => [value, ...current.filter((item) => item !== value)].slice(0, 5));
-  }
-  async function pickDeliveryOutputDir() {
-    setDeliveryPickerBusy(true);
-    setError('');
-    try {
-      const result = await hostInvoke<{path?: string | null}>('pick_workspace_directory');
-      if (result?.path) {
-        setDeliveryOutputDir(result.path);
-        rememberDeliveryDir(result.path);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setDeliveryPickerBusy(false);
+  async function saveDeliveryBundle(intent: DeliveryIntent, video: Artifact, cover?: Artifact) {
+    const outputDir = intent.outputDir;
+    const libraryID = intent.libraryId;
+    const files = {videoId: video.artifact_id, path: video.path, coverId: cover?.artifact_id, coverPath: cover?.path, bundle: true};
+    if (!intent.batch && !outputDir) {
+      setDeliveryIntent(null);
+      setDeliverySection('settings');
+      throw new Error('请选择输出文件夹，再重新开始导出。已生成的成片可继续使用。');
     }
-  }
-  async function publishDeliveryArtifact(path: string, artifactId: string, coverId?: string, revision?: number) {
-    const outputDir = deliveryOutputDir.trim();
-    const libraryID = deliveryLibraryID.trim();
-    if (!outputDir && !libraryID) return null;
-    const base = deliveryName.trim() || `${projectName || projectId}-${revision ? `第${revision}版` : artifactId}`;
-
-    setDeliveryProgress({phase: 'save', path: outputDir});
+    setDeliveryProgress({phase: 'save', directory: intent.directory});
     const result = await callCapability<any>('media.workbench.delivery.publish', {
       workspace_root: workspace,
       project_id: projectId,
-      artifact_id: artifactId,
-      cover_artifact_id: coverId,
-      video_only: !coverId,
-      delivery_preset: deliveryPreset,
-      width: outputSize?.width,
-      height: outputSize?.height,
-      path,
+      artifact_id: video.artifact_id,
+      cover_artifact_id: cover?.artifact_id,
+      video_only: !cover,
+      delivery_preset: intent.preset,
+      width: intent.size.width,
+      height: intent.size.height,
+      path: video.path,
       output_dir: outputDir || undefined,
-      filename: base.replace(/[<>:"/\\|?*]/g, '-').replace(/\.mp4$/i, '') + '.mp4',
+      delivery_batch: intent.batch,
+      filename: intent.filename,
       library_id: libraryID || undefined,
       title: `创作台成片 · ${projectId}`,
       license: 'project generated',
       tags: ['creative-workbench', 'delivery', 'short-video'],
     });
     if (result?.state === 'published') {
-      rememberDeliveryDir(outputDir);
-      setDeliveryProgress({phase: 'finished', destination: true, path: result.published_path, detail: coverId ? '视频和封面已保存' : '视频已保存',
-        library: Number(result.media_library?.total) > 0 || !result.published_path});
+      setDeliveryProgress({phase: 'finished', ...files, destination: true,
+        path: result.published_path || files.path, coverPath: result.cover_outputs?.[0]?.path || files.coverPath,
+        publishedVideo: result.published_path, publishedCover: result.cover_outputs?.[0]?.path,
+        directory: result.output_dir || intent.directory,
+        detail: cover ? '视频和封面已导出' : '视频已导出',
+        library: Number(result.media_library?.total) > 0});
+      setDeliveryIntent(null);
+      setKeepDeliveryVersion(false);
+      setNextDeliveryBatchId(newDeliveryBatchId());
+      if (result.published_path) await openDeliveryFile(video.artifact_id, result.published_path, 'folder');
+      try {await onSaved?.();} catch {setNotice('导出已完成，重新打开可刷新项目状态。');}
       return;
     }
     if (result?.state === 'blocked' || result?.state === 'partial') {
       const blockers = Array.isArray(result.blockers) ? result.blockers.map((item: any) => String(item?.message || item)).filter(Boolean) : [];
       const savedPath = result.published_path || result.delivery?.published_path;
       if (savedPath) {
-        rememberDeliveryDir(outputDir);
-        setDeliveryProgress({phase: 'partial', path: savedPath, detail: blockers.join('；') || '请检查交付设置后重试'});
+        setDeliveryProgress({phase: 'partial', ...files, path: savedPath, publishedVideo: savedPath, directory: intent.directory,
+          detail: blockers.join('；') || '请检查交付设置后重试'});
         return;
       }
       throw new Error(blockers.join('；') || '文件保存未完成');
     }
     throw new Error('文件保存未完成');
   }
+
+  async function continueDelivery(intent: DeliveryIntent, video: Artifact, cover?: Artifact) {
+    const pending = {...intent, videoId: video.artifact_id, coverId: cover?.artifact_id};
+    setDeliveryIntent(pending);
+    setSelectedDeliveryId(video.artifact_id);
+    if (pending.includeCover && !cover) {
+      setDeliveryProgress({phase: 'cover', bundle: true, videoId: video.artifact_id, path: video.path, directory: intent.directory});
+      showDeliveryResult('cover');
+      return;
+    }
+    try {
+      await saveDeliveryBundle(pending, video, pending.includeCover ? cover : undefined);
+    } catch (reason) {
+      setDeliveryProgress({phase: 'failed', bundle: true, videoId: video.artifact_id, path: video.path, coverId: cover?.artifact_id, coverPath: cover?.path,
+        directory: pending.directory, detail: reason instanceof Error ? reason.message : String(reason)});
+    }
+  }
+
+  async function findDeliveryCover(video: Artifact) {
+    if (coverDraftChanged) return undefined;
+    const data = await callCapability<{latest_cover?: Artifact}>('media.workbench.cover.context', {workspace_root: workspace, project_id: projectId});
+    const match = (item: Artifact | undefined) => item?.cover?.state === 'approved' &&
+      item.cover.video_artifact_id === video.artifact_id && item.cover.timeline_revision === video.lineage?.timeline_revision &&
+      item.cover.timeline_sha256 === video.lineage?.timeline_sha256;
+    return match(data.latest_cover) ? data.latest_cover : artifacts.find(item => match(item));
+  }
   function deliveryFailure(reason: unknown) {
     if (reason instanceof ExportDetached) return;
+    if (reason instanceof ExportCancelled) {
+      setDeliveryIntent(null);
+      setNextDeliveryBatchId(newDeliveryBatchId());
+    }
     setDeliveryProgress({
       phase: reason instanceof ExportCancelled ? 'cancelled' : 'failed',
       detail: reason instanceof Error ? reason.message : String(reason),
     });
   }
-  async function finishRender(result: any, retention: 'working_draft' | 'independent') {
+  async function finishRender(result: any, retention: 'working_draft' | 'independent', intent?: DeliveryIntent | null) {
     if (result?.state !== 'completed') throw new Error(result?.blockers?.join('；') || '导出没有完成，请重试。');
     const artifact = result.artifact;
     const id = artifact?.artifact_id || artifact?.id;
@@ -1132,8 +1205,12 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
     setMissingMedia([]);
     setRelinkMap({});
     setSkipMissing({});
-    const approval = artifacts.find(item => item.role === 'cover' && item.cover?.state === 'approved'
-      && item.cover.video_artifact_id === id && item.cover.timeline_sha256 === artifact.lineage?.timeline_sha256);
+    const video = {...artifact, artifact_id: id} as Artifact;
+    if (intent) {
+      const cover = intent.includeCover ? await findDeliveryCover(video).catch(() => undefined) : undefined;
+      await continueDelivery(intent, video, cover);
+      return;
+    }
     const reused = result.reused ? '已复用匹配的成片。' : '';
     const audioWarning = Array.isArray(result.warnings) && result.warnings.some((warning: unknown) => String(warning).startsWith('AUDIO_MASTERING_TARGET_MISSED'))
       ? '音频未达到模板响度目标，已保留最佳结果。' : '';
@@ -1145,13 +1222,9 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
     const cleanupWarningDetail = cleanupWarnings.length ? ` 部分旧工作稿未清理：${cleanupWarnings.join('；')}` : '';
     const saved = retention === 'working_draft' ? '当前主版本已更新。' + cleanupDetail : '已另存独立版本。';
     const detail = saved + reused + audioWarning + cleanupWarningDetail;
-    if (includeCover && !approval) {
-      setDeliveryProgress({phase: 'cover', path: artifact.path, detail});
-    } else {
-      setDeliveryProgress({phase: 'finished', path: artifact.path, detail});
-    }
+    setDeliveryProgress({phase: 'finished', videoId: id, path: artifact.path, detail});
   }
-  async function performRender(input: Timeline, missing: string[], retention: 'working_draft' | 'independent') {
+  async function performRender(input: Timeline, missing: string[], retention: 'working_draft' | 'independent', intent?: DeliveryIntent | null) {
     if (deliveryInFlight.current) return;
     deliveryInFlight.current = true;
     let accepted = false;
@@ -1172,15 +1245,15 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
           clips: track.clips.filter((clip) => !(clip.media_id && skipMissing[clip.media_id])),
         })),
       };
-      const preset = mode === 'deliver' ? deliveryPreset : 'master';
+      const preset = intent?.preset ?? (mode === 'deliver' ? deliveryPreset : 'master');
       const result = await exportJob.run({
         workspace_root: workspace, project_id: projectId, timeline: renderDoc, media_paths: paths,
         delivery_preset: preset,
-        burn_subtitles: burnSubtitles,
+        burn_subtitles: intent?.burnSubtitles ?? burnSubtitles,
         render_retention: retention,
         reuse_completed: retention === 'working_draft',
       }, () => {accepted = true; setBusy(false);});
-      await finishRender(result, retention);
+      await finishRender(result, retention, intent);
     } catch (err) {
       deliveryFailure(err);
     } finally {
@@ -1194,34 +1267,73 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
     setDeliveryProgress({phase: 'render'});
     try {
       const result = await exportJob.run();
-      const artifact = result?.artifact;
-      const id = artifact?.artifact_id || artifact?.id;
-      if (!id || !artifact?.path) throw new Error('导出结果缺少成片文件。');
-      setSelectedDeliveryId(id);
-      setDeliveryProgress({phase: 'finished', path: artifact.path, detail: '视频已保存到项目产物库。'});
-      try { await onSaved?.(); }
-      catch { setNotice('项目摘要刷新失败，请重新打开项目查看成片。'); }
+      await finishRender(result, 'working_draft', deliveryIntent);
     } catch (err) {deliveryFailure(err);}
     finally {deliveryInFlight.current = false;}
   }
-  async function publishCurrentDelivery() {
-    const latest = selectedDelivery;
-    if (!latest) { setError('请先选择要保存的已有成片。'); return; }
-    if (!outputSize || deliverySpecMismatch) {setError(deliverySpecWarning || '请先读取本次导出规格。'); return;}
-    if (includeCover && !currentCover) {
-      setDeliverySection('cover');
+  async function startDelivery() {
+    if (deliveryInFlight.current) return;
+    if (!timeline || !outputSize || dirty) return;
+    if (deliveryIntent?.batch && deliveryIntent.videoId) {
+      await retryDeliverySave();
       return;
     }
-    if (!deliveryDestination) {document.querySelector<HTMLInputElement>('[data-testid="timeline-delivery-output-dir"]')?.focus(); setNotice('请选择本地保存目录或目标媒体库。'); return;}
-    if (deliveryInFlight.current) return;
+    if (!directoryPlan?.plan) {
+      setDeliverySection('settings');
+      return;
+    }
+    const intent: DeliveryIntent = {includeCover, preset: deliveryPreset, size: outputSize, burnSubtitles, outputDir: '',
+      batch: {id: deliveryBatchId, keep_version: keepDeliveryVersion, replaces: directoryPlan.plan.previous_batch_id},
+      directory: directoryPlan.plan.path, libraryId: deliveryLibraryID.trim(), filename: ''};
+    setDeliveryIntent(intent);
+    const matching = currentDeliveries.find(item => item.delivery_spec?.burn_subtitles === burnSubtitles &&
+      deliverySpecState(item, outputSize, deliveryPreset) === 'matched');
+    if (!matching) {
+      await renderTimeline('independent', intent);
+      return;
+    }
     deliveryInFlight.current = true;
     setDeliveryProgressOpen(true);
+    setDeliveryProgress({phase: 'verify'});
     setError(''); setNotice('');
     try {
-      await publishDeliveryArtifact(latest.path, latest.artifact_id, includeCover ? currentCover?.artifact_id : undefined, latest.lineage?.timeline_revision);
-    } catch (reason) {
-      deliveryFailure(reason);
+      setSelectedDeliveryId(matching.artifact_id);
+      const cover = includeCover ? await findDeliveryCover(matching).catch(() => undefined) : undefined;
+      await continueDelivery(intent, matching, cover);
     } finally { deliveryInFlight.current = false; }
+  }
+
+  async function completeDelivery(cover: Artifact, video: Artifact) {
+    if (!deliveryIntent?.includeCover || deliveryIntent.videoId !== video.artifact_id || deliveryInFlight.current) {
+      try {await onSaved?.();} catch {setNotice('封面已确认，重新打开可刷新项目状态。');}
+      return;
+    }
+    deliveryInFlight.current = true;
+    setDeliveryProgressOpen(true);
+    try {
+      await continueDelivery(deliveryIntent, video, cover);
+    } catch {setNotice('封面已确认，重新打开可刷新项目状态。');}
+    finally {deliveryInFlight.current = false;}
+  }
+
+  async function retryDeliverySave() {
+    const video = artifacts.find(item => item.artifact_id === deliveryIntent?.videoId);
+    if (!deliveryIntent || deliveryInFlight.current) return;
+    if (!video) {setError('本次导出的视频已不可用，请结束本次导出后重试。'); return;}
+    deliveryInFlight.current = true;
+    setDeliveryProgressOpen(true);
+    try {
+      const pinned = deliveryIntent.coverId && artifacts.find(item => item.artifact_id === deliveryIntent.coverId && item.cover?.state === 'approved');
+      const cover = deliveryIntent.includeCover ? pinned || await findDeliveryCover(video).catch(() => undefined) : undefined;
+      await continueDelivery(deliveryIntent, video, cover);
+    } finally {deliveryInFlight.current = false;}
+  }
+
+  async function openDeliveryFile(id: string, publishedPath?: string, mode: 'file' | 'folder' = 'file') {
+    setDeliveryOpenError('');
+    try {
+      await openDeliveryArtifact(workspace, id, publishedPath, mode);
+    } catch (reason) {setDeliveryOpenError(reason instanceof Error ? reason.message : String(reason));}
   }
   function showDeliveryResult(section: 'settings' | 'cover') {
     setDeliveryProgressOpen(false);
@@ -1233,13 +1345,51 @@ export function TimelineEditor({workspace, projectId, projectName = '', defaultD
     requestAnimationFrame(() => document.getElementById(`delivery-tab-${section}`)?.focus());
   }
 
-  async function renderTimeline(retention: 'working_draft' | 'independent' = 'working_draft') {
+  async function captureCoverFrame(frame: number) {
+    const currentTimeline = timelineRef.current;
+    if (dirty) throw new Error('时间线有未保存修改，请先保存再设为封面。');
+    if (!currentTimeline || frame < 0 || frame >= currentTimeline.duration_frames) throw new Error('当前帧超出已保存时间线范围。');
+    const context = await callCapability<{timeline_revision?: number; timeline_sha256?: string}>('media.workbench.cover.context', {
+      workspace_root: workspace, project_id: projectId,
+    });
+    if (context.timeline_revision !== currentTimeline.revision || !context.timeline_sha256) {
+      throw new Error('当前时间线版本已变化，请重新载入后再设为封面。');
+    }
+    const result = await callCapability<{state: string; source_frame?: CoverSourceFrame; blockers?: string[]}>('media.workbench.cover.frame.capture', {
+      workspace_root: workspace, project_id: projectId, start_frame: frame,
+      expected_timeline_sha256: context.timeline_sha256,
+    });
+    if (result.state !== 'ready' || !result.source_frame) {
+      throw new Error(result.blockers?.join('；') || '未能保存此时间线画面，请检查当前帧是否有可用素材。');
+    }
+    setSelectedCoverFrame(result.source_frame);
+    return result.source_frame;
+  }
+
+  async function openCoverAtPlayhead() {
+    if (busy || dirty) {
+      if (dirty) setError('时间线有未保存修改，请先保存后再设为封面。');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await captureCoverFrame(playhead);
+      setBusy(false);
+      await new Promise<void>(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
+      showDeliveryResult('cover');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {setBusy(false);}
+  }
+
+  async function renderTimeline(retention: 'working_draft' | 'independent' = 'working_draft', intent?: DeliveryIntent | null) {
     if (deliveryInFlight.current || deliveryLocked || exportJob.watching) return;
     if (!timeline) return;
     if (durationConflictReason) { setError(durationConflictReason); return; }
     const missing = missingMediaIds(timeline);
-    if (!missing.length) { await performRender(timeline, [], retention); return; }
-    if (missing.every((id) => relinkMap[id] || skipMissing[id])) { await performRender(timeline, missing, retention); return; }
+    if (!missing.length) { await performRender(timeline, [], retention, intent); return; }
+    if (missing.every((id) => relinkMap[id] || skipMissing[id])) { await performRender(timeline, missing, retention, intent); return; }
     setPendingRenderRetention(retention);
     setMissingMedia(missing);
     setError('');
@@ -1747,6 +1897,7 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
                 : '当前版本待生成视频'}</p>
             </aside>
             <div className="delivery-section-body" aria-label="视频导出设置">
+          <fieldset className="delivery-settings-fields" disabled={deliveryLocked || Boolean(deliveryIntent?.batch && deliveryIntent.videoId)}>
           <section className="delivery-settings-group" aria-labelledby="delivery-render-heading">
             <h3 id="delivery-render-heading">生成规格</h3>
             <label className="delivery-form-field">平台预设
@@ -1763,17 +1914,12 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
             {dirty ? <p role="status" className="delivery-library-warning">生成视频前请保存时间线修改。</p> : null}
           </section>
           <section className="delivery-settings-group" aria-labelledby="delivery-save-heading">
-            <h3 id="delivery-save-heading">文件保存</h3>
-            <label className="delivery-form-field">文件名<input className="field" aria-label="成套保存文件名" value={deliveryName} maxLength={100}
-              placeholder={`${projectName || projectId}-第${timeline.revision}版`} onChange={event => setDeliveryName(event.target.value)} /></label>
-            <div className="delivery-directory-row">
-              <label className="delivery-form-field">保存目录
-                <input className="field min-w-[210px]" data-testid="timeline-delivery-output-dir" value={deliveryOutputDir} onChange={(event) => setDeliveryOutputDir(event.target.value)} placeholder="绝对路径，例如 E:\HiMind输出" aria-label="成片保存目录" list="timeline-delivery-recent-dirs" />
-                <datalist id="timeline-delivery-recent-dirs">{recentDeliveryDirs.map((item) => <option key={item} value={item} />)}</datalist>
-              </label>
-              <button type="button" className="btn btn-ghost" data-testid="timeline-delivery-pick-dir" disabled={deliveryPickerBusy} onClick={() => void pickDeliveryOutputDir()} title="选择并记住成片保存目录"><FolderOpen size={13} />{deliveryPickerBusy ? '选择中…' : '选择'}</button>
-            </div>
-            <label className="delivery-checkbox"><input type="checkbox" checked={includeCover} onChange={(event) => setIncludeCover(event.target.checked)} />随视频保存封面</label>
+            <h3 id="delivery-save-heading">输出文件夹</h3>
+            {(directoryPlan?.plan || deliveryIntent?.directory) &&
+              <output className="delivery-directory-path">{deliveryIntent?.directory || directoryPlan?.plan?.path}</output>}
+            <p className="delivery-scope">{(deliveryIntent?.batch?.keep_version ?? keepDeliveryVersion) ? '写入「历史版本」，保留当前成片。' : '更新「成片」目录里上次导出的视频和封面。'}</p>
+            {directoryPlan?.error && <UserError error={directoryPlan.error} context="读取输出文件夹" compact onRetry={() => setDirectoryPlanAttempt(value => value + 1)} />}
+            <label className="delivery-checkbox"><input type="checkbox" checked={includeCover} onChange={(event) => setIncludeCover(event.target.checked)} />同时导出封面</label>
             <details className="delivery-advanced" open={Boolean(deliveryLibraryID) || undefined}><summary>媒体资源库</summary>
             <label className="delivery-form-field">保存到媒体库
               <select className="field" data-testid="timeline-delivery-media-library" value={deliveryLibraryID} onChange={(event) => setDeliveryLibraryID(event.target.value)} aria-label="成片落地媒体资源库" disabled={mediaLibraryState === 'loading'}>
@@ -1785,12 +1931,24 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
             <button type="button" className="btn btn-ghost" data-testid="timeline-delivery-library-retry" aria-disabled={mediaLibraryState === 'loading'} onClick={reloadMediaLibraries}>{mediaLibraryState === 'loading' ? '读取媒体库…' : mediaLibraryState === 'error' ? '重试读取媒体库' : '刷新媒体库'}</button>
             </details>
           </section>
+          </fieldset>
             </div>
           </div>
           <div className="delivery-cover-panel" id="delivery-panel-cover" role="tabpanel" aria-labelledby="delivery-tab-cover" hidden={deliverySection !== 'cover'}>
             <CoverDock workspace={workspace} projectId={projectId} artifacts={artifacts} active={deliverySection === 'cover'}
-              videoId={selectedDelivery?.artifact_id || ''} onVideoChange={setSelectedDeliveryId} onRegistered={onSaved}
-              onBackToVideo={() => {setDeliverySection('settings'); requestAnimationFrame(() => document.getElementById('delivery-tab-settings')?.focus());}} />
+              videoId={selectedDelivery?.artifact_id || ''} onVideoChange={setSelectedDeliveryId} onRegistered={completeDelivery}
+              onDraftChange={setCoverDraftChanged}
+              sourceFrame={selectedCoverFrame} onSourceFrameChange={setSelectedCoverFrame}
+              onCaptureTimelineFrame={captureCoverFrame} timelineDirty={dirty} timelinePlayhead={playhead}
+              finishDelivery={waitingForCover} deliveryBusy={deliveryLocked}
+              onBackToVideo={() => {
+                if (!selectedDelivery) {
+                  if (onModeChange) onModeChange('pro');
+                  else setMode('pro');
+                  return;
+                }
+                setDeliverySection('settings'); requestAnimationFrame(() => document.getElementById('delivery-tab-settings')?.focus());
+              }} />
           </div>
           {deliveryDialog === 'history' ? <TimelineToolDialog title="成片记录" onClose={() => setDeliveryDialog(null)}>
           <div className="timeline-existing-delivery">
@@ -1800,6 +1958,7 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
               {deliveryCandidates.map((item) => <option key={item.artifact_id} value={item.artifact_id}>{candidateLabel(item as any)}</option>)}
             </select>
             <div className="timeline-task-actions">
+              <button type="button" className="btn" disabled={busy || dirty || deliveryLocked || Boolean(durationConflictReason)} onClick={() => {setDeliveryDialog(null); setDeliveryIntent(null); void renderTimeline('independent');}}>另存独立视频版本</button>
               <button type="button" className="btn btn-primary" onClick={() => setDeliveryDialog(null)}>返回预览</button>
             </div>
           </div>
@@ -1862,32 +2021,46 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
           {mediaLibraryState === 'error' ? <div className="delivery-library-error"><UserError error={mediaLibraryError} context="读取交付媒体库" compact /><p>目标选择已保留。请重试读取媒体库；仅保存本地文件可选择“不落地”。</p></div> : null}
           {mediaLibraryBlocker && mediaLibraryState !== 'error' ? <p className="delivery-library-warning" role="status">{mediaLibraryBlocker}</p> : null}
           </div>
-          {deliverySection === 'settings' ? <footer className="delivery-actionbar">
-            <span>{deliveryOutputDir.trim() || (deliveryLibraryID ? '保存到媒体资源库' : '保存到项目产物库')}</span>
-            {selectedDelivery && <button type="button" className="btn" data-testid="timeline-publish-bundle"
-              disabled={busy || deliveryLocked || !outputSize || deliverySpecMismatch || Boolean(mediaLibraryBlocker)}
-              onClick={() => void publishCurrentDelivery()}>{includeCover && !currentCover ? '制作配套封面' : '保存所选成片'}</button>}
-            {deliveryLocked ? <button type="button" className="btn btn-primary" onClick={() => setDeliveryProgressOpen(true)}>查看导出进度</button> : <>
-              <button type="button" className="btn" disabled={busy || dirty || Boolean(durationConflictReason)}
-                onClick={() => void renderTimeline('independent')}>另存独立版本</button>
-              <button type="button" className="btn btn-primary" disabled={busy || dirty || Boolean(durationConflictReason)}
-                title={durationConflictReason || (dirty ? '先保存时间轴修改再导出' : '渲染成功后替换当前主版本并清理无引用旧工作稿')}
-                onClick={() => void renderTimeline()}><FileDown size={14} />更新主版本</button>
-            </>}
-
-          </footer> : null}
+          {deliveryOpenError && !deliveryProgressOpen && <UserError error={deliveryOpenError} context="打开导出文件夹" compact />}
+          <footer className="delivery-actionbar project-export-actionbar">
+            <div className="project-export-path">
+              <span>本次输出文件夹</span>
+              <code data-testid="timeline-delivery-directory" title={deliveryIntent?.directory || directoryPlan?.plan?.path}>
+                {deliveryIntent?.directory || directoryPlan?.plan?.path || (directoryPlan?.error ? '输出文件夹无法读取' : '正在读取输出文件夹…')}
+              </code>
+            </div>
+            <div className="project-export-actions">
+              <label className="delivery-checkbox project-export-keep-version"><input type="checkbox" data-testid="timeline-delivery-keep-version"
+                checked={deliveryIntent?.batch?.keep_version ?? keepDeliveryVersion} disabled={deliveryLocked || Boolean(deliveryIntent?.batch && deliveryIntent.videoId)}
+                onChange={event => {
+                  setKeepDeliveryVersion(event.target.checked);
+                  if (event.target.checked) setNextDeliveryBatchId(newDeliveryBatchId());
+                }} />另存新版本</label>
+              {lastExport && <button type="button" className="btn" data-testid="timeline-open-export-folder"
+                onClick={() => void openDeliveryFile(lastExport.video_id, lastExport.video_path, 'folder')}><FolderOpen size={14} />打开所在文件夹</button>}
+              {deliveryIntent?.batch && deliveryIntent.videoId && !deliveryLocked && <button type="button" className="btn btn-ghost"
+                onClick={() => {setDeliveryIntent(null); setDeliveryProgress(null); setKeepDeliveryVersion(false); setNextDeliveryBatchId(newDeliveryBatchId());}}>结束本次导出</button>}
+              {deliveryLocked ? <button type="button" className="btn btn-primary" onClick={() => setDeliveryProgressOpen(true)}>查看导出进度</button> :
+              <button type="button" className="btn btn-primary" data-testid="timeline-publish-bundle"
+                disabled={busy || dirty || !outputSize || Boolean(durationConflictReason) || Boolean(mediaLibraryBlocker) || (!directoryPlan?.plan && !deliveryIntent?.directory)}
+                title={durationConflictReason || (dirty ? '先保存时间轴修改再导出' : undefined)}
+                onClick={() => void startDelivery()}><FileDown size={14} />{deliveryIntent?.batch && deliveryIntent.videoId ? '继续本次导出' : includeCover ? '导出视频和封面' : '导出视频'}</button>}
+            </div>
+          </footer>
         </section>
       ) : null}
 
       {deliveryProgressOpen && (deliveryProgress || exportJob.reference) && <DeliveryProgressDialog task={deliveryProgress} job={exportJob.job}
         hasReference={Boolean(exportJob.reference)} watching={exportJob.watching} cancelling={exportJob.cancelling} storageError={exportJob.storageError}
-        onClose={() => setDeliveryProgressOpen(false)} onResume={() => void resumeExport()}
+        onClose={() => {setDeliveryProgressOpen(false); setDeliveryOpenError('');}} onResume={() => void resumeExport()}
         onCancel={() => void exportJob.cancel().then(() => {if (!exportJob.watching) return resumeExport();}).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)))}
         onShowVideo={() => {
           if (!onReview) {showDeliveryResult('settings'); return;}
           setDeliveryProgressOpen(false);
           onReview();
-        }} onShowCover={() => showDeliveryResult('cover')} />}
+        }} onShowCover={() => showDeliveryResult('cover')} onOpenArtifact={(id, path) => void openDeliveryFile(id, path)}
+        onOpenFolder={(id, path) => void openDeliveryFile(id, path, 'folder')} openError={deliveryOpenError}
+        onRetrySave={() => void retryDeliverySave()} />}
       {captionTrackEditOpen ? <CaptionTrackEdit timeline={timeline} selectedIds={selectedIds} busy={busy || commandBusy} onClose={() => setCaptionTrackEditOpen(false)} onApply={(commands, revision) => {
         if (timelineRef.current?.revision !== revision) return Promise.resolve(false);
         return apply(commands);
@@ -2005,7 +2178,7 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
             </div>
           </div> : null}
           {splitMonitors && <EditingSplitter vertical label="调整源监视器宽度" controls="editing-source-monitor" className="editing-source-splitter" value={sourcePercent} min={editingLayout.sourceMin} max={editingLayout.sourceMax} reset={editingLayout.sourceDefault} unit="%" pixelsPerUnit={Math.max(1,(centerWidth - 28) / 100)} onPreview={setSourceDraft} onCommit={setSourceWidth} />}
-          <ProgramMonitor verifySignal={colorVerifySignal} deliveryPreset={deliveryPreset} burnSubtitles={burnSubtitles} timeline={timeline} artifacts={artifacts as Artifact[]} workspace={workspace} playhead={playhead} onPlayhead={setPlayhead} playing={playing} onPlaying={setPlaying} height={240} previewPaths={previewPaths} previewSizes={previewSizes} previewPending={previewPending || (timeline.media ?? []).some((item) => item.kind === 'video' && !previewPaths[item.id])} selectedText={selected} textBusy={busy || commandBusy} onSelectText={id => selectMonitorText(id)} onEditText={id => selectMonitorText(id, true)} onUpdateText={updateMonitorText} onSelectPicture={selectClip} onUpdatePicture={updateMonitorPicture} />
+          <ProgramMonitor onFitText={apply} verifySignal={colorVerifySignal} deliveryPreset={deliveryPreset} burnSubtitles={burnSubtitles} timeline={timeline} artifacts={artifacts as Artifact[]} workspace={workspace} playhead={playhead} onPlayhead={setPlayhead} playing={playing} onPlaying={setPlaying} height={240} previewPaths={previewPaths} previewSizes={previewSizes} previewPending={previewPending || (timeline.media ?? []).some((item) => item.kind === 'video' && !previewPaths[item.id])} selectedText={selected} textBusy={busy || commandBusy} onSelectText={id => selectMonitorText(id)} onEditText={id => selectMonitorText(id, true)} onUpdateText={updateMonitorText} onSelectPicture={selectClip} onUpdatePicture={updateMonitorPicture} onSetCoverFrame={() => void openCoverAtPlayhead()} />
         </div>
       {aiDialogOpen && <TimelineToolDialog title="AI 修改" onClose={() => setAiDialogOpen(false)}>
           <div className="timeline-ai-dialog">{aiEditor}</div>
@@ -2115,8 +2288,8 @@ const flatTimelineClips = timeline?.tracks.flatMap((track) => track.clips) ?? []
             </div>
             <div className="mt-2 text-[11px]" style={{color: 'var(--fg-dim)'}}>跳过只影响本次导出，不修改已保存的时间轴。</div>
             <div className="mt-3 flex justify-end gap-2">
-              <button type="button" className="btn" onClick={() => setMissingMedia([])}>取消</button>
-              <button type="button" className="btn btn-primary" disabled={!missingMedia.every((id) => relinkMap[id] || skipMissing[id])} onClick={() => { if (timeline) void performRender(timeline, missingMedia, pendingRenderRetention); }}>继续导出</button>
+              <button type="button" className="btn" onClick={() => {setMissingMedia([]); setDeliveryIntent(null);}}>取消</button>
+              <button type="button" className="btn btn-primary" disabled={!missingMedia.every((id) => relinkMap[id] || skipMissing[id])} onClick={() => { if (timeline) void performRender(timeline, missingMedia, pendingRenderRetention, deliveryIntent); }}>继续导出</button>
             </div>
           </div>
         </div>

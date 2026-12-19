@@ -107,13 +107,14 @@ func TestCoverPreviewLayersUseExportGeometryWithoutWritingFiles(t *testing.T) {
 	}
 	file.Close()
 	x, y := 50, 20
+	enabled := true
 	input := cover.RenderInput{
 		WorkspaceRoot: root, SourceImage: source, OutputDir: "out", TemplateID: cover.NeutralTemplateID,
 		Title: "封面预览", Detail: "独立副标题", Outputs: []cover.OutputSpec{{Width: 540, Height: 960}},
 		Typography: &cover.Typography{
-			Title:           &cover.TextOverride{X: &x, Y: &y, Color: "#ff0000", TextAppearance: cover.TextAppearance{Bold: true, Italic: true}},
-			Detail:          &cover.TextOverride{Font: "zcool-xiaowei", FontSize: 64, Color: "#00ff00", TextAppearance: cover.TextAppearance{Underline: true, Outline: true, Shadow: true}},
-			PlainBackground: true,
+			Title:           &cover.TextOverride{X: &x, Y: &y, Color: "#ff0000", Bold: &enabled, Italic: &enabled},
+			Detail:          &cover.TextOverride{Font: "zcool-xiaowei", FontSize: 64, Color: "#00ff00", Underline: &enabled, Outline: &enabled, Shadow: &enabled},
+			PlainBackground: &enabled,
 		},
 		Adjustments: cover.Adjustments{Brightness: 25, Warmth: 20}, PreviewOnly: true,
 	}

@@ -6,6 +6,7 @@ import type {CatalogOption, ProjectAccountSpace} from '../types';
 import type {CoverTemplate} from '../utils/cover-template';
 import {coverReferenceLabel} from './workbench-settings';
 import {humanizeStyle, humanizeTemplate} from '../utils/userFacing';
+import {normalizeProjectName, projectFolderName, projectNameError} from '../utils/project-naming';
 
 
 function TemplateCover({template, active}: {template: CatalogOption; active: boolean}) {
@@ -66,7 +67,7 @@ export function CreateDialog({open, libraryRoot, accounts, initialAccount, initi
   const projectId = namePrefix + '-' + directoryToken;
   const isDraft = intent === 'drama' || intent === 'code_animation';
   const separator = projectFolder.includes('\\') ? '\\' : '/';
-  const location = isDraft || !projectFolder ? projectFolder : projectFolder.replace(/[\\/]+$/, '') + separator + projectId;
+  const location = isDraft || !projectFolder ? projectFolder : projectFolder.replace(/[\\/]+$/, '') + separator + projectFolderName(name);
   const closeRef=useRef(onClose); closeRef.current=onClose;busyRef.current=locked;
   const readyTemplates=useMemo(()=>templates.filter(item=>item.status==='ready'),[templates]);
   const availableStyles=useMemo(()=>styles.filter(item=>!item.status||item.status==='ready'),[styles]);
@@ -125,17 +126,19 @@ export function CreateDialog({open, libraryRoot, accounts, initialAccount, initi
 
   async function submit(){
     if(locked || !projectFolder)return;
-    if(!name.trim()){setNameError('请输入项目名称');nameRef.current?.focus();return;}
+    const validationMessage = projectNameError(name);
+    if(validationMessage){setNameError(validationMessage);nameRef.current?.focus();return;}
     if(intent==='template'&&(!templateId||!styleId)){setError('请选择可用模板和风格，或选择空白项目。');return;}
     setBusy(true);setError(null);setNameError('');
     try{
       if(intent==='drama'||intent==='code_animation'){
-        const result=await callCapability<{creative:{id:string}}>('media.workbench.creative.create',{workspace_root:projectFolder,title:name.trim(),brief:{title:name.trim(),topic:idea.trim(),goal:idea.trim()||name.trim(),creative_path:intent,duration_seconds:intent==='drama'?60:10}});
+        const projectName = normalizeProjectName(name);
+        const result=await callCapability<{creative:{id:string}}>('media.workbench.creative.create',{workspace_root:projectFolder,title:projectName,brief:{title:projectName,topic:idea.trim(),goal:idea.trim()||projectName,creative_path:intent,duration_seconds:intent==='drama'?60:10}});
         if(!result.creative?.id)throw new Error('创作稿未创建，请重试。');
         createdRef.current=true;
         onCreativeCreated(result.creative.id, projectFolder);
       }else{
-        const result=await callCapability<{project:{id:string};workspace_root:string}>('media.workbench.project.create',{workspace_root:projectFolder,isolated_project:true,project_id:projectId,name:name.trim(),creative_brief:idea.trim(),...(intent==='template'?{template_id:templateId,style_id:styleId}:{mode:intent})});
+        const result=await callCapability<{project:{id:string};workspace_root:string}>('media.workbench.project.create',{workspace_root:projectFolder,isolated_project:true,naming_policy_version:'1',project_id:projectId,name:normalizeProjectName(name),creative_brief:idea.trim(),...(intent==='template'?{template_id:templateId,style_id:styleId}:{mode:intent})});
         if(!result.project?.id||!result.workspace_root)throw new Error('项目未创建，请重试。');
         createdRef.current=true;
         onCreated(result.project.id,result.workspace_root,intent==='source_cut'?'cut':'brief');
@@ -147,7 +150,8 @@ export function CreateDialog({open, libraryRoot, accounts, initialAccount, initi
     <div ref={dialogRef} className="create-project-dialog surface" role="dialog" aria-modal="true" aria-labelledby="create-project-title" onClick={event=>event.stopPropagation()}>
       <header><h2 id="create-project-title">新建项目</h2><button type="button" className="icon-btn" aria-label="关闭新建项目" disabled={locked} onClick={onClose}><X size={16}/></button></header>
       <div className="create-project-body">
-        <label>项目名称<input ref={nameRef} className="field" value={name} disabled={busy} aria-label="项目名称" aria-invalid={Boolean(nameError)} aria-describedby={nameError?'create-name-error':undefined} onChange={event=>{setName(event.target.value);if(event.target.value.trim())setNameError('');}} onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)void submit();}} placeholder="给这次创作命名"/></label>
+        <label>项目名称<input ref={nameRef} className="field" value={name} disabled={busy} aria-label="项目名称" aria-invalid={Boolean(nameError)} aria-describedby={nameError?'create-name-error':'create-name-hint'} onChange={event=>{setName(event.target.value);setNameError(projectNameError(event.target.value));}} onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)void submit();}} placeholder="给这次创作命名"/></label>
+        <p id="create-name-hint" className="create-name-hint">最多 16 个字符，须符合文件夹命名规则。建议用 4–12 个汉字概括主题，英文和数字也可以；账号和专辑已说明归属。</p>
         {nameError?<p id="create-name-error" role="alert" className="create-field-error">{nameError}</p>:null}
         <fieldset disabled={busy}><legend>创作起点</legend><div className="create-intent-options">{[{id:'source_cut',label:'素材剪辑',hint:'导入已有视频，开始剪辑'},{id:'drama',label:'AI 短剧',hint:'从故事想法生成可审阅草稿'},{id:'code_animation',label:'代码动画',hint:'从主题和数据规划动画'},{id:'blank',label:'空白项目',hint:'先保留目标，稍后组织内容'}].map(item=><button type="button" key={item.id} className="create-intent-option" aria-pressed={intent===item.id} onClick={()=>setIntent(item.id)}><strong>{item.label}</strong><span>{item.hint}</span></button>)}</div></fieldset>
         <fieldset disabled={locked} className="create-project-placement">
@@ -175,7 +179,7 @@ export function CreateDialog({open, libraryRoot, accounts, initialAccount, initi
         <details><summary>使用已有模板与风格</summary><label><input type="checkbox" checked={intent==='template'} disabled={busy} onChange={event=>setIntent(event.target.checked?'template':'blank')}/>使用模板创建</label>{intent==='template'?<div className="create-template-fields"><label>模板<select className="field" value={templateId} onChange={event=>setTemplateId(event.target.value)}>{readyTemplates.map(item=><option key={item.id} value={item.id}>{humanizeTemplate(item.id)}</option>)}</select></label><label>风格<select className="field" value={styleId} onChange={event=>setStyleId(event.target.value)}>{availableStyles.map(item=><option key={item.id} value={item.id}>{humanizeStyle(item.id)}</option>)}</select></label></div>:null}</details>
         {error?<UserError error={error} context="新建项目" compact/>:null}
       </div>
-      <footer><span>{isDraft ? '创作稿' : '独立项目'}</span><button type="button" className="btn" disabled={locked} onClick={onClose}>取消</button><button type="button" className="btn btn-primary" disabled={locked || !projectFolder} onClick={()=>void submit()}>{busy?'创建中…':isDraft?'创建创作稿':'创建项目'}</button></footer>
+      <footer><span>{isDraft ? '创作稿' : '独立项目'}</span><button type="button" className="btn" disabled={locked} onClick={onClose}>取消</button><button type="button" className="btn btn-primary" disabled={locked || !projectFolder || Boolean(nameError)} onClick={()=>void submit()}>{busy?'创建中…':isDraft?'创建创作稿':'创建项目'}</button></footer>
     </div>
   </div>;
 }

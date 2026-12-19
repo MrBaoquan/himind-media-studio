@@ -169,7 +169,7 @@ func TestCreativeMaterializeBlocksInvalidRendererInputBeforeScaffold(t *testing.
 	if err := writeCreative(root, &item); err != nil {
 		t.Fatal(err)
 	}
-	result, rpcErr := materializeCreativeCode(root, item, "preflight-demo")
+	result, rpcErr := materializeCreativeCode(root, item, "preflight-demo", "")
 	if rpcErr != nil {
 		t.Fatalf("materialize should return a blocker, not an RPC error: %s", rpcErr.Message)
 	}
@@ -201,7 +201,7 @@ func TestCreativeMaterializeProjectsLyricCuesIntoRendererInput(t *testing.T) {
 	if err := writeCreative(root, &item); err != nil {
 		t.Fatal(err)
 	}
-	result, rpcErr := materializeCreativeCode(root, item, "lyric-demo")
+	result, rpcErr := materializeCreativeCode(root, item, "lyric-demo", "")
 	if rpcErr != nil {
 		t.Fatalf("materialize: %s", rpcErr.Message)
 	}

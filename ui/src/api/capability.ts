@@ -11,7 +11,15 @@ export const hosted = Boolean(host);
 /** 调用插件能力。宿主模式下走内核的审批通道。 */
 export async function callCapability<T>(id: string, input: Record<string, unknown>): Promise<T> {
   if (host) {
-    return (await host('invoke_plugin_view_capability', {capabilityId: id, input})) as T;
+    const invoke = () => host('invoke_plugin_view_capability', {capabilityId: id, input}) as Promise<T>;
+    try { return await invoke(); } catch (reason) {
+      if (!/transport closed|channel closed|broken pipe|connection reset/i.test(String(reason))) throw reason;
+      if (!['media.workbench.project.context','media.workbench.render.status','media.workbench.project.get',
+        'media.workbench.project.list','media.cover.template.list','media.workbench.artifact.read'].includes(id))
+        throw new Error('连接中断，结果尚未确认。请先在任务中心或续作记录中核对，避免重复提交。' + ' ' + id);
+      await new Promise(resolve => setTimeout(resolve, 500));
+      return invoke();
+    }
   }
   return mockCapability<T>(id, input);
 }

@@ -81,11 +81,12 @@ func TestSeriesPlanBuildsSummary(t *testing.T) {
 func TestSeriesGenerateCreatesProjects(t *testing.T) {
 	workspace := t.TempDir()
 	payload, _ := json.Marshal(map[string]any{
-		"workspace_root": workspace,
-		"name_prefix":    "文旅构成",
-		"plan":           baseCompositionPlan(t),
-		"items":          seriesItems(),
-		"preview":        false,
+		"workspace_root":        workspace,
+		"name_prefix":           "文旅构成",
+		"naming_policy_version": "1",
+		"plan":                  baseCompositionPlan(t),
+		"items":                 seriesItems(),
+		"preview":               false,
 	})
 	result, rpcErr := handle(himindjsonrpc.Request{Method: "media.workbench.series.generate", Params: payload})
 	if rpcErr != nil {
@@ -99,12 +100,17 @@ func TestSeriesGenerateCreatesProjects(t *testing.T) {
 	if len(created) != 2 {
 		t.Fatalf("created = %d, want 2", len(created))
 	}
-	projects, err := os.ReadDir(filepath.Join(workspace, metadataDir, projectDir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(projects) != 2 {
-		t.Fatalf("project dirs = %d, want 2", len(projects))
+	for _, entry := range created {
+		projectEntry := entry.(map[string]any)
+		projectItem := projectEntry["project"].(project)
+		projectPath := asString(projectEntry["project_path"])
+		projectWorkspace := filepath.Dir(filepath.Dir(filepath.Dir(projectPath)))
+		if filepath.Base(projectWorkspace) != projectItem.Name || projectItem.NamingPolicyVersion != "1" {
+			t.Fatalf("project did not use its safe display name as the folder: %+v at %s", projectItem, projectWorkspace)
+		}
+		if _, err := os.Stat(filepath.Join(projectPath, "project.json")); err != nil {
+			t.Fatalf("project metadata was not written: %v", err)
+		}
 	}
 }
 

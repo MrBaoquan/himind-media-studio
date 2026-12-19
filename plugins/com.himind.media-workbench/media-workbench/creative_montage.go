@@ -97,28 +97,49 @@ func creativeMontagePrepare(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	identity, _ := json.Marshal(map[string]any{"creative_hash": creativeHash, "timeline": doc})
 	sum := sha256.Sum256(identity)
-	name := "montage-" + hex.EncodeToString(sum[:12])
-	id := projectIDForName(name)
-	// The same request reopens its existing project, including subsequent edits.
-	if existing, loadErr := loadProject(root, id); loadErr == nil {
-		var timeline timelineDoc
-		if readJSON(timelineStorePath(root, id), &timeline) == nil {
-			return map[string]any{"state": "ready", "project": existing, "project_id": id, "creative": item, "reused": true}, nil
-		}
-	} else if _, statErr := os.Stat(filepath.Join(root, metadataDir, projectDir, id, "project.json")); !os.IsNotExist(statErr) {
-		return nil, himindjsonrpc.InternalError(loadErr.Error())
-	}
+	identityKey := hex.EncodeToString(sum[:12])
+	id := projectIDForName("montage-" + identityKey)
+	projectWorkspace := ""
 	var projectItem project
-	if existing, loadErr := loadProject(root, id); loadErr == nil {
-		projectItem = existing
-	} else {
-		created, rpcErr := projectCreate(requestInput{WorkspaceRoot: root, Name: name, Description: item.Title, OpenMode: "source_cut"})
+	for _, candidateRoot := range discoverProjectRoots(root) {
+		existing, loadErr := loadProject(candidateRoot, id)
+		if loadErr != nil {
+			continue
+		}
+		projectWorkspace, projectItem = candidateRoot, existing
+		var timeline timelineDoc
+		if readJSON(timelineStorePath(candidateRoot, id), &timeline) == nil {
+			return map[string]any{"state": "ready", "project": existing, "project_id": id, "workspace_root": candidateRoot, "creative": item, "reused": true}, nil
+		}
+		break
+	}
+	if projectWorkspace == "" {
+		name := projectNameFromTitle(item.Title)
+		for suffix := 1; ; suffix++ {
+			candidateName := name
+			if suffix > 1 {
+				candidateName = projectNameWithSuffix(name, fmt.Sprintf("%d版", suffix))
+			}
+			if _, statErr := os.Lstat(filepath.Join(root, candidateName)); os.IsNotExist(statErr) {
+				name = candidateName
+				break
+			} else if statErr != nil {
+				return nil, himindjsonrpc.InternalError(statErr.Error())
+			}
+		}
+		created, rpcErr := projectCreate(requestInput{
+			WorkspaceRoot: root, ProjectID: id, IsolatedProject: true, NamingPolicyVersion: "1",
+			Name: name, Description: item.Title, OpenMode: "source_cut",
+		})
 		if rpcErr != nil {
 			return nil, rpcErr
 		}
-		projectItem = created.(map[string]any)["project"].(project)
+		createdResult := created.(map[string]any)
+		projectItem = createdResult["project"].(project)
+		projectWorkspace = asString(createdResult["workspace_root"])
 	}
-	projectItem.Name = item.Title
+	root = projectWorkspace
+	projectItem.NamingPolicyVersion = "1"
 	projectItem.SourceCreativeID = item.ID
 	projectItem.SourceCreativeRevision = item.Revision
 	projectItem.SourceCreativeHash = creativeHash
@@ -136,7 +157,7 @@ func creativeMontagePrepare(in requestInput) (any, *himindjsonrpc.Error) {
 	if asString(asMap(saved)["state"]) != "ready" {
 		return saved, nil
 	}
-	return map[string]any{"state": "ready", "project": projectItem, "project_id": id, "creative": item, "reused": false, "timeline": doc}, nil
+	return map[string]any{"state": "ready", "project": projectItem, "project_id": id, "workspace_root": projectWorkspace, "creative": item, "reused": false, "timeline": doc}, nil
 }
 
 func montageCoverDraft(item creativePackage) (coverDraft, error) {

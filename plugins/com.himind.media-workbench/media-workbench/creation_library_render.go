@@ -178,7 +178,11 @@ func startCreationBrowserRender(root string, entry creationEntry, inputs map[str
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	imported, rpcErr := projectImport(requestInput{WorkspaceRoot: root, SourceDir: source, Name: filepath.Base(source), OpenMode: "code"})
+	imported, rpcErr := projectImport(requestInput{
+		WorkspaceRoot: root, SourceDir: source,
+		Name:                projectNameWithSuffix(entry.Name, time.Now().Format("01021504")),
+		NamingPolicyVersion: "1", OpenMode: "code",
+	})
 	if rpcErr != nil {
 		return nil, rpcErr
 	}

@@ -55,8 +55,45 @@ func loadOriginalCoverTemplate(root, source string) (templateSpec, error) {
 		StyleID: "editorial-gold-original", BrandID: "wanmei-shiguang", TemplateSHA256: originalCoverHTMLSHA,
 		SignatureCN: "皖美拾光", SignatureEN: "LIGHT, GATHERED IN ANHUI", EngineVersion: EngineVersion,
 		BaseWidth: BaseWidth, BaseHeight: BaseHeight, AspectRatio: "3:4", Source: source, FixedLayout: true,
+		style:    editableOriginalStyle(),
 		original: &originalCoverTemplate{root: root, html: html},
 	}, nil
+}
+
+func editableOriginalStyle() Style {
+	enabled := true
+	return Style{
+		Title:     TextStyle{X: .081, Y: .115, Width: .78, Size: .0625, MinSize: .049, LineHeight: 1.12, MaxLines: 2, Color: "#fcf9f1", Align: "left"},
+		Detail:    TextStyle{X: .081, Width: .78, Size: .0394, MinSize: .031, LineHeight: 1.34, MaxLines: 2, Color: "#f1d58f", Align: "left"},
+		Signature: TextStyle{X: .081, Y: .062, Width: .78, Size: .0215, LineHeight: 1.3, MaxLines: 1, Color: "#dfc17a", Align: "left"},
+		FixedTypography: &Typography{
+			Title:  &TextOverride{Bold: &enabled, Shadow: &enabled},
+			Detail: &TextOverride{Font: "noto-serif", Bold: &enabled, Shadow: &enabled},
+			Brand:  &TextOverride{Bold: &enabled, Shadow: &enabled},
+		},
+		DetailGap: .016, TextBottom: .92, VeilColor: "#050a0b", VeilStrength: .78, VeilCenter: .29, VeilSpread: .09,
+		Frame: true, FrameWidth: 2.0 / 1080, FrameInset: .016, FrameColor: "#f5f0e9", FrameOpacity: .30,
+		Grain: true, GrainStrength: .37, SealWidth: .11, SealRight: .053, SealBottom: .032, SealOpacity: .95,
+	}
+}
+
+var originalCoverResources = []struct{ name, digest string }{
+	{"fonts/NotoSerifSC-VF.ttf", "a4aed9985a5916fbf6690456f8732a9fccd517938e353165d4142b4f11a39280"},
+	{"fonts/NotoSansSC-VF.ttf", "763146584cf0710223441356b4395e279021b0806c196614377a7a0174ae074a"},
+	{"seal.png", "804cfa394dcc0b68b51136a236404b36cb6211366b2eae584c326aad12f83456"},
+}
+
+func (t originalCoverTemplate) editorAssets() (Assets, error) {
+	var assets Assets
+	for i, value := range []*[]byte{&assets.SerifFont, &assets.SansFont, &assets.SealPNG} {
+		resource := originalCoverResources[i]
+		data, err := readOriginalCoverResource(t.root, resource.name, resource.digest, 50<<20)
+		if err != nil {
+			return Assets{}, err
+		}
+		*value = data
+	}
+	return assets, nil
 }
 
 func validateOriginalCoverInput(in RenderInput) error {
@@ -162,11 +199,7 @@ func (t originalCoverTemplate) render(src image.Image, width, height int, in Ren
 	if err := os.Mkdir(filepath.Join(stage, "fonts"), 0o700); err != nil {
 		return nil, err
 	}
-	for _, asset := range []struct{ name, digest string }{
-		{"fonts/NotoSerifSC-VF.ttf", "a4aed9985a5916fbf6690456f8732a9fccd517938e353165d4142b4f11a39280"},
-		{"fonts/NotoSansSC-VF.ttf", "763146584cf0710223441356b4395e279021b0806c196614377a7a0174ae074a"},
-		{"seal.png", "804cfa394dcc0b68b51136a236404b36cb6211366b2eae584c326aad12f83456"},
-	} {
+	for _, asset := range originalCoverResources {
 		data, err := readOriginalCoverResource(t.root, asset.name, asset.digest, 50<<20)
 		if err != nil {
 			return nil, err

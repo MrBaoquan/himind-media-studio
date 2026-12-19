@@ -120,7 +120,8 @@ function normalizePath(path) {
 }
 
 function defaultOutputDirectory() {
-  return state.workspaceRoot.replace(/[\\/]+$/, '') + '\\输出\\封面';
+  const base = (state.workspaceRoot || state.dataDir || '').replace(/[\\/]+$/, '');
+  return base ? base + '\\输出\\封面' : '';
 }
 
 function outputDirectoryPreferenceKey() {
@@ -264,7 +265,8 @@ function describe(error) {
 async function loadWorkspace() {
   try {
     const context = await window.__TAURI_INTERNALS__.invoke('get_plugin_view_context', {});
-    state.workspaceRoot = context?.workspace_root || '';
+    state.dataDir = context?.data_dir || context?.data_root || '';
+    state.workspaceRoot = context?.workspace_root || state.dataDir || '';
     state.cacheRoot = context?.cache_root || '';
     el('workspace-status').textContent = state.workspaceRoot ? '工作区已连接' : '没有可用工作区';
     if (state.workspaceRoot) await restoreOutputDirectory();

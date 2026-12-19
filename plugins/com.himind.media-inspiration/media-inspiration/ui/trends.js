@@ -53,7 +53,7 @@ export function createTrends({state,el,button,cap,host,action,render,select,fiel
       state.notice=operation==='import'?'采集任务已提交，最终入库结果请同步状态。':operation==='status'?'入库状态已同步。':'探索记录已更新。';
       render();return;
     }
-    const result=await host('start_workflow_run',{packageId:'com.himind.media.workflow.hot-watch',input:{...scope,...input}});
+    const result=await host('start_workflow_run',{packageId:'com.himind.media.workflow.daily-inspiration',input:{...scope,...input},execution:{entrypoint:'hot_watch',exitpoint:'hot_watched'}});
     const id=result.run?.run_id||result.run_id;if(!id)throw new Error('未取得探索运行编号，请查看工作流记录。');
     if(token!==contextGeneration)return;
     running={id,status:'queued',operation,kind:targetKind,slug};writeLocal(key('run'),JSON.stringify(running));
@@ -117,7 +117,7 @@ export function createTrends({state,el,button,cap,host,action,render,select,fiel
     return el('details',{class:'digest-summary hot-settings',open:settingsOpen?'':undefined,ontoggle:event=>{settingsOpen=event.currentTarget.open;},oninput:event=>{if(event.target.name)settingsDraft[event.target.name]=event.target.type==='checkbox'?event.target.checked:event.target.value;}},[el('summary',{},'每日探索设置'),form(async values=>{
       const [hour,minute]=values.time.split(':').map(Number);videoQuery=values.video_query.trim();
       writeLocal(key('videoQuery'),videoQuery);
-      await host('set_schedule',{input:{id:scheduleId(),name:`每日热点 · ${profile().name}`,kind:'workflow',target_id:'com.himind.media.workflow.hot-watch',cron:`${minute} ${hour} * * *`,enabled:values.enabled==='on',input:{workspace_root:state.workspace,profile_id:state.profileId,video_query:videoQuery}}});
+      await host('set_schedule',{input:{id:scheduleId(),name:`每日热点 · ${profile().name}`,kind:'workflow',target_id:'com.himind.media.workflow.daily-inspiration',cron:`${minute} ${hour} * * *`,enabled:values.enabled==='on',input:{workspace_root:state.workspace,profile_id:state.profileId,video_query:videoQuery},execution:{entrypoint:'hot_watch',exitpoint:'hot_watched'}}});
       const result=await host('list_schedules');schedule=(result.schedules||[]).find(s=>s.id===scheduleId());settingsDraft={};state.notice='每日热点探索设置已保存。';
     },[
       el('div',{class:'fields'},[field('默认话题','video_query',settingsDraft.video_query??videoQuery,{maxlength:100}),field('执行时间','time',settingsDraft.time??`${parts[1].padStart(2,'0')}:${parts[0].padStart(2,'0')}`,{type:'time'}),el('label',{class:'row'},[el('input',{type:'checkbox',name:'enabled',checked:settingsDraft.enabled??Boolean(schedule?.enabled)}),'启用每日探索'])]),

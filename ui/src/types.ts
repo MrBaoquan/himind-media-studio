@@ -15,8 +15,10 @@ export interface ProjectSummary {
     cover_id?: string;
     working_draft?: boolean;
     published?: boolean;
+    latest_export?: ExportedFiles;
   };
   name: string;
+  naming_policy_version?: string;
   description?: string;
   creative_brief?: string;
   template_id?: string;
@@ -136,9 +138,22 @@ export interface DeliveryVideoSpec {
   burn_subtitles: boolean;
 }
 
+export type ExportedFiles = {
+  video_id: string;
+  video_path: string;
+  cover_path?: string;
+};
+
+export type DeliveryPublication = {
+  state: string;
+  published_path?: string;
+  published_at?: string;
+  cover_outputs?: {path: string}[];
+};
+
 export interface Artifact {
   artifact_id: string;
-  publications?: {state: string}[];
+  publications?: DeliveryPublication[];
   render_draft_job_id?: string;
   delivery_spec?: DeliveryVideoSpec;
   kind: string;
@@ -154,6 +169,7 @@ export interface Artifact {
   quality_status?: string;
   cover?: CoverMetadata;
   quality_report?: {
+    evidence?: Array<{kind:string; seconds:number; region:string; thumbnail?:string}>;
     ok?: boolean;
     warnings?: string[];
     checks?: Array<{id: string; status: string; level?: string; detail?: string}>;

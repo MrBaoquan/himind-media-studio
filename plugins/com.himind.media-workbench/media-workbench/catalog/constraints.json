@@ -632,7 +632,7 @@
       "message": "暗部渐变/3D/粒子画面 banding_score≥0.78 时必须加确定性 dither/grain 或提高位深，不得用 JPEG 中间帧。",
       "enforced_by": {
         "kind": "capability",
-        "id": "visual.image.qa"
+        "id": "media.workbench.visual.image.qa"
       }
     },
     {
@@ -642,7 +642,7 @@
       "message": "角色/主体参考包必须记录 SHA-256、license、license_url 与 commercial_use；license=unknown 不得商业发布。",
       "enforced_by": {
         "kind": "capability",
-        "id": "visual.reference.validate"
+        "id": "media.workbench.visual.reference.validate"
       }
     },
     {
@@ -652,17 +652,17 @@
       "message": "角色/主体复用镜头必须通过参考包一致性校验；drift 候选不得进入主视觉。",
       "enforced_by": {
         "kind": "capability",
-        "id": "visual.reference.character.consistency"
+        "id": "media.workbench.visual.reference.character.consistency"
       }
     },
     {
       "code": "SUBTITLE_ALIGNMENT_DRIFT",
       "level": "error",
       "stage": "audio",
-      "message": "字幕必须从逐词时间戳生成；audio.qa.sync 的 max_drift 必须为 0。",
+      "message": "字幕必须从逐词时间戳生成；media.workbench.audio.qa.sync 的 max_drift 必须为 0。",
       "enforced_by": {
         "kind": "capability",
-        "id": "audio.qa.sync"
+        "id": "media.workbench.audio.qa.sync"
       }
     },
     {
@@ -672,7 +672,7 @@
       "message": "成片抽帧质检：worst_banding≥0.78 时必须回溯该时间点并按 BANDING_GRADIENT_GATE 处理；0.60–0.78 记录为待复核。",
       "enforced_by": {
         "kind": "capability",
-        "id": "visual.video.qa"
+        "id": "media.workbench.visual.video.qa"
       }
     }
   ]

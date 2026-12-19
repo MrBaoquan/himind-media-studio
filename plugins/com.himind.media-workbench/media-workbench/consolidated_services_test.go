@@ -1,93 +1,61 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
-func TestConsolidatedAudioRequestsMatchServiceContracts(t *testing.T) {
-	data, err := os.ReadFile("../../com.himind.audio-production/audio-production/plugin.json")
+func TestVoicePreviewCacheIsDeterministicAndRejectsTampering(t *testing.T) {
+	root := t.TempDir()
+	rate, volume, speed := 4, 100, 1.1
+	in := requestInput{
+		VoiceProvider: "agent:fish-audio", Voice: "voice-1", VoiceModel: "s2.1-pro-free",
+		VoiceLicense: "Fish Audio provider terms", VoiceRate: &rate, VoiceVolume: &volume,
+		VoiceSpeed: &speed, VoiceFormat: "wav",
+		Value: map[string]any{"text": "你好，试听。", "preview": true},
+	}
+	path, metadataPath, err := voicePreviewCachePaths(root, in, in.VoiceProvider, "你好，试听。")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var manifest struct {
-		Capabilities []struct {
-			ID     string `json:"id"`
-			Schema struct {
-				Properties map[string]any `json:"properties"`
-			} `json:"input_schema"`
-		} `json:"capabilities"`
-	}
-	if err := json.Unmarshal(data, &manifest); err != nil {
+	samePath, sameMetadataPath, err := voicePreviewCachePaths(root, in, in.VoiceProvider, "你好，试听。")
+	if err != nil {
 		t.Fatal(err)
 	}
-	contracts := map[string]map[string]any{}
-	for _, capability := range manifest.Capabilities {
-		contracts[capability.ID] = capability.Schema.Properties
+	if path != samePath || metadataPath != sameMetadataPath {
+		t.Fatal("identical preview requests must share one cache entry")
 	}
-	old := audioServiceInvoke
-	t.Cleanup(func() { audioServiceInvoke = old })
-	for id := range audioServiceFields {
-		t.Run(id, func(t *testing.T) {
-			audioServiceInvoke = func(actual string, input map[string]any) (map[string]any, error) {
-				if actual != id || contracts[id] == nil {
-					t.Fatal("unknown service", actual)
-				}
-				for key, value := range input {
-					if _, ok := contracts[id][key]; !ok || value == nil {
-						t.Fatalf("invalid %s request field %s=%v", id, key, value)
-					}
-				}
-				return map[string]any{"state": "ready"}, nil
-			}
-			_, rpcErr := consumeAudioService(id, requestInput{WorkspaceRoot: t.TempDir(), CreativeID: "creative", ProjectID: "project", RuntimeID: "runtime", Path: "sample.wav", BGMPath: "bgm.wav", Output: "voice.wav", Document: map[string]any{"private": true}})
-			if rpcErr != nil {
-				t.Fatal(rpcErr)
-			}
-		})
+	otherPath, _, err := voicePreviewCachePaths(root, in, in.VoiceProvider, "换一句试听。")
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestConsolidatedSpeechOmitsUnsetOptionsAndUsesService(t *testing.T) {
-	old := audioServiceInvoke
-	t.Cleanup(func() { audioServiceInvoke = old })
-	root := t.TempDir()
-	audioServiceInvoke = func(id string, input map[string]any) (map[string]any, error) {
-		if id != "audio.speech" || asString(asMap(input["value"])["text"]) != "hello" {
-			t.Fatal(id, input)
-		}
-		for _, key := range []string{"voice_speed", "provider_options", "voice_format"} {
-			if _, ok := input[key]; ok {
-				t.Fatalf("unset option %s must be omitted", key)
-			}
-		}
-		return map[string]any{"state": "ready", "clip": map[string]any{"path": input["output"]}}, nil
+	if path == otherPath {
+		t.Fatal("different preview text must not reuse the same cache entry")
 	}
-	clip, err := synthesizeServiceVoice(root, "hello", "voice.wav", 0, 100, false, voiceSynthesisOptions{Provider: "local"})
-	if err != nil || clip.Path == "" {
-		t.Fatal(clip, err)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestConsolidatedAudioUsesServiceAndReturnsNativeFailure(t *testing.T) {
-	old := audioServiceInvoke
-	t.Cleanup(func() { audioServiceInvoke = old })
-	calls := 0
-	audioServiceInvoke = func(id string, input map[string]any) (map[string]any, error) {
-		calls++
-		if id != "audio.pipeline.render" || asString(input["creative_id"]) != "creative-test" {
-			t.Fatal("wrong audio route", id, input)
-		}
-		if _, exists := input["document"]; exists {
-			t.Fatal("non-audio fields leaked into service")
-		}
-		return map[string]any{"state": "blocked", "blockers": []any{"voice missing"}}, nil
+	if err := os.WriteFile(path, []byte("cached-audio"), 0644); err != nil {
+		t.Fatal(err)
 	}
-	result, rpcErr := consumeAudioService("audio.pipeline.render", requestInput{WorkspaceRoot: t.TempDir(), CreativeID: "creative-test", Document: map[string]any{"other": true}})
-	if rpcErr != nil || asString(asMap(result)["state"]) != "blocked" || calls != 1 {
-		t.Fatal("audio dependency failure hidden", result, rpcErr)
+	hash, err := fileSHA256(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip := voiceClip{Text: "你好，试听。", Path: workspaceRelativePath(root, path), Provider: in.VoiceProvider, Voice: in.Voice, SHA256: hash}
+	if err := saveVoicePreviewCache(path, metadataPath, clip); err != nil {
+		t.Fatal(err)
+	}
+	loaded, ok := loadVoicePreviewCache(path, metadataPath)
+	if !ok || loaded.SHA256 != hash {
+		t.Fatalf("expected cache hit, got %+v ok=%v", loaded, ok)
+	}
+	if err := os.WriteFile(path, []byte("tampered"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadVoicePreviewCache(path, metadataPath); ok {
+		t.Fatal("tampered preview audio must not be served from cache")
 	}
 }
 

@@ -9,8 +9,8 @@
   ],
   "version": "1.1.0",
   "scope": "user",
-  "description": "规划、制作、修改和交付视频，按需加载导演、宣传片、代码视频及素材许可方法；用户要求创作或编辑视频时使用。",
-  "release_notes": "为地图、时间轴和多镜任务增加分镜与候选的视线、运镜和阅读时长审查。",
+  "description": "规划、制作、修改和交付视频，安全编排自媒体创作台的创作稿上下文、Proposal、Action Plan、时间线、预览、质检与渲染，并按需加载导演、宣传片、代码视频及素材许可方法；用户要求创作/编辑视频、继续创作台项目、审阅或修改创作稿、执行导出任务时使用。",
+  "release_notes": "合并原创作台协作助手操作契约（创作稿草稿计划、副驾 Proposal、时间线命令与账号时间线风格编排）至本技能。",
   "min_agent_version": "0.3.40",
   "supported_clients": [
     "agent-skills"
@@ -162,44 +162,44 @@
       "min_version": "0.1.0"
     },
     {
-      "id": "audio.catalog",
+      "id": "media.workbench.audio.catalog",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "0.97.80"
     },
     {
-      "id": "audio.runtime.install",
+      "id": "media.workbench.audio.runtime.install",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "0.97.80"
     },
     {
-      "id": "audio.pipeline.render",
+      "id": "media.workbench.audio.build",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "0.97.80"
     },
     {
-      "id": "audio.qa.signal",
+      "id": "media.workbench.audio.qa",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "0.97.80"
     },
     {
-      "id": "audio.manifest.get",
+      "id": "media.workbench.audio.status",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "0.97.80"
     },
     {
-      "id": "audio.align",
+      "id": "media.workbench.audio.align",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "0.97.80"
     },
     {
-      "id": "audio.subtitle.from-alignment",
+      "id": "media.workbench.audio.subtitle.from-alignment",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "0.97.80"
     },
     {
-      "id": "audio.qa.sync",
+      "id": "media.workbench.audio.qa.sync",
       "required": false,
-      "min_version": "0.1.0"
+      "min_version": "0.97.80"
     },
     {
       "id": "media.workbench.subtitle.generate",
@@ -222,27 +222,27 @@
       "min_version": "0.9.2"
     },
     {
-      "id": "visual.reference.pack",
+      "id": "media.workbench.visual.reference.pack",
       "required": false,
       "min_version": "0.2.0"
     },
     {
-      "id": "visual.reference.validate",
+      "id": "media.workbench.visual.reference.validate",
       "required": false,
       "min_version": "0.2.0"
     },
     {
-      "id": "visual.reference.character.consistency",
+      "id": "media.workbench.visual.reference.character.consistency",
       "required": false,
       "min_version": "0.2.0"
     },
     {
-      "id": "visual.image.qa",
+      "id": "media.workbench.visual.image.qa",
       "required": false,
       "min_version": "0.2.0"
     },
     {
-      "id": "visual.video.qa",
+      "id": "media.workbench.visual.video.qa",
       "required": false,
       "min_version": "0.3.0"
     },
@@ -443,6 +443,101 @@
     {
       "id": "media.workbench.source.adopt",
       "required": false
+    },
+    {
+      "id": "media.workbench.creative.ai-draft.plan",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.creative.ai-draft.apply",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.creative.ai-draft.undo",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.conversation.context",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.conversation.proposal.stage",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.copilot.plan.list",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.copilot.plan.apply",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.copilot.plan.undo",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.copilot.plan.reject",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.library.list",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.timeline.style.plan",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.timeline.style.apply",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.timeline.get",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.timeline.command.plan",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.timeline.validate",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.timeline.apply",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.timeline.save",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.creative.review.run",
+      "required": false,
+      "min_version": "0.97.70"
+    },
+    {
+      "id": "media.workbench.render.cancel",
+      "required": false,
+      "min_version": "0.97.70"
     }
   ],
   "plugin_dependencies": [
@@ -450,16 +545,6 @@
       "plugin_id": "com.himind.media-workbench",
       "required": true,
       "min_version": "0.7.2"
-    },
-    {
-      "plugin_id": "com.himind.audio-production",
-      "required": false,
-      "min_version": "0.1.0"
-    },
-    {
-      "plugin_id": "com.himind.media-visual",
-      "required": false,
-      "min_version": "0.2.0"
     }
   ],
   "risk_summary": "创建项目、预览和构建会写入调用方指定目录；内置 Remotion 只执行固定版本和固定参数，不接受任意命令。",
@@ -480,6 +565,10 @@
     "references/methods/sourcing/README.md",
     "references/methods/sourcing/references/license-checklist.md",
     "references/methods/sourcing/references/source-recipes.md",
+    "references/workbench/README.md",
+    "references/workbench/copilot-plan-lifecycle.md",
+    "references/workbench/ui-map-and-routing.md",
+    "references/workbench/workbench-operations.md",
     "skill.json"
   ],
   "distribution_targets": [

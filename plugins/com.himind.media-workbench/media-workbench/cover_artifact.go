@@ -18,11 +18,15 @@ type coverTextOverride struct {
 	X            *int   `json:"x,omitempty"`
 	Y            *int   `json:"y,omitempty"`
 	Color        string `json:"color,omitempty"`
-	Bold         bool   `json:"bold,omitempty"`
-	Italic       bool   `json:"italic,omitempty"`
-	Underline    bool   `json:"underline,omitempty"`
-	Outline      bool   `json:"outline,omitempty"`
-	Shadow       bool   `json:"shadow,omitempty"`
+	Accent       string `json:"accent,omitempty"`
+	Align        string `json:"align,omitempty"`
+	Width        int    `json:"width,omitempty"`
+	LineHeight   int    `json:"line_height,omitempty"`
+	Bold         *bool  `json:"bold,omitempty"`
+	Italic       *bool  `json:"italic,omitempty"`
+	Underline    *bool  `json:"underline,omitempty"`
+	Outline      *bool  `json:"outline,omitempty"`
+	Shadow       *bool  `json:"shadow,omitempty"`
 	OutlineWidth int    `json:"outline_width,omitempty"`
 	OutlineColor string `json:"outline_color,omitempty"`
 }
@@ -31,7 +35,70 @@ type coverTypography struct {
 	Title           *coverTextOverride `json:"title,omitempty"`
 	Detail          *coverTextOverride `json:"detail,omitempty"`
 	Brand           *coverTextOverride `json:"brand,omitempty"`
-	PlainBackground bool               `json:"plain_background,omitempty"`
+	PlainBackground *bool              `json:"plain_background,omitempty"`
+}
+
+type coverStyleOverrides struct {
+	BrandText     *string `json:"brand_text,omitempty"`
+	VeilColor     string  `json:"veil_color,omitempty"`
+	VeilStrength  *int    `json:"veil_strength,omitempty"`
+	VeilCenter    *int    `json:"veil_center,omitempty"`
+	VeilSpread    *int    `json:"veil_spread,omitempty"`
+	Grade         *bool   `json:"grade,omitempty"`
+	GradeBlack    string  `json:"grade_black,omitempty"`
+	GradeWhite    string  `json:"grade_white,omitempty"`
+	Frame         *bool   `json:"frame,omitempty"`
+	Grain         *bool   `json:"grain,omitempty"`
+	Accent        *bool   `json:"accent,omitempty"`
+	AccentColor   string  `json:"accent_color,omitempty"`
+	Seal          *bool   `json:"seal,omitempty"`
+	SealWidth     *int    `json:"seal_width,omitempty"`
+	SealRight     *int    `json:"seal_right,omitempty"`
+	SealBottom    *int    `json:"seal_bottom,omitempty"`
+	SealOpacity   *int    `json:"seal_opacity,omitempty"`
+	DetailGap     *int    `json:"detail_gap,omitempty"`
+	TextBottom    *int    `json:"text_bottom,omitempty"`
+	GrainStrength *int    `json:"grain_strength,omitempty"`
+	FrameWidth    *int    `json:"frame_width,omitempty"`
+	FrameInset    *int    `json:"frame_inset,omitempty"`
+	FrameColor    string  `json:"frame_color,omitempty"`
+	FrameOpacity  *int    `json:"frame_opacity,omitempty"`
+}
+
+func validCoverColor(value string) bool {
+	if value == "" {
+		return true
+	}
+	_, err := hex.DecodeString(strings.TrimPrefix(value, "#"))
+	return len(value) == 7 && value[0] == '#' && err == nil
+}
+
+func (style *coverStyleOverrides) validate() error {
+	if style == nil {
+		return nil
+	}
+	for _, value := range []string{style.VeilColor, style.GradeBlack, style.GradeWhite, style.AccentColor, style.FrameColor} {
+		if !validCoverColor(value) {
+			return fmt.Errorf("装饰颜色须为 #RRGGBB")
+		}
+	}
+	for _, value := range []*int{style.VeilStrength, style.VeilCenter, style.VeilSpread, style.SealWidth, style.SealRight, style.SealBottom, style.SealOpacity, style.FrameOpacity, style.GrainStrength} {
+		if value != nil && (*value < 0 || *value > 100) {
+			return fmt.Errorf("装饰参数须在 0%%–100%% 之间")
+		}
+	}
+	if (style.SealWidth != nil && (*style.SealWidth < 1 || *style.SealWidth > 40)) ||
+		(style.VeilSpread != nil && *style.VeilSpread < 1) ||
+		(style.FrameWidth != nil && (*style.FrameWidth < 1 || *style.FrameWidth > 30)) ||
+		(style.FrameInset != nil && (*style.FrameInset < 0 || *style.FrameInset > 20)) ||
+		(style.DetailGap != nil && (*style.DetailGap < 0 || *style.DetailGap > 40)) ||
+		(style.TextBottom != nil && (*style.TextBottom < 45 || *style.TextBottom > 96)) {
+		return fmt.Errorf("画面装饰或文字间距超出可调范围")
+	}
+	if style.BrandText != nil && len([]rune(*style.BrandText)) > 110 {
+		return fmt.Errorf("品牌字最多 110 字")
+	}
+	return nil
 }
 
 type coverAdjustments struct {
@@ -60,22 +127,11 @@ func validateCoverTypography(value *coverTypography) error {
 		if layer == nil {
 			continue
 		}
-		switch layer.Font {
-		case "", "zcool-xiaowei", "ma-shan-zheng", "long-cang":
-		default:
+		if layer.Font != "" && !idPattern.MatchString(layer.Font) {
 			return fmt.Errorf("封面字体不可用")
 		}
-		if layer.Color != "" {
-			_, err := hex.DecodeString(strings.TrimPrefix(layer.Color, "#"))
-			if len(layer.Color) != 7 || layer.Color[0] != '#' || err != nil {
-				return fmt.Errorf("文字颜色须为 #RRGGBB")
-			}
-		}
-		if layer.OutlineColor != "" {
-			_, err := hex.DecodeString(strings.TrimPrefix(layer.OutlineColor, "#"))
-			if len(layer.OutlineColor) != 7 || layer.OutlineColor[0] != '#' || err != nil {
-				return fmt.Errorf("描边颜色须为 #RRGGBB")
-			}
+		if !validCoverColor(layer.Color) || !validCoverColor(layer.Accent) || !validCoverColor(layer.OutlineColor) {
+			return fmt.Errorf("文字颜色须为 #RRGGBB")
 		}
 		if layer.OutlineWidth < 0 || layer.OutlineWidth > 24 {
 			return fmt.Errorf("描边粗细须在 1–24 px 之间")
@@ -83,8 +139,17 @@ func validateCoverTypography(value *coverTypography) error {
 		if layer.FontSize != 0 && (layer.FontSize < 16 || layer.FontSize > 240) {
 			return fmt.Errorf("字号须在 16–240 px 之间")
 		}
-		if (layer.X != nil && (*layer.X < 10 || *layer.X > 90)) || (layer.Y != nil && (*layer.Y < 3 || *layer.Y > 90)) {
+		if (layer.X != nil && (*layer.X < 4 || *layer.X > 96)) || (layer.Y != nil && (*layer.Y < 3 || *layer.Y > 92)) {
 			return fmt.Errorf("文字位置超出可调范围")
+		}
+		if (layer.Width != 0 && (layer.Width < 10 || layer.Width > 92)) ||
+			(layer.LineHeight != 0 && (layer.LineHeight < 70 || layer.LineHeight > 250)) {
+			return fmt.Errorf("文字宽度须在 10%%–92%% 之间，行高须在 70%%–250%% 之间")
+		}
+		switch layer.Align {
+		case "", "left", "center", "right":
+		default:
+			return fmt.Errorf("文字对齐方式无效")
 		}
 	}
 	return nil
@@ -94,15 +159,70 @@ type coverDraft struct {
 	CoverTemplate   *coverTemplateReference `json:"cover_template,omitempty"`
 	Typography      *coverTypography        `json:"typography,omitempty"`
 	Adjustments     *coverAdjustments       `json:"adjustments,omitempty"`
+	StyleOverrides  *coverStyleOverrides    `json:"style_overrides,omitempty"`
 	Ratio           string                  `json:"cover_ratio,omitempty"`
+	FocusX          *int                    `json:"cover_focus_x,omitempty"`
 	FocusY          *int                    `json:"cover_focus_y,omitempty"`
 	Schema          string                  `json:"schema"`
 	Title           string                  `json:"title"`
+	TitleLayout     *coverTitleLayout       `json:"title_layout,omitempty"`
 	Detail          string                  `json:"detail,omitempty"`
 	VideoArtifactID string                  `json:"video_artifact_id,omitempty"`
 	SourceTimeMS    *int64                  `json:"source_time_ms,omitempty"`
+	SourceFrame     *coverSourceFrame       `json:"source_frame,omitempty"`
 	Notes           string                  `json:"notes,omitempty"`
 	UpdatedAt       string                  `json:"updated_at"`
+}
+
+type coverSourceFrame struct {
+	Path             string `json:"path"`
+	SHA256           string `json:"sha256"`
+	Frame            int    `json:"frame"`
+	TimeMS           int64  `json:"time_ms"`
+	TimelineRevision int    `json:"timeline_revision"`
+	TimelineSHA256   string `json:"timeline_sha256"`
+}
+
+type coverTitleLinePlacement struct {
+	Align string `json:"align,omitempty"`
+	X     *int   `json:"x,omitempty"`
+	Y     *int   `json:"y,omitempty"`
+}
+
+type coverTitleLayout struct {
+	Lines []coverTitleLinePlacement `json:"lines"`
+}
+
+func (layout *coverTitleLayout) validate(title string) error {
+	if layout == nil {
+		return nil
+	}
+	lines := strings.Split(title, "\n")
+	if len(lines) > 2 || len(lines) != len(layout.Lines) {
+		return fmt.Errorf("逐行排版设置必须与一至两行主标题对应")
+	}
+	for i, line := range layout.Lines {
+		if strings.TrimSpace(lines[i]) == "" {
+			return fmt.Errorf("请填写主标题第 %d 行", i+1)
+		}
+		switch line.Align {
+		case "", "left", "center", "right":
+		default:
+			return fmt.Errorf("主标题第 %d 行的对齐方式无效", i+1)
+		}
+		if (line.X != nil && (*line.X < 4 || *line.X > 96)) || (line.Y != nil && (*line.Y < 3 || *line.Y > 92)) {
+			return fmt.Errorf("主标题第 %d 行的位置超出安全区", i+1)
+		}
+	}
+	return nil
+}
+
+func coverTitleLength(title string) int {
+	length := len([]rune(title))
+	if strings.Count(title, "\n") == 1 {
+		length--
+	}
+	return length
 }
 
 type coverTemplateReference struct {
@@ -161,14 +281,41 @@ func coverDraftSaveCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	draft := coverDraft{
 		CoverTemplate: in.CoverTemplate,
-		Typography:    in.CoverTypography, Ratio: in.CoverRatio, FocusY: in.CoverFocusY,
-		Adjustments: in.CoverAdjustments,
-		Schema:      "himind.cover-draft.v1", Title: strings.TrimSpace(in.Title), Detail: strings.TrimSpace(in.Detail),
-		VideoArtifactID: strings.TrimSpace(in.ArtifactID), Notes: strings.TrimSpace(in.Note), UpdatedAt: now(),
+		Typography:    in.CoverTypography, Ratio: in.CoverRatio, FocusX: in.CoverFocusX, FocusY: in.CoverFocusY,
+		Adjustments: in.CoverAdjustments, StyleOverrides: in.CoverStyleOverrides,
+		Schema: "himind.cover-draft.v1", Title: strings.TrimSpace(in.Title), Detail: strings.TrimSpace(in.Detail),
+		TitleLayout: in.CoverTitleLayout, VideoArtifactID: strings.TrimSpace(in.ArtifactID), Notes: strings.TrimSpace(in.Note), UpdatedAt: now(),
+		SourceFrame: in.CoverSourceFrame,
 	}
+	draft.Title = strings.ReplaceAll(draft.Title, "\r\n", "\n")
 	draft.SourceTimeMS = in.SourceTimeMS
 	if draft.SourceTimeMS != nil && *draft.SourceTimeMS < 0 {
 		return nil, himindjsonrpc.InvalidParams("封面时间须大于等于零")
+	}
+	if draft.SourceFrame != nil {
+		frame := draft.SourceFrame
+		wantDir := filepath.Join(metadataDir, "workbench-covers", projectID, "source")
+		if frame.Frame < 0 || frame.TimeMS < 0 || frame.TimelineRevision < 1 || len(frame.SHA256) != 64 || !strings.HasSuffix(strings.ToLower(frame.Path), ".png") {
+			return nil, himindjsonrpc.InvalidParams("封面来源画面信息无效")
+		}
+		if _, err := hex.DecodeString(frame.SHA256); err != nil || len(frame.TimelineSHA256) != 64 {
+			return nil, himindjsonrpc.InvalidParams("封面来源画面摘要无效")
+		}
+		if _, err := hex.DecodeString(frame.TimelineSHA256); err != nil {
+			return nil, himindjsonrpc.InvalidParams("封面来源画面摘要无效")
+		}
+		cleanPath := filepath.Clean(filepath.FromSlash(frame.Path))
+		if cleanPath != filepath.Join(wantDir, frame.SHA256+".png") {
+			return nil, himindjsonrpc.InvalidParams("封面来源画面不属于当前项目")
+		}
+		resolved, err := workspaceFile(root, frame.Path)
+		if err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
+		actual, err := fileSHA256(resolved)
+		if err != nil || !strings.EqualFold(actual, frame.SHA256) {
+			return nil, himindjsonrpc.InvalidParams("封面来源画面文件已变更，请重新选帧")
+		}
 	}
 	if draft.Title == "" {
 		return nil, himindjsonrpc.InvalidParams("title is required")
@@ -184,7 +331,18 @@ func coverDraftSaveCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if err := draft.Adjustments.validate(); err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	if len([]rune(draft.Title)) > 30 || len([]rune(draft.Detail)) > 40 {
+	if err := draft.StyleOverrides.validate(); err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	for _, focus := range []*int{draft.FocusX, draft.FocusY} {
+		if focus != nil && (*focus < 0 || *focus > 100) {
+			return nil, himindjsonrpc.InvalidParams("封面取景须在 0%–100% 之间")
+		}
+	}
+	if err := draft.TitleLayout.validate(draft.Title); err != nil {
+		return nil, himindjsonrpc.InvalidParams(err.Error())
+	}
+	if coverTitleLength(draft.Title) > 30 || len([]rune(draft.Detail)) > 40 {
 		return nil, himindjsonrpc.InvalidParams("cover copy exceeds title/detail length limits")
 	}
 	path := coverDraftPath(root, projectID)
@@ -197,6 +355,9 @@ func coverDraftSaveCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if readJSON(path, &previous) == nil {
 		if draft.CoverTemplate == nil {
 			draft.CoverTemplate = previous.CoverTemplate
+			if draft.TitleLayout == nil && previous.TitleLayout.validate(draft.Title) == nil {
+				draft.TitleLayout = previous.TitleLayout
+			}
 		}
 		if draft.Typography == nil {
 			draft.Typography = previous.Typography
@@ -204,14 +365,23 @@ func coverDraftSaveCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		if draft.Adjustments == nil {
 			draft.Adjustments = previous.Adjustments
 		}
+		if draft.StyleOverrides == nil {
+			draft.StyleOverrides = previous.StyleOverrides
+		}
 		if draft.Ratio == "" {
 			draft.Ratio = previous.Ratio
 		}
 		if draft.FocusY == nil {
 			draft.FocusY = previous.FocusY
 		}
+		if draft.FocusX == nil {
+			draft.FocusX = previous.FocusX
+		}
 		if in.CoverTemplate == nil && draft.VideoArtifactID == previous.VideoArtifactID && draft.SourceTimeMS == nil {
 			draft.SourceTimeMS = previous.SourceTimeMS
+		}
+		if draft.SourceFrame == nil && in.SourceTimeMS == nil {
+			draft.SourceFrame = previous.SourceFrame
 		}
 	}
 	if err := writeArchiveJSON(path, draft); err != nil {
@@ -231,12 +401,24 @@ func normalizeCoverMetadata(root string, metadata *coverMetadata) (*coverMetadat
 	item.TimelineSHA256 = strings.ToLower(strings.TrimSpace(item.TimelineSHA256))
 	item.TemplateID = strings.TrimSpace(item.TemplateID)
 	item.Title = strings.TrimSpace(item.Title)
+	item.Title = strings.ReplaceAll(item.Title, "\r\n", "\n")
 	item.Detail = strings.TrimSpace(item.Detail)
+	if err := item.TitleLayout.validate(item.Title); err != nil {
+		return nil, err
+	}
 	if err := validateCoverTypography(item.Typography); err != nil {
 		return nil, err
 	}
 	if err := item.Adjustments.validate(); err != nil {
 		return nil, err
+	}
+	if err := item.StyleOverrides.validate(); err != nil {
+		return nil, err
+	}
+	for _, focus := range []*float64{item.FocusX, item.FocusY} {
+		if focus != nil && (*focus < 0 || *focus > 1) {
+			return nil, fmt.Errorf("封面取景须在 0 到 1 之间")
+		}
 	}
 	if err := validateCoverTemplateReference(coverTemplateReference{PackContentSHA256: item.PackContentSHA256, TemplateID: item.TemplateID, PackID: item.PackID, PackVersion: item.PackVersion, StyleID: item.StyleID, BrandID: item.BrandID, TemplateSHA256: item.TemplateSHA256, EngineVersion: item.EngineVersion}); err != nil {
 		return nil, err
@@ -253,11 +435,19 @@ func normalizeCoverMetadata(root string, metadata *coverMetadata) (*coverMetadat
 	if item.SourceTimeMS < 0 {
 		return nil, fmt.Errorf("cover.source_time_ms must be non-negative")
 	}
+	if item.SourceFrameSHA256 != "" {
+		if _, err := hex.DecodeString(item.SourceFrameSHA256); err != nil || len(item.SourceFrameSHA256) != 64 {
+			return nil, fmt.Errorf("封面来源画面摘要无效")
+		}
+	}
 	if item.TemplateID == "" {
 		return nil, fmt.Errorf("cover.template_id is required")
 	}
 	if item.Title == "" {
 		return nil, fmt.Errorf("cover.title is required")
+	}
+	if coverTitleLength(item.Title) > 30 {
+		return nil, fmt.Errorf("主标题最多 30 字")
 	}
 	if item.TitleSafeScore < 0 || item.TitleSafeScore > 100 {
 		return nil, fmt.Errorf("cover.title_safe_score must be between 0 and 100")
@@ -331,6 +521,7 @@ func archiveCoverOutputs(root, artifactID string, metadata *coverMetadata) error
 		if err != nil {
 			return err
 		}
+		output.FileModified = mediaModified(info)
 		output.Path = workspaceRelativePath(root, target)
 		output.SHA256 = hash
 		output.Size = info.Size()
@@ -358,7 +549,29 @@ func findArtifactInList(items []artifact, artifactID string) *artifact {
 	return nil
 }
 
-func coverArtifactState(root, projectID string, item artifact, artifacts []artifact) string {
+// Resolve ambiguous changes (for example, restored files) once per request.
+type coverChecks struct {
+	strict  bool
+	results map[string]bool
+}
+
+func (c coverChecks) matches(a artifact, info os.FileInfo) bool {
+	if !info.Mode().IsRegular() || a.Size > 0 && info.Size() != a.Size {
+		return false
+	}
+	if !c.strict && previewIntegrity(a, info) != "changed" {
+		return true
+	}
+	key := a.Path + "\x00" + a.SHA256 + "\x00" + mediaModified(info)
+	if result, ok := c.results[key]; ok {
+		return result
+	}
+	digest, err := fileSHA256(a.Path)
+	result := err == nil && strings.EqualFold(digest, a.SHA256)
+	c.results[key] = result
+	return result
+}
+func coverArtifactState(root, timelineHash string, item artifact, artifacts []artifact, checks coverChecks) string {
 	if item.Cover == nil {
 		return ""
 	}
@@ -366,7 +579,7 @@ func coverArtifactState(root, projectID string, item artifact, artifacts []artif
 	if state == "draft" {
 		return "draft"
 	}
-	if currentTimelineSHA256(root, projectID) != strings.ToLower(item.Cover.TimelineSHA256) {
+	if timelineHash != strings.ToLower(item.Cover.TimelineSHA256) {
 		return "stale"
 	}
 	video := findArtifactInList(artifacts, item.Cover.VideoArtifactID)
@@ -385,11 +598,9 @@ func coverArtifactState(root, projectID string, item artifact, artifacts []artif
 	if err != nil || !videoInfo.Mode().IsRegular() {
 		return "stale"
 	}
-	if video.Size > 0 && video.Size != videoInfo.Size() {
-		return "stale"
-	}
-	videoHash, err := fileSHA256(videoPath)
-	if err != nil || video.SHA256 == "" || !strings.EqualFold(videoHash, video.SHA256) {
+	registered := *video
+	registered.Path = videoPath
+	if !validAtelierSHA256(video.SHA256) || !checks.matches(registered, videoInfo) {
 		return "stale"
 	}
 	for _, output := range item.Cover.Outputs {
@@ -397,8 +608,8 @@ func coverArtifactState(root, projectID string, item artifact, artifacts []artif
 		if err != nil {
 			return "stale"
 		}
-		hash, err := fileSHA256(path)
-		if err != nil || (output.SHA256 != "" && !strings.EqualFold(hash, output.SHA256)) {
+		info, e := os.Stat(path)
+		if e != nil || !checks.matches(artifact{Path: path, SHA256: output.SHA256, Size: output.Size, FileModified: output.FileModified, CreatedAt: item.CreatedAt}, info) {
 			return "stale"
 		}
 	}
@@ -406,6 +617,15 @@ func coverArtifactState(root, projectID string, item artifact, artifacts []artif
 }
 
 func enrichCoverArtifacts(root, projectID string, items []artifact) []artifact {
+	return coverArtifactsFor(root, projectID, items, true)
+}
+func previewCoverArtifacts(root, projectID string, items []artifact) []artifact {
+	return coverArtifactsFor(root, projectID, items, false)
+}
+func coverArtifactsFor(root, projectID string, items []artifact, strict bool) []artifact {
+	checks := coverChecks{strict: strict, results: map[string]bool{}}
+	var timelineHash string
+	loaded := false
 	result := make([]artifact, len(items))
 	copy(result, items)
 	for index := range result {
@@ -413,7 +633,11 @@ func enrichCoverArtifacts(root, projectID string, items []artifact) []artifact {
 			continue
 		}
 		metadata := *result[index].Cover
-		metadata.State = coverArtifactState(root, projectID, result[index], result)
+		if !loaded {
+			timelineHash = currentTimelineSHA256(root, projectID)
+			loaded = true
+		}
+		metadata.State = coverArtifactState(root, timelineHash, result[index], result, checks)
 		result[index].Cover = &metadata
 	}
 	return result
@@ -473,7 +697,7 @@ func coverContextCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	artifacts := enrichCoverArtifacts(root, projectID, projectArtifacts(root, projectID))
+	artifacts := previewCoverArtifacts(root, projectID, previewArtifactList(root, projectID))
 	videos := make([]artifact, 0)
 	for _, item := range artifacts {
 		if strings.HasPrefix(item.Kind, "video/") && item.Ready && item.Role == "delivery" {

@@ -28,7 +28,7 @@ func BuiltinNodeDefinitions() []NodeDefinition {
 	return []NodeDefinition{
 		{ID: "domain_ref", Label: "业务引用", Category: "domain_ref", BuiltIn: true, OutputKinds: []string{"any"}, Renderer: "builtin"},
 		{ID: "artifact", Label: "素材产物", Category: "artifact", BuiltIn: true, InputKinds: []string{"any"}, OutputKinds: []string{"image", "video", "audio", "text", "artifact"}, Renderer: "builtin"},
-		{ID: "operation", Label: "处理", Category: "operation", BuiltIn: true, InputKinds: []string{"any"}, OutputKinds: []string{"image", "video", "audio", "artifact"}, CapabilityID: "visual.*", Renderer: "builtin"},
+		{ID: "operation", Label: "处理", Category: "operation", BuiltIn: true, InputKinds: []string{"any"}, OutputKinds: []string{"image", "video", "audio", "artifact"}, CapabilityID: "media.workbench.visual.*", Renderer: "builtin"},
 		{ID: "generator", Label: "生成", Category: "generator", BuiltIn: true, InputKinds: []string{"text", "image", "video", "audio"}, OutputKinds: []string{"image", "video", "audio", "text"}, CapabilityID: "media.*", Renderer: "builtin"},
 		{ID: "workflow", Label: "工作流", Category: "workflow", BuiltIn: true, InputKinds: []string{"any"}, OutputKinds: []string{"any"}, CapabilityID: "workflow.*", Renderer: "builtin"},
 		{ID: "annotation", Label: "注释", Category: "annotation", BuiltIn: true, OutputKinds: []string{"text"}, Renderer: "builtin"},
@@ -40,7 +40,7 @@ func BuiltinToolDefinitions() []ToolDefinition {
 		{ID: "canvas.add_node", Label: "添加节点", BuiltIn: true},
 		{ID: "canvas.connect", Label: "连接节点", BuiltIn: true},
 		{ID: "canvas.create_generation", Label: "创建生成节点", NodeDefinitionID: "generator", CapabilityID: "media.image.generate", BuiltIn: true},
-		{ID: "canvas.create_processing", Label: "创建处理节点", NodeDefinitionID: "operation", CapabilityID: "visual.*", BuiltIn: true},
+		{ID: "canvas.create_processing", Label: "创建处理节点", NodeDefinitionID: "operation", CapabilityID: "media.workbench.visual.*", BuiltIn: true},
 		{ID: "canvas.open_workflow", Label: "打开工作流", NodeDefinitionID: "workflow", CapabilityID: "workflow.*", BuiltIn: true},
 	}
 }

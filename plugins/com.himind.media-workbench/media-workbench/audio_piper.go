@@ -156,7 +156,31 @@ func synthesizeVoice(root, text, output, provider, voice string, rate, volume in
 }
 
 func synthesizeVoiceWithOptions(root, text, output string, rate, volume int, allowRestricted bool, options voiceSynthesisOptions) (voiceClip, error) {
-	return synthesizeServiceVoice(root, text, output, rate, volume, allowRestricted, options)
+	provider := strings.ToLower(strings.TrimSpace(options.Provider))
+	switch {
+	case provider == "" || provider == "piper":
+		status, pack, modelPath, configPath, err := resolvePiperVoice(root, options.Voice, allowRestricted)
+		if err != nil {
+			return voiceClip{}, err
+		}
+		return synthesizePiper(root, text, output, status, pack, modelPath, configPath, rate)
+	case provider == "windows-sapi":
+		sapiVoice, err := resolveVoice(root, options.Voice, "zh-CN")
+		if err != nil {
+			return voiceClip{}, err
+		}
+		clip, err := synthesizeSAPI(root, text, output, sapiVoice, rate, volume)
+		if err != nil {
+			return voiceClip{}, err
+		}
+		clip.License = "Windows SAPI system voice"
+		clip.CommercialUse = true
+		return clip, nil
+	case strings.HasPrefix(provider, "agent:"):
+		return synthesizeAgentVoice(root, text, output, rate, allowRestricted, options)
+	default:
+		return voiceClip{}, fmt.Errorf("TTS provider 尚未接入: %s", options.Provider)
+	}
 }
 
 func synthesizeAgentVoice(root, text, output string, rate int, allowRestricted bool, options voiceSynthesisOptions) (voiceClip, error) {

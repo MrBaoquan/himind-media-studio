@@ -26,12 +26,20 @@
           "type": "text",
           "required": false,
           "hint": "仅“复用快照生成”需要，同时选择原始输入快照。"
+        },
+        {
+          "id": "video_query",
+          "label": "热点探索关键词",
+          "type": "text",
+          "required": false,
+          "hint": "仅“刷新热点话题与视频”入口需要。"
         }
       ]
     }
   ],
   "actions": [
     "collect",
-    "generate"
+    "generate",
+    "hot_watch"
   ]
 }

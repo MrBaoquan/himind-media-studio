@@ -9,8 +9,8 @@
     "testing-quality"
   ],
   "description": "从创意、脚本、分镜到素材、剪辑与导出的多类型视频创作工作台，支持风格资产复用。",
-  "release_notes": "修复静态图片片段导出时被单帧探测时长错误拦截；保留视频与音频源区间越界检查。",
-  "version": "0.97.71",
+  "release_notes": "大文件直接播放与快速预检，精细绑定样片确认项，平面风格减少误报，修订支持自动适配尺寸与帧率。",
+  "version": "0.97.80",
   "entry": "bin/media-workbench.exe",
   "runtime": "process-jsonrpc-stdio",
   "storage": "managed-v1",
@@ -21,11 +21,6 @@
   "governance": "optional",
   "package_role": "application",
   "plugin_dependencies": [
-    {
-      "plugin_id": "com.himind.audio-production",
-      "required": false,
-      "min_version": "0.2.0"
-    },
     {
       "plugin_id": "com.himind.media-library",
       "required": false,
@@ -48,8 +43,6 @@
     "media.ai.describe",
     "media.video.generate",
     "media.job.*",
-    "visual.*",
-    "audio.*",
     "media-library.asset.adopt",
     "media-library.ingest.start",
     "media-library.ingest.status",
@@ -202,10 +195,20 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string", "maxLength": 4096},
-          "creative_id": {"type": "string", "minLength": 1, "maxLength": 64}
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "creative_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
         },
-        "required": ["workspace_root", "creative_id"],
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
         "additionalProperties": false
       }
     },
@@ -218,12 +221,30 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string", "maxLength": 4096},
-          "creative_id": {"type": "string", "minLength": 1, "maxLength": 64},
-          "plan_id": {"type": "string", "minLength": 1, "maxLength": 128},
-          "confirmed": {"type": "boolean"}
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "creative_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "plan_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
         },
-        "required": ["workspace_root", "creative_id", "plan_id", "confirmed"],
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan_id",
+          "confirmed"
+        ],
         "additionalProperties": false
       }
     },
@@ -236,11 +257,26 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string", "maxLength": 4096},
-          "creative_id": {"type": "string", "minLength": 1, "maxLength": 64},
-          "plan_id": {"type": "string", "minLength": 1, "maxLength": 128}
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "creative_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "plan_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
         },
-        "required": ["workspace_root", "creative_id", "plan_id"],
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan_id"
+        ],
         "additionalProperties": false
       }
     },
@@ -253,14 +289,30 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string", "maxLength": 4096},
-          "creative_id": {"type": "string", "minLength": 1, "maxLength": 64},
-          "plan_id": {"type": "string", "minLength": 1, "maxLength": 128}
+          "workspace_root": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "creative_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "plan_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
         },
-        "required": ["workspace_root", "creative_id", "plan_id"],
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "plan_id"
+        ],
         "additionalProperties": false
       }
-    },    {
+    },
+    {
       "id": "media.workbench.nle.qa.record",
       "description": "记录 Resolve 时间线缩略图、当前帧和调色 QA 证据。",
       "risk_level": "local_write",
@@ -1174,12 +1226,26 @@
             "type": "object",
             "description": "当前镜头固定引用，用于回读其历史模板版本。",
             "properties": {
-              "id": {"type": "string"},
-              "pack_id": {"type": "string"},
-              "version": {"type": "string"},
-              "content_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+              "id": {
+                "type": "string"
+              },
+              "pack_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "content_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
             },
-            "required": ["id", "pack_id", "version", "content_sha256"],
+            "required": [
+              "id",
+              "pack_id",
+              "version",
+              "content_sha256"
+            ],
             "additionalProperties": false
           },
           "creation_query": {
@@ -1220,7 +1286,9 @@
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["poster"]
+            "enum": [
+              "poster"
+            ]
           },
           "workspace_root": {
             "type": "string"
@@ -1494,7 +1562,7 @@
     },
     {
       "id": "media.workbench.project.create",
-      "description": "创建短视频项目。省略 workspace_root 时使用创作台的默认保存位置。",
+      "description": "以安全可读名称创建独立项目。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1511,7 +1579,15 @@
             "description": "可选，仅用于独立目录，指定新工程预览的目录标识。"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "安全、易读的项目名，最多 16 个字符。建议中文名使用 4–12 个汉字；英文、数字及中英混合名称也允许。账号和专辑已说明归属，通常省略重复品牌。"
+          },
+          "naming_policy_version": {
+            "type": "string",
+            "enum": [
+              "1"
+            ],
+            "description": "必填，最多 16 个字符且符合文件系统安全规则；中文为推荐命名风格。"
           },
           "description": {
             "type": "string"
@@ -1555,7 +1631,8 @@
           }
         },
         "required": [
-          "name"
+          "name",
+          "naming_policy_version"
         ],
         "additionalProperties": false
       },
@@ -1563,8 +1640,19 @@
       "availability": "local"
     },
     {
+      "id": "media.workbench.project.naming.rules",
+      "description": "读取项目名称长度与文件系统安全规则，以及可选的中文命名建议。",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "risk_level": "read_only",
+      "availability": "local"
+    },
+    {
       "id": "media.workbench.project.duplicate",
-      "description": "复制已有项目并继承模板、风格与配方。",
+      "description": "从模板创建项目并检查素材复用权。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1578,7 +1666,15 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "最多 16 个字符且符合文件系统安全规则；中文为推荐命名风格。"
+          },
+          "naming_policy_version": {
+            "type": "string",
+            "enum": [
+              "1"
+            ],
+            "description": "必填，最多 16 个字符且符合文件系统安全规则；中文为推荐命名风格。"
           },
           "description": {
             "type": "string"
@@ -1616,7 +1712,8 @@
         },
         "required": [
           "workspace_root",
-          "source_project_id"
+          "source_project_id",
+          "naming_policy_version"
         ],
         "additionalProperties": false
       },
@@ -1662,11 +1759,20 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "project_id": {"type": "string"},
-          "thumbnail_only": {"type": "boolean"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "thumbnail_only": {
+            "type": "boolean"
+          }
         },
-        "required": ["workspace_root", "project_id"],
+        "required": [
+          "workspace_root",
+          "project_id"
+        ],
         "additionalProperties": false
       },
       "risk_level": "read_only",
@@ -1678,36 +1784,89 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
+          "workspace_root": {
+            "type": "string"
+          },
           "space": {
             "type": "object",
             "properties": {
-              "kind": {"enum": ["account", "album"]},
-              "name": {"type": "string", "minLength": 1, "maxLength": 60},
-              "account_id": {"type": "string"},
-              "album_id": {"type": "string"},
+              "kind": {
+                "enum": [
+                  "account",
+                  "album"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "account_id": {
+                "type": "string"
+              },
+              "album_id": {
+                "type": "string"
+              },
               "default_cover": {
-                "type": ["object", "null"],
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "properties": {
-                  "template_id": {"type": "string"},
-                  "pack_id": {"type": "string"},
-                  "pack_version": {"type": "string"},
-                  "pack_content_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-                  "style_id": {"type": "string"},
-                  "brand_id": {"type": "string"},
-                  "template_sha256": {"type": "string"},
-                  "engine_version": {"type": "string"}
+                  "template_id": {
+                    "type": "string"
+                  },
+                  "pack_id": {
+                    "type": "string"
+                  },
+                  "pack_version": {
+                    "type": "string"
+                  },
+                  "pack_content_sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "style_id": {
+                    "type": "string"
+                  },
+                  "brand_id": {
+                    "type": "string"
+                  },
+                  "template_sha256": {
+                    "type": "string"
+                  },
+                  "engine_version": {
+                    "type": "string"
+                  }
                 },
-                "required": ["template_id"],
+                "required": [
+                  "template_id"
+                ],
                 "additionalProperties": false
               },
-              "default_delivery_preset": {"enum": ["", "master", "web", "douyin", "bilibili", "youtube", "xigua"]}
+              "default_delivery_preset": {
+                "enum": [
+                  "",
+                  "master",
+                  "web",
+                  "douyin",
+                  "bilibili",
+                  "youtube",
+                  "xigua"
+                ]
+              }
             },
-            "required": ["kind", "name"],
+            "required": [
+              "kind",
+              "name"
+            ],
             "additionalProperties": false
           }
         },
-        "required": ["workspace_root", "space"],
+        "required": [
+          "workspace_root",
+          "space"
+        ],
         "additionalProperties": false
       },
       "risk_level": "local_write",
@@ -1719,20 +1878,38 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
+          "workspace_root": {
+            "type": "string"
+          },
           "link": {
             "type": "object",
             "properties": {
-              "project_id": {"type": "string"},
-              "source_workspace_root": {"type": "string"},
-              "account_id": {"type": "string"},
-              "album_id": {"type": "string"}
+              "project_id": {
+                "type": "string"
+              },
+              "source_workspace_root": {
+                "type": "string"
+              },
+              "account_id": {
+                "type": "string"
+              },
+              "album_id": {
+                "type": "string"
+              }
             },
-            "required": ["project_id", "source_workspace_root", "account_id", "album_id"],
+            "required": [
+              "project_id",
+              "source_workspace_root",
+              "account_id",
+              "album_id"
+            ],
             "additionalProperties": false
           }
         },
-        "required": ["workspace_root", "link"],
+        "required": [
+          "workspace_root",
+          "link"
+        ],
         "additionalProperties": false
       },
       "risk_level": "local_write",
@@ -1744,23 +1921,52 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "project_id": {"type": "string"},
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
           "removal": {
             "type": "object",
             "properties": {
-              "kind": {"type": "string", "enum": ["folder", "records", "link"]},
-              "project_workspace_root": {"type": "string"},
-              "created_at": {"type": "string"},
-              "account_id": {"type": "string"},
-              "album_id": {"type": "string"},
-              "confirmed": {"type": "boolean"}
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "folder",
+                  "records",
+                  "link"
+                ]
+              },
+              "project_workspace_root": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "account_id": {
+                "type": "string"
+              },
+              "album_id": {
+                "type": "string"
+              },
+              "confirmed": {
+                "type": "boolean"
+              }
             },
-            "required": ["kind", "project_workspace_root", "confirmed"],
+            "required": [
+              "kind",
+              "project_workspace_root",
+              "confirmed"
+            ],
             "additionalProperties": false
           }
         },
-        "required": ["workspace_root", "project_id", "removal"],
+        "required": [
+          "workspace_root",
+          "project_id",
+          "removal"
+        ],
         "additionalProperties": false
       },
       "risk_level": "local_write",
@@ -1772,10 +1978,17 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "project_id": {"type": "string"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
         },
-        "required": ["workspace_root", "project_id"],
+        "required": [
+          "workspace_root",
+          "project_id"
+        ],
         "additionalProperties": false
       },
       "risk_level": "read_only",
@@ -1787,16 +2000,27 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "project_id": {"type": "string"},
-          "confirmed": {"type": "boolean"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
         },
-        "required": ["workspace_root", "project_id", "confirmed"],
+        "required": [
+          "workspace_root",
+          "project_id",
+          "confirmed"
+        ],
         "additionalProperties": false
       },
       "risk_level": "local_write",
       "availability": "local"
-    },    {
+    },
+    {
       "id": "media.workbench.project.list",
       "description": "列出短视频项目。省略 workspace_root 时使用创作台的默认保存位置。",
       "input_schema": {
@@ -1927,7 +2151,7 @@
     },
     {
       "id": "media.workbench.generate.run",
-      "description": "一键生成项目：Plan→Recipe→预览。",
+      "description": "按 Plan 生成项目并预览，校验项目名长度和文件系统安全字符。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1936,6 +2160,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "naming_policy_version": {
+            "type": "string",
+            "enum": [
+              "1"
+            ]
           },
           "description": {
             "type": "string"
@@ -1964,7 +2194,8 @@
         },
         "required": [
           "workspace_root",
-          "name"
+          "name",
+          "naming_policy_version"
         ],
         "additionalProperties": false
       },
@@ -2425,6 +2656,13 @@
           "name_prefix": {
             "type": "string"
           },
+          "naming_policy_version": {
+            "type": "string",
+            "enum": [
+              "1"
+            ],
+            "description": "必填，所有项目名须安全且不超过 16 个字符。中文为命名建议。"
+          },
           "plan": {
             "type": "object"
           },
@@ -2466,7 +2704,8 @@
         },
         "required": [
           "workspace_root",
-          "items"
+          "items",
+          "naming_policy_version"
         ],
         "additionalProperties": false
       },
@@ -2942,6 +3181,17 @@
       "input_schema": {
         "type": "object",
         "properties": {
+          "inspection": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "standard",
+              "deep"
+            ]
+          },
+          "background": {
+            "type": "boolean"
+          },
           "workspace_root": {
             "type": "string"
           },
@@ -2976,6 +3226,14 @@
       "input_schema": {
         "type": "object",
         "properties": {
+          "inspection": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "standard",
+              "deep"
+            ]
+          },
           "workspace_root": {
             "type": "string"
           },
@@ -3056,7 +3314,8 @@
         "type": "object",
         "properties": {
           "viewport": {
-            "type": "object"
+            "type": "object",
+            "description": "width、height 为画布像素，可选 safe_area 为 [x,y,w,h]。9:16 画布可传 safe_profile=douyin，与自定义区域取交集。"
           },
           "labels": {
             "type": "array"
@@ -3081,7 +3340,8 @@
         "type": "object",
         "properties": {
           "viewport": {
-            "type": "object"
+            "type": "object",
+            "description": "width、height 为画布像素，可选 safe_area 为 [x,y,w,h]。9:16 画布可传 safe_profile=douyin，与自定义区域取交集。"
           },
           "placements": {
             "type": "array"
@@ -3135,6 +3395,18 @@
       "input_schema": {
         "type": "object",
         "properties": {
+          "inspection": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "standard",
+              "deep"
+            ]
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 0
+          },
           "background": {
             "type": "boolean"
           },
@@ -3143,7 +3415,10 @@
           },
           "render_retention": {
             "type": "string",
-            "enum": ["working_draft", "independent"]
+            "enum": [
+              "working_draft",
+              "independent"
+            ]
           },
           "workspace_root": {
             "type": "string"
@@ -3316,7 +3591,7 @@
     },
     {
       "id": "media.workbench.artifact.open",
-      "description": "用系统应用打开已登记产物；mode=file/folder。",
+      "description": "用系统应用打开已登记产物或该产物的导出文件。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -3325,6 +3600,10 @@
           },
           "artifact_id": {
             "type": "string"
+          },
+          "published_path": {
+            "type": "string",
+            "maxLength": 4096
           },
           "mode": {
             "type": "string",
@@ -3346,10 +3625,14 @@
     },
     {
       "id": "media.workbench.artifact.read",
-      "description": "分页读取已登记产物；单批最多 8 MiB。",
+      "description": "校验已登记产物后，可用宿主本地按需播放或分批读取，每批最多 8 MiB。",
+      "timeout_seconds": 90,
       "input_schema": {
         "type": "object",
         "properties": {
+          "playback": {
+            "type": "boolean"
+          },
           "workspace_root": {
             "type": "string"
           },
@@ -3800,7 +4083,7 @@
     },
     {
       "id": "media.workbench.stylepack.scaffold",
-      "description": "从资产包模板创建并登记视频项目；来源素材必须明确允许跨项目复用。",
+      "description": "从模板创建名称安全且不超过 16 个字符的视频项目。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -3816,6 +4099,12 @@
           "name": {
             "type": "string"
           },
+          "naming_policy_version": {
+            "type": "string",
+            "enum": [
+              "1"
+            ]
+          },
           "target_dir": {
             "type": "string"
           },
@@ -3828,7 +4117,8 @@
         },
         "required": [
           "workspace_root",
-          "pack_id"
+          "pack_id",
+          "naming_policy_version"
         ],
         "additionalProperties": false
       },
@@ -3861,7 +4151,7 @@
     },
     {
       "id": "media.workbench.project.import",
-      "description": "登记一个可编辑的 Browser-Code 视频项目。",
+      "description": "登记名称安全且不超过 16 个字符的 Browser-Code 项目。",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -3870,6 +4160,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "naming_policy_version": {
+            "type": "string",
+            "enum": [
+              "1"
+            ]
           },
           "source_dir": {
             "type": "string"
@@ -3898,7 +4194,8 @@
         },
         "required": [
           "workspace_root",
-          "source_dir"
+          "source_dir",
+          "naming_policy_version"
         ],
         "additionalProperties": false
       },
@@ -4088,6 +4385,152 @@
       "risk_level": "local_write",
       "availability": "local",
       "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.project.continuity",
+      "description": "保存项目确认依据、声音、续作进度与交付索引，支持基于现有成片的局部替换与播报混音。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 300,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "studio": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "confirm",
+                  "release",
+                  "cue",
+                  "remove_cue",
+                  "archive",
+                  "note",
+                  "mix",
+                  "patch",
+                  "review"
+                ]
+              },
+              "point": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "seconds": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "clip": {
+                    "type": "string"
+                  },
+                  "sample": {
+                    "type": "string"
+                  }
+                }
+              },
+              "cue": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "voice": {
+                    "type": "string"
+                  },
+                  "mood": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "number"
+                  },
+                  "pause": {
+                    "type": "number"
+                  },
+                  "duck": {
+                    "type": "number"
+                  },
+                  "gain": {
+                    "type": "number"
+                  }
+                }
+              },
+              "fingerprint": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "files": {
+                "type": "object",
+                "properties": {
+                  "master": {
+                    "type": "string"
+                  },
+                  "mobile": {
+                    "type": "string"
+                  },
+                  "cover": {
+                    "type": "string"
+                  },
+                  "copy": {
+                    "type": "string"
+                  }
+                }
+              },
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              },
+              "base": {
+                "type": "string"
+              },
+              "replacement": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "version",
+              "action"
+            ]
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "studio"
+        ]
+      }
     },
     {
       "id": "media.workbench.project.context",
@@ -5525,7 +5968,7 @@
     },
     {
       "id": "media.workbench.creative.materialize",
-      "description": "将创作包落成视频项目",
+      "description": "将创作包落成名称安全且不超过 16 个字符的视频项目。",
       "risk_level": "local_write",
       "availability": "local",
       "input_schema": {
@@ -5539,11 +5982,18 @@
           },
           "name": {
             "type": "string"
+          },
+          "naming_policy_version": {
+            "type": "string",
+            "enum": [
+              "1"
+            ]
           }
         },
         "required": [
           "workspace_root",
-          "creative_id"
+          "creative_id",
+          "naming_policy_version"
         ],
         "additionalProperties": false
       }
@@ -7466,8 +7916,52 @@
       "timeout_seconds": 30
     },
     {
+      "id": "media.workbench.delivery.plan",
+      "description": "预览项目本次导出的完整文件夹路径。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "timeout_seconds": 15,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "delivery_batch": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-f0-9]{12}$"
+              },
+              "keep_version": {
+                "type": "boolean"
+              },
+              "replaces": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-f0-9]{12}$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "delivery_batch"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "id": "media.workbench.delivery.publish",
-      "description": "把项目内成片复制到用户设置的绝对保存目录，并可显式采纳到媒体资源库。",
+      "description": "将成片和封面导出到项目成片目录或调用方指定的保存目录。",
       "risk_level": "local_write",
       "availability": "local",
       "timeout_seconds": 1800,
@@ -7531,6 +8025,26 @@
           "delivery_preset": {
             "type": "string",
             "maxLength": 40
+          },
+          "delivery_batch": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-f0-9]{12}$"
+              },
+              "keep_version": {
+                "type": "boolean"
+              },
+              "replaces": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-f0-9]{12}$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -7608,10 +8122,17 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "project_id": {"type": "string"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
         },
-        "required": ["workspace_root", "project_id"],
+        "required": [
+          "workspace_root",
+          "project_id"
+        ],
         "additionalProperties": false
       }
     },
@@ -7623,12 +8144,26 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "project_id": {"type": "string"},
-          "expected_revision": {"type": "integer", "minimum": 0},
-          "plan": {"type": "object"}
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "plan": {
+            "type": "object"
+          }
         },
-        "required": ["workspace_root", "project_id", "expected_revision", "plan"],
+        "required": [
+          "workspace_root",
+          "project_id",
+          "expected_revision",
+          "plan"
+        ],
         "additionalProperties": false
       }
     },
@@ -8072,8 +8607,14 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "width": {"type": "integer", "minimum": 1},
-          "height": {"type": "integer", "minimum": 1}
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          }
         },
         "additionalProperties": false
       }
@@ -8318,25 +8859,63 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
+          "workspace_root": {
+            "type": "string"
+          },
           "creation_asset": {
             "type": "object",
             "properties": {
-              "id": {"type": "string"},
-              "pack_id": {"type": "string"},
-              "version": {"type": "string"},
-              "content_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+              "id": {
+                "type": "string"
+              },
+              "pack_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "content_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
             },
-            "required": ["id", "pack_id", "version", "content_sha256"],
+            "required": [
+              "id",
+              "pack_id",
+              "version",
+              "content_sha256"
+            ],
             "additionalProperties": false
           },
-          "style_id_or_alias": {"type": "string", "maxLength": 200},
-          "selection_id": {"type": "string", "maxLength": 100},
-          "target_duration_seconds": {"type": "number", "minimum": 1, "maximum": 300},
-          "title": {"type": "string", "maxLength": 80},
-          "subtitle": {"type": "string", "maxLength": 120},
-          "instruction": {"type": "string", "maxLength": 6000},
-          "bgm_ref": {"type": "object", "additionalProperties": true}
+          "style_id_or_alias": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "selection_id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "target_duration_seconds": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 300
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "subtitle": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "instruction": {
+            "type": "string",
+            "maxLength": 6000
+          },
+          "bgm_ref": {
+            "type": "object",
+            "additionalProperties": true
+          }
         },
         "required": [],
         "additionalProperties": false
@@ -8351,28 +8930,59 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "workspace_root": {"type": "string"},
-          "project_id": {"type": "string"},
-          "plan": {"type": "object", "additionalProperties": true},
-          "confirmed": {"type": "boolean"},
-          "name": {"type": "string", "maxLength": 120},
-          "instruction": {"type": "string", "maxLength": 6000},
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "instruction": {
+            "type": "string",
+            "maxLength": 6000
+          },
           "materialized_assets": {
             "type": "array",
             "maxItems": 12,
             "items": {
               "type": "object",
               "properties": {
-                "slot_id": {"type": "string", "maxLength": 80},
-                "path": {"type": "string", "maxLength": 2000},
-                "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+                "slot_id": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "path": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
               },
-              "required": ["slot_id", "path", "sha256"],
+              "required": [
+                "slot_id",
+                "path",
+                "sha256"
+              ],
               "additionalProperties": false
             }
           }
         },
-        "required": ["plan", "confirmed"],
+        "required": [
+          "plan",
+          "confirmed"
+        ],
         "additionalProperties": false
       }
     },
@@ -9132,7 +9742,45 @@
           "title": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 30
+            "maxLength": 31
+          },
+          "title_layout": {
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "align": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "center",
+                        "right"
+                      ]
+                    },
+                    "x": {
+                      "type": "integer",
+                      "minimum": 4,
+                      "maximum": 96
+                    },
+                    "y": {
+                      "type": "integer",
+                      "minimum": 3,
+                      "maximum": 92
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "lines"
+            ],
+            "additionalProperties": false
           },
           "detail": {
             "type": "string",
@@ -9141,6 +9789,44 @@
           "artifact_id": {
             "type": "string",
             "maxLength": 120
+          },
+          "source_frame": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "frame": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "time_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "timeline_revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "timeline_sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              }
+            },
+            "required": [
+              "path",
+              "sha256",
+              "frame",
+              "time_ms",
+              "timeline_revision",
+              "timeline_sha256"
+            ],
+            "additionalProperties": false
           },
           "source_time_ms": {
             "type": "integer",
@@ -9183,12 +9869,8 @@
                 "type": "object",
                 "properties": {
                   "font": {
-                    "enum": [
-                      "",
-                      "zcool-xiaowei",
-                      "ma-shan-zheng",
-                      "long-cang"
-                    ]
+                    "type": "string",
+                    "pattern": "^$|^[a-z0-9][a-z0-9_-]{1,63}$"
                   },
                   "font_size": {
                     "type": "integer",
@@ -9197,13 +9879,13 @@
                   },
                   "x": {
                     "type": "integer",
-                    "minimum": 10,
-                    "maximum": 90
+                    "minimum": 4,
+                    "maximum": 96
                   },
                   "y": {
                     "type": "integer",
                     "minimum": 3,
-                    "maximum": 90
+                    "maximum": 92
                   },
                   "color": {
                     "type": "string",
@@ -9233,6 +9915,28 @@
                   },
                   "shadow": {
                     "type": "boolean"
+                  },
+                  "align": {
+                    "type": "string",
+                    "enum": [
+                      "left",
+                      "center",
+                      "right"
+                    ]
+                  },
+                  "accent": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 92
+                  },
+                  "line_height": {
+                    "type": "integer",
+                    "minimum": 70,
+                    "maximum": 250
                   }
                 },
                 "additionalProperties": false
@@ -9241,12 +9945,8 @@
                 "type": "object",
                 "properties": {
                   "font": {
-                    "enum": [
-                      "",
-                      "zcool-xiaowei",
-                      "ma-shan-zheng",
-                      "long-cang"
-                    ]
+                    "type": "string",
+                    "pattern": "^$|^[a-z0-9][a-z0-9_-]{1,63}$"
                   },
                   "font_size": {
                     "type": "integer",
@@ -9255,13 +9955,13 @@
                   },
                   "x": {
                     "type": "integer",
-                    "minimum": 10,
-                    "maximum": 90
+                    "minimum": 4,
+                    "maximum": 96
                   },
                   "y": {
                     "type": "integer",
                     "minimum": 3,
-                    "maximum": 90
+                    "maximum": 92
                   },
                   "color": {
                     "type": "string",
@@ -9291,6 +9991,28 @@
                   },
                   "shadow": {
                     "type": "boolean"
+                  },
+                  "align": {
+                    "type": "string",
+                    "enum": [
+                      "left",
+                      "center",
+                      "right"
+                    ]
+                  },
+                  "accent": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 92
+                  },
+                  "line_height": {
+                    "type": "integer",
+                    "minimum": 70,
+                    "maximum": 250
                   }
                 },
                 "additionalProperties": false
@@ -9299,12 +10021,8 @@
                 "type": "object",
                 "properties": {
                   "font": {
-                    "enum": [
-                      "",
-                      "zcool-xiaowei",
-                      "ma-shan-zheng",
-                      "long-cang"
-                    ]
+                    "type": "string",
+                    "pattern": "^$|^[a-z0-9][a-z0-9_-]{1,63}$"
                   },
                   "font_size": {
                     "type": "integer",
@@ -9313,13 +10031,13 @@
                   },
                   "x": {
                     "type": "integer",
-                    "minimum": 10,
-                    "maximum": 90
+                    "minimum": 4,
+                    "maximum": 96
                   },
                   "y": {
                     "type": "integer",
                     "minimum": 3,
-                    "maximum": 90
+                    "maximum": 92
                   },
                   "color": {
                     "type": "string",
@@ -9349,6 +10067,28 @@
                   },
                   "shadow": {
                     "type": "boolean"
+                  },
+                  "align": {
+                    "type": "string",
+                    "enum": [
+                      "left",
+                      "center",
+                      "right"
+                    ]
+                  },
+                  "accent": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 92
+                  },
+                  "line_height": {
+                    "type": "integer",
+                    "minimum": 70,
+                    "maximum": 250
                   }
                 },
                 "additionalProperties": false
@@ -9412,6 +10152,121 @@
               "template_id"
             ],
             "additionalProperties": false
+          },
+          "style_overrides": {
+            "type": "object",
+            "properties": {
+              "brand_text": {
+                "type": "string",
+                "maxLength": 110
+              },
+              "veil_color": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "veil_strength": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "veil_center": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "veil_spread": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "grade": {
+                "type": "boolean"
+              },
+              "grade_black": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "grade_white": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "frame": {
+                "type": "boolean"
+              },
+              "grain": {
+                "type": "boolean"
+              },
+              "accent": {
+                "type": "boolean"
+              },
+              "accent_color": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "seal": {
+                "type": "boolean"
+              },
+              "seal_width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 40
+              },
+              "seal_right": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "seal_bottom": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "seal_opacity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "detail_gap": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 40
+              },
+              "text_bottom": {
+                "type": "integer",
+                "minimum": 45,
+                "maximum": 96
+              },
+              "grain_strength": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "frame_width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 30
+              },
+              "frame_inset": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20
+              },
+              "frame_color": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "frame_opacity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false
+          },
+          "cover_focus_x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
           }
         },
         "required": [
@@ -9673,7 +10528,45 @@
               "title": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 30
+                "maxLength": 31
+              },
+              "title_layout": {
+                "type": "object",
+                "properties": {
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "align": {
+                          "type": "string",
+                          "enum": [
+                            "left",
+                            "center",
+                            "right"
+                          ]
+                        },
+                        "x": {
+                          "type": "integer",
+                          "minimum": 4,
+                          "maximum": 96
+                        },
+                        "y": {
+                          "type": "integer",
+                          "minimum": 3,
+                          "maximum": 92
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "lines"
+                ],
+                "additionalProperties": false
               },
               "detail": {
                 "type": "string",
@@ -9721,12 +10614,8 @@
                     "type": "object",
                     "properties": {
                       "font": {
-                        "enum": [
-                          "",
-                          "zcool-xiaowei",
-                          "ma-shan-zheng",
-                          "long-cang"
-                        ]
+                        "type": "string",
+                        "pattern": "^$|^[a-z0-9][a-z0-9_-]{1,63}$"
                       },
                       "font_size": {
                         "type": "integer",
@@ -9735,13 +10624,13 @@
                       },
                       "x": {
                         "type": "integer",
-                        "minimum": 10,
-                        "maximum": 90
+                        "minimum": 4,
+                        "maximum": 96
                       },
                       "y": {
                         "type": "integer",
                         "minimum": 3,
-                        "maximum": 90
+                        "maximum": 92
                       },
                       "color": {
                         "type": "string",
@@ -9771,6 +10660,28 @@
                       },
                       "shadow": {
                         "type": "boolean"
+                      },
+                      "align": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      },
+                      "accent": {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 92
+                      },
+                      "line_height": {
+                        "type": "integer",
+                        "minimum": 70,
+                        "maximum": 250
                       }
                     },
                     "additionalProperties": false
@@ -9779,12 +10690,8 @@
                     "type": "object",
                     "properties": {
                       "font": {
-                        "enum": [
-                          "",
-                          "zcool-xiaowei",
-                          "ma-shan-zheng",
-                          "long-cang"
-                        ]
+                        "type": "string",
+                        "pattern": "^$|^[a-z0-9][a-z0-9_-]{1,63}$"
                       },
                       "font_size": {
                         "type": "integer",
@@ -9793,13 +10700,13 @@
                       },
                       "x": {
                         "type": "integer",
-                        "minimum": 10,
-                        "maximum": 90
+                        "minimum": 4,
+                        "maximum": 96
                       },
                       "y": {
                         "type": "integer",
                         "minimum": 3,
-                        "maximum": 90
+                        "maximum": 92
                       },
                       "color": {
                         "type": "string",
@@ -9829,6 +10736,28 @@
                       },
                       "shadow": {
                         "type": "boolean"
+                      },
+                      "align": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      },
+                      "accent": {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 92
+                      },
+                      "line_height": {
+                        "type": "integer",
+                        "minimum": 70,
+                        "maximum": 250
                       }
                     },
                     "additionalProperties": false
@@ -9837,12 +10766,8 @@
                     "type": "object",
                     "properties": {
                       "font": {
-                        "enum": [
-                          "",
-                          "zcool-xiaowei",
-                          "ma-shan-zheng",
-                          "long-cang"
-                        ]
+                        "type": "string",
+                        "pattern": "^$|^[a-z0-9][a-z0-9_-]{1,63}$"
                       },
                       "font_size": {
                         "type": "integer",
@@ -9851,13 +10776,13 @@
                       },
                       "x": {
                         "type": "integer",
-                        "minimum": 10,
-                        "maximum": 90
+                        "minimum": 4,
+                        "maximum": 96
                       },
                       "y": {
                         "type": "integer",
                         "minimum": 3,
-                        "maximum": 90
+                        "maximum": 92
                       },
                       "color": {
                         "type": "string",
@@ -9887,6 +10812,28 @@
                       },
                       "shadow": {
                         "type": "boolean"
+                      },
+                      "align": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      },
+                      "accent": {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 92
+                      },
+                      "line_height": {
+                        "type": "integer",
+                        "minimum": 70,
+                        "maximum": 250
                       }
                     },
                     "additionalProperties": false
@@ -9949,6 +10896,120 @@
               "pack_content_sha256": {
                 "type": "string",
                 "pattern": "^[a-f0-9]{64}$"
+              },
+              "style_overrides": {
+                "type": "object",
+                "properties": {
+                  "brand_text": {
+                    "type": "string",
+                    "maxLength": 110
+                  },
+                  "veil_color": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "veil_strength": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "veil_center": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "veil_spread": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "grade": {
+                    "type": "boolean"
+                  },
+                  "grade_black": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "grade_white": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "frame": {
+                    "type": "boolean"
+                  },
+                  "grain": {
+                    "type": "boolean"
+                  },
+                  "accent": {
+                    "type": "boolean"
+                  },
+                  "accent_color": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "seal": {
+                    "type": "boolean"
+                  },
+                  "seal_width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 40
+                  },
+                  "seal_right": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "seal_bottom": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "seal_opacity": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "detail_gap": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 40
+                  },
+                  "text_bottom": {
+                    "type": "integer",
+                    "minimum": 45,
+                    "maximum": 96
+                  },
+                  "grain_strength": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "frame_width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30
+                  },
+                  "frame_inset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20
+                  },
+                  "frame_color": {
+                    "type": "string",
+                    "pattern": "^#[0-9A-Fa-f]{6}$"
+                  },
+                  "frame_opacity": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "additionalProperties": false
+              },
+              "source_frame_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{64}$"
               }
             },
             "required": [
@@ -10293,6 +11354,39 @@
       "retry_policy": "never",
       "concurrency": "keyed",
       "approval_required": true
+    },
+    {
+      "id": "media.workbench.cover.frame.capture",
+      "description": "从已保存时间线生成封面来源画面快照并记录版本。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "timeout_seconds": 60,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "start_frame": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expected_timeline_sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "project_id",
+          "start_frame",
+          "expected_timeline_sha256"
+        ],
+        "additionalProperties": false
+      }
     },
     {
       "id": "media.workbench.timeline.frame",
@@ -10641,6 +11735,731 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "id": "media.workbench.audio.voice.list",
+      "description": "列出 Agent 云语音 Provider 的音色模型，供创作台选择和试听。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "voice_provider": {
+            "type": "string"
+          },
+          "value": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              },
+              "tag": {
+                "type": "string"
+              },
+              "self_only": {
+                "type": "boolean"
+              },
+              "page_size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "page_number": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "workspace_root",
+          "voice_provider"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.audio.clip.regenerate",
+      "description": "只重配一个旁白 beat，更新 manifest、字幕并重新混音。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "beat_id": {
+            "type": "string"
+          },
+          "voice_provider": {
+            "type": "string"
+          },
+          "voice": {
+            "type": "string"
+          },
+          "voice_model": {
+            "type": "string"
+          },
+          "voice_license": {
+            "type": "string"
+          },
+          "voice_commercial_use": {
+            "type": "boolean"
+          },
+          "voice_speed": {
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 4
+          },
+          "voice_format": {
+            "type": "string",
+            "enum": [
+              "wav",
+              "mp3",
+              "opus"
+            ]
+          },
+          "provider_options": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "voice_rate": {
+            "type": "integer",
+            "minimum": -10,
+            "maximum": 10
+          },
+          "voice_volume": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "allow_restricted_voice": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id",
+          "beat_id",
+          "voice_provider"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 600
+    },
+    {
+      "id": "media.workbench.audio.align",
+      "description": "把旁白文本对齐为逐词时间戳。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "voice_clips": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.audio.alignment.get",
+      "description": "读取逐词对齐结果。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "alignment_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "media.workbench.audio.subtitle.from-alignment",
+      "description": "从逐词时间戳生成对齐字幕 cues。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "alignment_path": {
+            "type": "string"
+          },
+          "max_chars": {
+            "type": "integer",
+            "minimum": 6,
+            "maximum": 60
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.audio.qa.sync",
+      "description": "检查字幕 cues 与逐词时间戳同步。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "alignment_path": {
+            "type": "string"
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "creative_id"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.audio.qa.intelligibility",
+      "description": "比较脚本与 ASR 转写，返回可懂度评分。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "creative_id": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          },
+          "transcript": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.visual.reference.style-compare",
+      "description": "比较风格保真、内容相似与身份风险。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "profile_path": {
+            "type": "string"
+          },
+          "video_path": {
+            "type": "string"
+          },
+          "output_path": {
+            "type": "string"
+          },
+          "sample_count": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 12
+          },
+          "scene_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "commercial_use": {
+            "type": "boolean"
+          },
+          "reference_rights_confirmed": {
+            "type": "boolean"
+          },
+          "has_brand_assets": {
+            "type": "boolean"
+          },
+          "has_people": {
+            "type": "boolean"
+          },
+          "has_third_party_music": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "profile_path",
+          "video_path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.visual.reference.style-profile",
+      "description": "从本地参考视频提取可证据化风格画像。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "video_path": {
+            "type": "string"
+          },
+          "output_path": {
+            "type": "string"
+          },
+          "sample_count": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 12
+          },
+          "scene_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "max_cuts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "workspace_root",
+          "video_path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.visual.reference.pack",
+      "description": "打包角色或场景参考图为标准资产包，记录哈希、尺寸、种子与授权。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "pack_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "role": {
+            "type": "string"
+          },
+          "character": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "negative_prompt": {
+            "type": "string"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "license": {
+            "type": "string"
+          },
+          "license_url": {
+            "type": "string"
+          },
+          "commercial_use": {
+            "type": "boolean"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "pack_id",
+          "reference_images"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.visual.reference.validate",
+      "description": "校验参考资产包资源是否完整、SHA 是否一致、许可证是否已声明。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "pack_path": {
+            "type": "string"
+          },
+          "reference_assets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "workspace_root",
+          "pack_path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.visual.reference.character.consistency",
+      "description": "把候选图与参考包逐张比对，返回最佳匹配分数并判定 consistent / drift。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "pack_path": {
+            "type": "string"
+          },
+          "pack_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "candidate_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "workspace_root",
+          "candidate_paths"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 120
+    },
+    {
+      "id": "media.workbench.visual.image.compare",
+      "description": "比较两张图片的确定性结构+颜色相似度，用于候选筛选与角色漂移预警（不是人脸识别）。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "reference_path": {
+            "type": "string"
+          },
+          "candidate_path": {
+            "type": "string"
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "workspace_root",
+          "reference_path",
+          "candidate_path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.visual.image.qa",
+      "description": "确定性画面质量检查：色带/色块风险、8px 块效应、高光溢出、细节量与边缘密度。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "image_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "image_path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 60
+    },
+    {
+      "id": "media.workbench.visual.video.qa",
+      "description": "按时间点抽取视频帧并做确定性画质检查，输出逐帧指标、最差色带帧与阻塞项。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "video_path": {
+            "type": "string"
+          },
+          "times": {
+            "type": "string",
+            "description": "逗号分隔的秒数；为空时均匀采样"
+          },
+          "sample_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "keep_frames": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "video_path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.visual.video.scenes",
+      "description": "检测视频场景切点并返回时间列表，用于分镜切分与抽帧定位。",
+      "risk_level": "read_only",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "video_path": {
+            "type": "string"
+          },
+          "scene_threshold": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1
+          },
+          "max_cuts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "workspace_root",
+          "video_path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.visual.video.contact-sheet",
+      "description": "把视频按时间点抽帧合成为单张联系表（PNG），返回每格时间映射。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "video_path": {
+            "type": "string"
+          },
+          "times": {
+            "type": "string",
+            "description": "逗号分隔秒数；为空时均匀采样"
+          },
+          "sample_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "columns": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "cell_width": {
+            "type": "integer",
+            "minimum": 80,
+            "maximum": 960
+          },
+          "output_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_root",
+          "video_path"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 300
+    },
+    {
+      "id": "media.workbench.visual.upscale",
+      "description": "图片/视频确定性 Lanczos 放大，返回输出尺寸、大小与 SHA-256。",
+      "risk_level": "local_write",
+      "availability": "local",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workspace_root": {
+            "type": "string"
+          },
+          "image_path": {
+            "type": "string"
+          },
+          "video_path": {
+            "type": "string"
+          },
+          "scale": {
+            "type": "number",
+            "minimum": 1.05,
+            "maximum": 8
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 8192
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 8192
+          },
+          "output_path": {
+            "type": "string"
+          },
+          "crf": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 51
+          },
+          "preset": {
+            "type": "string"
+          },
+          "mute": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace_root"
+        ],
+        "additionalProperties": false
+      },
+      "timeout_seconds": 600
     }
   ],
   "permissions": [
@@ -10693,7 +12512,6 @@
           "media.audio.voice.list",
           "media.audio.speech",
           "media.audio.transcribe",
-          "audio.*",
           "media-library.repository.list",
           "media-library.asset.search",
           "media-library.asset.preview",
@@ -10709,7 +12527,6 @@
           "media.image.edit",
           "media.ai.describe",
           "media.video.generate",
-          "visual.*",
           "media.workbench.canvas.action-plan.apply",
           "media.workbench.canvas.action-plan.execute",
           "media.workbench.canvas.action-plan.recover",

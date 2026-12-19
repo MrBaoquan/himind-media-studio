@@ -79,6 +79,7 @@ function LegacyReviewPane({
   const [feedbackText, setFeedbackText] = useState('');
   const [category, setCategory] = useState('motion');
   const [detBusy, setDetBusy] = useState(false);
+  const [inspection, setInspection] = useState('deep');
   const [renderBusy, setRenderBusy] = useState(false);
   const [renderJob, setRenderJob] = useState<RenderJob | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
@@ -321,19 +322,9 @@ function LegacyReviewPane({
       const latest = latestVideo;
       if (!latest) throw new Error('还没有可检查的成片');
       if (!latest.sha256) throw new Error('这个成片缺少文件摘要，请刷新项目后再检查。');
-      const result = await callCapability<{quality?: {ok?: boolean; checks?: Array<{id: string; status: string; detail?: string}>; warnings?: string[]}}>('media.workbench.quality.artifact.record', {
-        workspace_root: workspace,
-        project_id: project.id,
-        artifact_id: latest.artifact_id,
-        sha256: latest.sha256,
-      });
-      const quality = result.quality;
-      const checks = quality?.checks ?? [];
-      const failed = checks.filter((check) => check.status === 'failed');
-      const warnings = checks.filter((check) => check.status === 'warning');
-      setQaNotice(quality?.ok
-        ? `画面检查通过${warnings.length ? `（${warnings.length} 个提醒）` : ''}`
-        : `画面检查未通过：${failed.length ? `${failed.length} 项需要处理` : '请展开诊断查看原因'}`);
+      await callCapability('media.workbench.quality.artifact.record',{workspace_root: workspace, project_id: project.id, artifact_id:latest.artifact_id,sha256:latest.sha256,inspection:'deep',background:true});
+      setQaNotice('已启动后台复检，可在续作与交付中继续查看。');
+      window.dispatchEvent(new Event('studio-checks'));
       await onRefresh();
     } catch (err) {
       setQaError(err instanceof Error ? err.message : String(err));
@@ -352,11 +343,12 @@ function LegacyReviewPane({
     setRenderError(null);
     setRenderNotice(null);
     try {
-      const result = await callCapability<{job?: RenderJob}>('media.workbench.render.start', {
+      const result = await callCapability<{job?: RenderJob; blockers?: {message: string}[]}>('media.workbench.render.start', {
+        inspection,
         workspace_root: workspace,
         project_id: project.id,
       });
-      if (!result.job?.job_id) throw new Error('导出任务没有返回任务编号。');
+      if (!result.job?.job_id) throw new Error(result.blockers?.map(b=>b.message).join(' · ') || '导出任务没有返回任务编号。');
       setRenderJob(result.job);
       setRenderNotice('成片导出已开始');
       await onRefresh();
@@ -459,7 +451,7 @@ function LegacyReviewPane({
           </button>
           {qaVideo?.quality_status ? (
             <div className="mt-1 px-1 text-[10px]" style={{color: qaVideo.quality_status === 'failed' || qaVideo.quality_status === 'error' ? 'var(--err)' : qaVideo.quality_status === 'warning' ? 'var(--warn)' : 'var(--ok)'}}>
-              成片检查：{qaVideo.quality_status === 'warning' ? '通过（有提醒）' : qaVideo.quality_status === 'passed' ? '通过' : qaVideo.quality_status === 'failed' ? '未通过，不建议导出' : '未完成'}
+              成片检查 {humanizeQualityStatus(qaVideo.quality_status)}
             </div>
           ) : null}
           <div className="divider my-2" />
@@ -469,6 +461,7 @@ function LegacyReviewPane({
             {detBusy ? <Loader2 size={11} className="animate-spin" /> : determinismPassed ? <CheckCircle2 size={11} /> : <ShieldCheck size={11} />}
             {determinismPassed ? '渲染一致性通过' : '检查渲染一致性'}
           </button>
+          {project.mode==='code' && <label className="block mt-2">成片检查<select className="w-full" value={inspection} disabled={rendering} onChange={e=>setInspection(e.target.value)}><option value="direct">直接出片 · 仅读取文件头</option><option value="standard">标准出片 · 抽查与响度</option><option value="deep">精审出片 · 完整解码</option></select></label>}
           <button type="button" className="btn btn-primary mt-1 w-full" onClick={() => void startRender()} disabled={renderBusy || rendering || detBusy || !previewReady}>
             {rendering ? <Loader2 size={11} className="animate-spin" /> : detBusy ? <Loader2 size={11} className="animate-spin" /> : <Film size={11} />}
             {rendering ? `导出中 ${renderJob?.progress ?? 0}%` : detBusy ? '正在检查渲染一致性…' : determinismPassed ? '导出成片' : '检查一致性并导出'}

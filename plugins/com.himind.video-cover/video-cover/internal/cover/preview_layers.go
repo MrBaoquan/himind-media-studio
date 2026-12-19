@@ -15,14 +15,27 @@ type PreviewSize struct {
 
 type PreviewLayer struct {
 	Role    string `json:"role"`
+	Line    int    `json:"line,omitempty"`
 	DataURL string `json:"data_url"`
 }
 
 type coverLayers struct {
-	base   *image.RGBA
-	title  *image.RGBA
-	detail *image.RGBA
-	brand  *image.RGBA
+	base       *image.RGBA
+	title      *image.RGBA
+	detail     *image.RGBA
+	brand      *image.RGBA
+	titleLines [2]*image.RGBA
+}
+
+func (p *coverLayers) titleLine(line int) *image.RGBA {
+	if p.title == nil {
+		return p.base
+	}
+	layer := &p.titleLines[line-1]
+	if *layer == nil {
+		*layer = image.NewRGBA(p.base.Bounds())
+	}
+	return *layer
 }
 
 func newCoverLayers(canvas *image.RGBA, preview bool) coverLayers {
@@ -55,13 +68,17 @@ func (p coverLayers) finish() ([]PreviewLayer, error) {
 	var result []PreviewLayer
 	for _, layer := range []struct {
 		role string
+		line int
 		img  *image.RGBA
-	}{{"title", p.title}, {"detail", p.detail}, {"brand", p.brand}} {
+	}{{"title", 1, p.titleLines[0]}, {"title", 2, p.titleLines[1]}, {"title", 0, p.title}, {"detail", 0, p.detail}, {"brand", 0, p.brand}} {
+		if layer.img == nil || (layer.role == "title" && layer.line == 0 && p.titleLines[0] != nil) {
+			continue
+		}
 		data, err := imageDataURL(layer.img, "png")
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, PreviewLayer{Role: layer.role, DataURL: data})
+		result = append(result, PreviewLayer{Role: layer.role, Line: layer.line, DataURL: data})
 	}
 	return result, nil
 }

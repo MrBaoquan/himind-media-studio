@@ -1,11 +1,12 @@
 import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
-import {ArrowUpRight, Eraser, Film, Folder, FolderOpen, MoreHorizontal, Play, Plus, Search, Settings2, Trash2, Unlink, X} from 'lucide-react';
+import {ArrowUpRight, Eraser, Film, Folder, FolderOpen, Image as ImageIcon, MoreHorizontal, Play, Plus, Search, Settings2, Trash2, Unlink, X} from 'lucide-react';
 import {callCapability, hostInvoke} from '../api/capability';
 import {UserError} from '../components/ui';
 import type {ProjectAccountSpace, ProjectSummary} from '../types';
 import {createPreviewReadQueue} from '../utils/preview-read-queue';
 import {retryCapacity} from '../utils/capability-retry';
 import {fixedOverlayPoint} from '../utils/plugin-viewport';
+import {openDeliveryArtifact} from '../utils/delivery-output';
 import {ProjectLibraryPreview, type ProjectPreviewAction} from './project-library-preview';
 import './project-library.css';
 
@@ -90,11 +91,12 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
   const [removing, setRemoving] = useState<{project: ProjectSummary; kind: ProjectRemovalKind; root: string}>();
   const [cleaning, setCleaning] = useState<ProjectSummary>();
   const [removalNotice, setRemovalNotice] = useState('');
+  const [exportOpenError, setExportOpenError] = useState('');
   const [menu, setMenu] = useState<{key: string; x: number; y: number}>();
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTrigger = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewTab, setPreviewTab] = useState<'video' | 'cover' | null>(null);
   const results = useRef<HTMLDivElement>(null);
   const scroll = useRef(0);
   const account = accounts.find(item => item.id === accountId);
@@ -193,7 +195,8 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
         <p>{normalized ? '没有匹配的项目' : albumId === UNFILED_ALBUM ? '没有未归入专辑的项目' : '这里还没有项目'}</p>
         {normalized ? <button type="button" className="btn" onClick={() => setQuery('')}>清除搜索</button> : null}
       </div> : null}
-      {matches.length ? <><div className="project-library-columns" aria-hidden="true"><span>项目</span><span>成片</span><span>最近编辑</span><span /></div>
+      {exportOpenError && <UserError error={exportOpenError} context="打开项目产物" compact />}
+      {matches.length ? <><div className="project-library-columns" aria-hidden="true"><span>项目</span><span>产物</span><span>最近编辑</span><span /></div>
       <ul className="project-library-list" aria-label="工程列表">
         {matches.map(project => {
           const owner = accounts.find(item => item.id === project.owner_account_id);
@@ -203,8 +206,15 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
           const placement = missing ? '原目录不可用' : [owner?.name, album?.name].filter(Boolean).join(' / ') || '未归入专辑';
           const updated = Date.parse(project.activity_at || project.updated_at);
           const video = project.library_media;
+          const exported = video?.latest_export;
           const state = missing ? '需要重连' : video ? (video.state === 'current' && video.working_draft ? '当前主版本' : videoLabels[video.state]) : '—';
-          const delivery = video?.published ? '已交付' : video?.cover_id ? '封面已确认' : '';
+          const openPreview = (tab: 'video' | 'cover') => {setSelectedKey(key); setPreviewTab(tab);};
+          const openExport = (path: string, mode: 'file' | 'folder' = 'file') => {
+            if (!exported || !project.workspace_root) return;
+            setExportOpenError('');
+            void openDeliveryArtifact(project.workspace_root, exported.video_id, path, mode)
+              .catch(reason => setExportOpenError(reason instanceof Error ? reason.message : String(reason)));
+          };
           return <li key={key} className="project-library-row" onContextMenu={event => {
             const trigger = event.currentTarget.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');
             if (!trigger) return;
@@ -218,10 +228,7 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
             const rect = trigger.getBoundingClientRect();
             openMenu(key, trigger, rect.right, rect.bottom);
           }}>
-            <ProjectThumbnail project={project} active={active} onOpen={() => {
-              setSelectedKey(key);
-              setPreviewOpen(true);
-            }} />
+            <ProjectThumbnail project={project} active={active} onOpen={() => openPreview(video?.cover_id ? 'cover' : 'video')} />
             <button type="button" className="project-library-open" title={project.name} disabled={missing}
               aria-label={'继续创作 · ' + (project.name || project.id)}
               onClick={() => onOpen(project, {kind: 'continue', hasTimeline: project.has_timeline})}>
@@ -230,9 +237,19 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
               </span>
               <ArrowUpRight size={15} aria-hidden="true" />
             </button>
-            <span className="project-library-video-state" data-state={missing ? 'missing' : video?.state}>
-              <span>{state}</span>{delivery ? <small>{delivery}</small> : null}
-            </span>
+            <div className="project-library-video-state" data-state={missing ? 'missing' : video?.state}>
+              {!missing && video?.artifact_id ? <>
+                <div className="project-library-artifacts">
+                  <button type="button" className="btn btn-ghost" aria-label={`打开视频 · ${project.name}`}
+                    onClick={() => exported ? openExport(exported.video_path) : openPreview('video')}><Film size={14} aria-hidden="true" />视频</button>
+                  {(exported?.cover_path || (!exported && video.cover_id)) && <button type="button" className="btn btn-ghost" aria-label={`打开封面 · ${project.name}`}
+                    onClick={() => exported?.cover_path ? openExport(exported.cover_path) : openPreview('cover')}><ImageIcon size={14} aria-hidden="true" />封面</button>}
+                  {exported && <button type="button" className="btn btn-ghost" aria-label={`打开所在文件夹 · ${project.name}`}
+                    onClick={() => openExport(exported.video_path, 'folder')} title="打开所在文件夹"><FolderOpen size={14} aria-hidden="true" />文件夹</button>}
+                </div>
+                <small>{exported ? '最近导出' : video.published ? '已交付' : state}{(exported ? exported.cover_path : video.cover_id) ? '' : ' · 无封面'}</small>
+              </> : <span>{state}</span>}
+            </div>
             <time className="project-library-activity" dateTime={Number.isFinite(updated) ? new Date(updated).toISOString() : undefined}>{Number.isFinite(updated) ? dateFormat.format(updated) : '—'}</time>
             <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={menu?.key === key} aria-label={'项目操作 · ' + project.name} title="项目操作" onClick={event => {
               if (menu?.key === key) {setMenu(undefined); return;}
@@ -276,10 +293,11 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
         setMenu(undefined);
       }}><Trash2 size={15} />删除项目…</button> : null}
     </div> : null}
-    {selected ? <ProjectModal title={selected.name || selected.id} open={active && previewOpen} className="project-preview-modal"
-      onClose={() => setPreviewOpen(false)}>
-      <ProjectLibraryPreview key={selectedKey} project={selected} active={active && previewOpen} onOpen={action => {
-        setPreviewOpen(false);
+    {selected && previewTab ? <ProjectModal title={selected.name || selected.id} open={active} className="project-preview-modal"
+      onClose={() => setPreviewTab(null)}>
+      <ProjectLibraryPreview key={`${selectedKey}:${previewTab}`} project={selected} active={active} initialTab={previewTab}
+        initialVideoId={selected.library_media?.artifact_id} onOpen={action => {
+        setPreviewTab(null);
         onOpen(selected, action);
       }} />
     </ProjectModal> : null}
@@ -299,7 +317,8 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
         `已清理「${cleaning.name}」的 ${removed} 个缓存或旧版本文件${bytes ? `，释放 ${formatCleanupSize(bytes)}` : ''}`);
       onRetry();
       requestAnimationFrame(() => searchRef.current?.focus({preventScroll: true}));
-    }} /> : null}    {removing ? <ProjectRemovalDialog {...removing} onClose={() => {setRemoving(undefined); restoreMenuFocus();}} onRemoved={result => {
+    }} /> : null}
+    {removing ? <ProjectRemovalDialog {...removing} onClose={() => {setRemoving(undefined); restoreMenuFocus();}} onRemoved={result => {
       setRemoving(undefined);
       onRemoved(removing.project, result.kind);
       setRemovalNotice(result.cleanup_path ? `项目已移出项目库。剩余文件清理失败，目录为 ${result.cleanup_path}` :

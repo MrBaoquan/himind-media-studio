@@ -112,6 +112,7 @@ func projectUpgradeStyle(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	item.SourceHash = hash
+	item.VisualHash, item.SourceStamp = "", ""
 	item.StyleVersion = targetVersion
 	item.PreviewStatus = "stale"
 	item.DeterminismStatus = "stale"

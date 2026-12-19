@@ -145,6 +145,18 @@ func TestCoverArtifactRegistrationAndStaleDetection(t *testing.T) {
 	if registeredVideo == nil {
 		t.Fatal("registered delivery video missing")
 	}
+	exportedVideoPath := asString(publishedPayload["published_path"])
+	if path, digest := recordedDeliveryFile(*registeredVideo, exportedVideoPath); path != exportedVideoPath || digest != asString(publishedPayload["published_sha256"]) {
+		t.Fatalf("saved video could not be resolved: %q", path)
+	}
+	for _, output := range coverOutputs {
+		if path, digest := recordedDeliveryFile(*registeredVideo, output.Path); path != output.Path || digest != output.SHA256 {
+			t.Fatalf("saved cover could not be resolved: %q", path)
+		}
+	}
+	if path, _ := recordedDeliveryFile(*registeredVideo, filepath.Join(outDir, "other.png")); path != "" {
+		t.Fatalf("resolved an unregistered file: %q", path)
+	}
 	videoBytes, err := os.ReadFile(registeredVideo.Path)
 	if err != nil {
 		t.Fatal(err)
@@ -226,13 +238,18 @@ func TestCoverDraftSaveAndContext(t *testing.T) {
 	firstFrame := int64(0)
 	focus := 0
 	x := 50
-	typography := &coverTypography{Title: &coverTextOverride{Font: "zcool-xiaowei", FontSize: 108, X: &x, Color: "#ffffff", Bold: true}, Detail: &coverTextOverride{Font: "long-cang", FontSize: 48, Color: "#ffeedd", Italic: true, Outline: true, OutlineWidth: 12, OutlineColor: "#642944"}, PlainBackground: true}
+	detailGap, textBottom, grainStrength := 7, 88, 60
+	frameWidth, frameInset, frameOpacity, sealOpacity := 3, 4, 42, 72
+	typography := &coverTypography{Title: &coverTextOverride{Font: "zcool-xiaowei", FontSize: 108, X: &x, Color: "#ffffff", Bold: boolPtr(true)}, Detail: &coverTextOverride{Font: "long-cang", FontSize: 48, Color: "#ffeedd", Italic: boolPtr(true), Outline: boolPtr(false), OutlineWidth: 12, OutlineColor: "#642944"}, PlainBackground: boolPtr(false)}
 	for _, invalid := range []coverTextOverride{{OutlineWidth: 25}, {OutlineColor: "#123"}} {
 		if _, rpcErr := coverDraftSaveCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID, Title: "封面候选标题", CoverTypography: &coverTypography{Detail: &invalid}}); rpcErr == nil {
 			t.Fatalf("invalid outline saved: %#v", invalid)
 		}
 	}
-	saved, rpcErr := coverDraftSaveCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID, Title: "封面候选标题", Detail: "补充文案", Note: "选第 2 格", CoverTemplate: ref, CoverTypography: typography, CoverAdjustments: &coverAdjustments{Saturation: 40}, CoverRatio: "9:16", CoverFocusY: &focus, SourceTimeMS: &firstFrame})
+	saved, rpcErr := coverDraftSaveCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID, Title: "封面候选标题", Detail: "补充文案", Note: "选第 2 格", CoverTemplate: ref, CoverTypography: typography, CoverAdjustments: &coverAdjustments{Saturation: 40}, CoverRatio: "9:16", CoverFocusX: &focus, CoverFocusY: &focus,
+		CoverStyleOverrides: &coverStyleOverrides{Frame: boolPtr(false), DetailGap: &detailGap, TextBottom: &textBottom, GrainStrength: &grainStrength,
+			FrameWidth: &frameWidth, FrameInset: &frameInset, FrameOpacity: &frameOpacity, FrameColor: "#abcdef", SealOpacity: &sealOpacity},
+		SourceTimeMS: &firstFrame})
 	if rpcErr != nil {
 		t.Fatal(rpcErr)
 	}
@@ -258,9 +275,15 @@ func TestCoverDraftSaveAndContext(t *testing.T) {
 		t.Fatalf("copy-only update lost the pack reference: %#v, %v", updated, err)
 	}
 	if updated.Typography == nil || updated.Typography.Title == nil || updated.Typography.Title.FontSize != 108 ||
-		updated.Typography.Title.Color != "#ffffff" || !updated.Typography.Title.Bold ||
-		updated.Typography.Detail == nil || *updated.Typography.Detail != *typography.Detail ||
-		updated.Ratio != "9:16" || updated.FocusY == nil || *updated.FocusY != 0 || updated.SourceTimeMS == nil || *updated.SourceTimeMS != 0 ||
+		updated.Typography.Title.Color != "#ffffff" || updated.Typography.Title.Bold == nil || !*updated.Typography.Title.Bold ||
+		updated.Typography.Detail == nil || !jsonValuesEqual(updated.Typography.Detail, typography.Detail) ||
+		updated.Typography.PlainBackground == nil || *updated.Typography.PlainBackground ||
+		updated.StyleOverrides == nil || updated.StyleOverrides.Frame == nil || *updated.StyleOverrides.Frame ||
+		updated.StyleOverrides.DetailGap == nil || *updated.StyleOverrides.DetailGap != detailGap ||
+		updated.StyleOverrides.TextBottom == nil || *updated.StyleOverrides.TextBottom != textBottom ||
+		updated.StyleOverrides.FrameWidth == nil || *updated.StyleOverrides.FrameWidth != frameWidth ||
+		updated.StyleOverrides.FrameColor != "#abcdef" || updated.StyleOverrides.SealOpacity == nil || *updated.StyleOverrides.SealOpacity != sealOpacity ||
+		updated.Ratio != "9:16" || updated.FocusY == nil || *updated.FocusY != 0 || updated.FocusX == nil || *updated.FocusX != 0 || updated.SourceTimeMS == nil || *updated.SourceTimeMS != 0 ||
 		updated.Adjustments == nil || updated.Adjustments.Saturation != 40 {
 		t.Fatalf("copy-only update lost cover settings: %#v", updated)
 	}
@@ -275,5 +298,25 @@ func TestCoverDraftSaveAndContext(t *testing.T) {
 	snapshot, ok := value["timeline"].(*timelineDoc)
 	if !ok || snapshot.Revision != 7 || value["timeline_revision"] != 7 || value["timeline_sha256"] != currentTimelineSHA256(root, projectID) {
 		t.Fatalf("cover timeline snapshot/hash mismatch: %#v", value)
+	}
+
+	ref.PackVersion, ref.StyleID = "1.3.0", "chinese-dance"
+	lower := 32
+	layout := &coverTitleLayout{Lines: []coverTitleLinePlacement{{Align: "left"}, {Align: "right", Y: &lower}}}
+	title := strings.Repeat("舞", 15) + "\n" + strings.Repeat("舞", 15)
+	if _, rpcErr := coverDraftSaveCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID, Title: title, CoverTemplate: ref, CoverTitleLayout: layout}); rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	context, rpcErr = coverContextCapability(requestInput{WorkspaceRoot: root, ProjectID: projectID})
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	draft, ok = asMap(context)["cover_draft"].(coverDraft)
+	if !ok || draft.Title != title || draft.TitleLayout == nil || len(draft.TitleLayout.Lines) != 2 {
+		t.Fatalf("multi-line title settings not restored: %+v", draft)
+	}
+	lines := draft.TitleLayout.Lines
+	if lines[0].Align != "left" || lines[0].Y != nil || lines[1].Align != "right" || lines[1].Y == nil || *lines[1].Y != lower {
+		t.Fatalf("line placement not restored: %+v", lines)
 	}
 }

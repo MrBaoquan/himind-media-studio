@@ -415,7 +415,7 @@ export async function mockCapability<T>(id: string, input: Record<string, unknow
       };
       return {template, schema: null, default_data: defaults[templateId] ?? {}} as T;
     }
-    case 'audio.catalog':
+    case 'media.workbench.audio.catalog':
       return {
         providers: [
           {id: 'piper', name: 'Piper 离线神经 TTS', available: true, network: false, offline: true, license: 'MIT', runtime: {
@@ -435,11 +435,11 @@ export async function mockCapability<T>(id: string, input: Record<string, unknow
         defaults: {provider: 'piper', voice: 'zh_CN-huayan-medium', rate: 4, volume: 100, bgm_preset: 'documentary-drone', voice_gain_db: 0, bgm_gain_db: -20, ducking: true},
         warnings: [],
       } as T;
-    case 'audio.manifest.get':
+    case 'media.workbench.audio.status':
       return {state: 'missing', creative_id: input.creative_id} as T;
-    case 'audio.runtime.install':
+    case 'media.workbench.audio.runtime.install':
       return {state: 'ready', runtime: {id: 'piper', version: '2023.11.14-2', installed: true, license: 'MIT', voices: []}} as T;
-    case 'audio.pipeline.render':
+    case 'media.workbench.audio.build':
       return {state: 'ready', warnings: [], manifest: {
         version: 'himind.audio-manifest.v1', creative_id: input.creative_id, voice_provider: 'piper', voice: 'zh_CN-huayan-medium',
         voice_license: '数据集许可未知（仅开发/演示）', commercial_voice: false, rate: 4, bgm_preset: 'documentary-drone',
@@ -452,11 +452,11 @@ export async function mockCapability<T>(id: string, input: Record<string, unknow
       }} as T;
     case 'media.workbench.audio.attach':
       return {state: 'ready', attached_path: 'mock/input/data.json', subtitles: []} as T;
-    case 'audio.align':
+    case 'media.workbench.audio.align':
       return {state: 'ready', word_count: 0, words: []} as T;
-    case 'audio.subtitle.from-alignment':
+    case 'media.workbench.audio.subtitle.from-alignment':
       return {state: 'ready', subtitles: []} as T;
-    case 'audio.qa.signal':
+    case 'media.workbench.audio.qa':
       return {qa: {ok: true, status: 'passed', duration_seconds: 72, integrated_lufs: -16.2, true_peak_dbtp: -2.4, max_volume_db: -2.5}} as T;
     case 'media.workbench.timeline.get':
       return {state: 'missing', project_id: String(input.project_id || ''), timeline: null, blockers: []} as T;

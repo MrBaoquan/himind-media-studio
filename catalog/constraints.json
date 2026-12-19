@@ -41,7 +41,7 @@
       ],
       "statement": "暗部渐变、3D、粒子与 vignette 风格不得用 JPEG 中间帧；banding_score ≥0.78 或最大平坦段超过画面宽度 8% 时必须加确定性 dither/grain 或提高色彩位深。",
       "detection": [
-        "visual.image.qa",
+        "media.workbench.visual.image.qa",
         "media.workbench.quality.banding"
       ],
       "remediation": "加入固定种子噪声（每帧可复现）、提高位深、避免大面积纯平滑色块。",
@@ -62,8 +62,8 @@
       ],
       "statement": "角色/主体参考包必须记录 SHA-256、尺寸、license、license_url 与 commercial_use；license=unknown 不得进入商业发布。",
       "detection": [
-        "visual.reference.validate → REFERENCE_LICENSE_UNKNOWN",
-        "visual.reference.validate → REFERENCE_HASH_MISMATCH"
+        "media.workbench.visual.reference.validate → REFERENCE_LICENSE_UNKNOWN",
+        "media.workbench.visual.reference.validate → REFERENCE_HASH_MISMATCH"
       ],
       "remediation": "补齐许可证字段，或换用可商用素材；哈希不一致时重新打包。",
       "evidence": {
@@ -80,11 +80,11 @@
         "tts",
         "subtitle"
       ],
-      "statement": "字幕必须从 audio.align 的逐词时间戳生成，禁止再用独立切分算法；audio.qa.sync 的 max_drift 必须为 0。",
+      "statement": "字幕必须从 media.workbench.audio.align 的逐词时间戳生成，禁止再用独立切分算法；media.workbench.audio.qa.sync 的 max_drift 必须为 0。",
       "detection": [
-        "audio.qa.sync"
+        "media.workbench.audio.qa.sync"
       ],
-      "remediation": "调用 audio.subtitle.from-alignment 重新生成 cues，再挂载到项目。",
+      "remediation": "调用 media.workbench.audio.subtitle.from-alignment 重新生成 cues，再挂载到项目。",
       "evidence": {
         "project": "hefei-artificial-sun",
         "words": 244,
@@ -104,7 +104,7 @@
       "detection": [
         "media.workbench.render.start → AUDIO_REQUIRED_FOR_NARRATION"
       ],
-      "remediation": "调用 audio.pipeline.render 生成 mix.m4a，并把 audio_path 作为 render.start 输入。",
+      "remediation": "调用 media.workbench.audio.build 生成 mix.m4a，并把 audio_path 作为 render.start 输入。",
       "evidence": {
         "workbench_version": "0.17.5",
         "fix": "render.start input_schema 增加 audio_path"
@@ -140,7 +140,7 @@
       ],
       "statement": "角色/主体复用镜头必须用参考包做一致性校验；drift 候选不得进入主视觉，近阈值候选必须人工复核。",
       "detection": [
-        "visual.reference.character.consistency"
+        "media.workbench.visual.reference.character.consistency"
       ],
       "remediation": "换候选，或把确认可用的角度补进参考包后重跑。",
       "evidence": {
@@ -160,7 +160,7 @@
       ],
       "statement": "ffmpeg 场景切点只反映视觉硬切；同风格/同背景的手绘场景可能检测不到，必须以 Plan/Storyboard 时间轴为真值。",
       "detection": [
-        "visual.video.scenes"
+        "media.workbench.visual.video.scenes"
       ],
       "remediation": "把 storyboard 的镜头时间轴作为切分依据；场景检测只用于素材检索、抽帧定位与硬切复核。",
       "evidence": {

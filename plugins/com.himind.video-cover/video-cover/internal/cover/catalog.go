@@ -56,8 +56,16 @@ type Style struct {
 	SealWidth       float64     `json:"seal_width,omitempty"`
 	SealRight       float64     `json:"seal_right,omitempty"`
 	SealBottom      float64     `json:"seal_bottom,omitempty"`
+	FrameWidth      float64     `json:"frame_width,omitempty"`
+	FrameInset      float64     `json:"frame_inset,omitempty"`
+	FrameColor      string      `json:"frame_color,omitempty"`
+	FrameOpacity    float64     `json:"frame_opacity,omitempty"`
+	GrainStrength   float64     `json:"grain_strength,omitempty"`
+	SealOpacity     float64     `json:"seal_opacity,omitempty"`
 	FixedTypography *Typography `json:"fixed_typography,omitempty"`
 	DefaultDetail   string      `json:"default_detail,omitempty"`
+
+	EditableTitleLines bool `json:"editable_title_lines,omitempty"`
 }
 
 type PackTemplate struct {
@@ -92,10 +100,15 @@ type templateSpec struct {
 	Source            string   `json:"source"`
 	Aliases           []string `json:"aliases,omitempty"`
 	FixedLayout       bool     `json:"fixed_layout,omitempty"`
-	pack              *PackTemplate
-	original          *originalCoverTemplate
-	style             Style
-	assets            Assets
+
+	EditableTitleLines bool `json:"editable_title_lines,omitempty"`
+
+	Editor *editorDefaults `json:"editor,omitempty"`
+
+	pack     *PackTemplate
+	original *originalCoverTemplate
+	style    Style
+	assets   Assets
 }
 
 type Catalog struct {
@@ -111,7 +124,12 @@ var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 var catalogProvider = discoverHostCatalog
 
 func Discover(workspaceRoot string) Catalog {
-	return catalogProvider(RenderInput{WorkspaceRoot: workspaceRoot})
+	catalog := catalogProvider(RenderInput{WorkspaceRoot: workspaceRoot})
+	for i := range catalog.Templates {
+		template := &catalog.Templates[i]
+		template.Editor = template.editorDefaults()
+	}
+	return catalog
 }
 
 func versionGreater(a, b string) bool {
@@ -219,6 +237,9 @@ func loadCoverPack(dir, resource string, manifest []byte, id, version, source st
 		if err := s.FixedTypography.validate(fonts, p.Brand.CN != "" || p.Brand.EN != ""); err != nil {
 			return nil, fmt.Errorf("样式 %s：%w", s.ID, err)
 		}
+		if s.EditableTitleLines && (s.FixedTypography == nil || s.Title.MaxLines != 2) {
+			return nil, fmt.Errorf("样式 %s：逐行调整需要固定品牌排版和两行标题", s.ID)
+		}
 		if len([]rune(s.DefaultDetail)) > 40 {
 			return nil, fmt.Errorf("默认副标题超出 40 字：%s", s.ID)
 		}
@@ -236,7 +257,7 @@ func loadCoverPack(dir, resource string, manifest []byte, id, version, source st
 		if s.SealWidth < 0 || s.SealWidth > 0.2 || s.SealRight < 0 || s.SealRight > 0.5 || s.SealBottom < 0 || s.SealBottom > 0.5 {
 			return nil, fmt.Errorf("印章参数无效")
 		}
-		items = append(items, templateSpec{ID: p.Renderer, Aliases: s.Aliases, Name: s.Name, Version: version, BaseWidth: 1080, BaseHeight: 1440, SignatureCN: p.Brand.CN, SignatureEN: p.Brand.EN, PackID: id, PackVersion: version, StyleID: s.ID, BrandID: p.Brand.ID, TemplateSHA256: sha, EngineVersion: EngineVersion, AspectRatio: "3:4", Source: source, FixedLayout: s.FixedTypography != nil, pack: &p, style: s, assets: Assets{SerifFont: serif, SansFont: sans, SealPNG: seal, TitleFonts: fonts}})
+		items = append(items, templateSpec{ID: p.Renderer, Aliases: s.Aliases, Name: s.Name, Version: version, BaseWidth: 1080, BaseHeight: 1440, SignatureCN: p.Brand.CN, SignatureEN: p.Brand.EN, PackID: id, PackVersion: version, StyleID: s.ID, BrandID: p.Brand.ID, TemplateSHA256: sha, EngineVersion: EngineVersion, AspectRatio: "3:4", Source: source, FixedLayout: s.FixedTypography != nil, EditableTitleLines: s.EditableTitleLines, pack: &p, style: s, assets: Assets{SerifFont: serif, SansFont: sans, SealPNG: seal, TitleFonts: fonts}})
 	}
 	return items, nil
 }

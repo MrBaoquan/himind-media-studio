@@ -2,6 +2,15 @@ import type {Artifact, Timeline} from '../features/timeline/types';
 
 export type CoverTimelineContext = {timeline?: Timeline | null; timeline_revision?: number; timeline_sha256?: string};
 
+export type CoverSourceFrame = {
+  path: string;
+  sha256: string;
+  frame: number;
+  time_ms: number;
+  timeline_revision: number;
+  timeline_sha256: string;
+};
+
 /** Render picture effects from the selected delivery's exact timeline, without
  * burning its titles a second time into the independently typeset cover. */
 export function coverSourceFrame(context: CoverTimelineContext, video: Artifact, timeMs: number) {

@@ -21,9 +21,20 @@ func generateRun(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	if strings.TrimSpace(in.Name) == "" {
+	if in.NamingPolicyVersion != "" && in.NamingPolicyVersion != "1" {
+		return nil, himindjsonrpc.InvalidParams("不支持此项目命名规则版本")
+	}
+	name := strings.TrimSpace(in.Name)
+	if in.NamingPolicyVersion == "1" {
+		var nameErr error
+		name, nameErr = normalizeProjectName(name)
+		if nameErr != nil {
+			return nil, himindjsonrpc.InvalidParams(nameErr.Error())
+		}
+	} else if name == "" {
 		return nil, himindjsonrpc.InvalidParams("name is required")
 	}
+	in.Name = name
 	planMap := planFromInput(in)
 	if planMap == nil {
 		return nil, himindjsonrpc.InvalidParams("plan or plan_step is required")
@@ -47,26 +58,38 @@ func generateRun(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	projectID := projectIDForName(in.Name)
 	projectRoot := filepath.Join(root, metadataDir, projectDir, projectID)
-	if _, statErr := os.Stat(projectRoot); statErr == nil {
-		return nil, himindjsonrpc.InvalidParams("project already exists; use its project_id")
+	var item project
+	if in.NamingPolicyVersion == "1" {
+		created, createErr := projectCreate(requestInput{
+			WorkspaceRoot: root, Name: in.Name, Description: in.Description,
+			IsolatedProject: true, NamingPolicyVersion: "1", TemplateID: templateID,
+			StyleID: plan.Presentation.StyleID,
+		})
+		if createErr != nil {
+			return nil, createErr
+		}
+		response := asMap(created)
+		var ok bool
+		item, ok = response["project"].(project)
+		if !ok {
+			return nil, himindjsonrpc.InternalError("项目创建结果无效")
+		}
+		root = asString(response["workspace_root"])
+		projectRoot = asString(response["project_path"])
+		projectID = item.ID
+	} else {
+		if _, statErr := os.Stat(projectRoot); statErr == nil {
+			return nil, himindjsonrpc.InvalidParams("project already exists; use its project_id")
+		}
+		item = project{ID: projectID, Name: in.Name, Description: in.Description, CreatedAt: now(), Revision: 1}
 	}
-	createdAt := now()
 	creativeBrief := strings.TrimSpace(in.CreativeBrief)
 	if creativeBrief == "" {
 		creativeBrief = plan.Brief.Goal
 	}
-	item := project{
-		ID:            projectID,
-		Name:          in.Name,
-		Description:   in.Description,
-		CreativeBrief: creativeBrief,
-		Template:      templateID,
-		Style:         plan.Presentation.StyleID,
-		CreatedAt:     createdAt,
-		UpdatedAt:     createdAt,
-		Revision:      1,
-		Recipe:        recipe,
-	}
+	item.Name, item.Description = in.Name, in.Description
+	item.CreativeBrief, item.Template, item.Style = creativeBrief, templateID, plan.Presentation.StyleID
+	item.NamingPolicyVersion, item.UpdatedAt, item.Recipe = in.NamingPolicyVersion, now(), recipe
 	if err := writeJSON(filepath.Join(projectRoot, "project.json"), item); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}

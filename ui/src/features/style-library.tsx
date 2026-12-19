@@ -376,6 +376,7 @@ export function StyleLibrary({
         workspace_root: workspace,
         pack_id: selected.id,
         version: selected.version,
+        naming_policy_version: '1',
         name: name.trim() || `${selected.name} 项目`,
       });
       const projectId = result.project?.id;

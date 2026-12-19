@@ -3,8 +3,8 @@
   "id": "com.himind.media.workflow.daily-inspiration",
   "version": "0.1.8",
   "name": "每日创作灵感",
-  "description": "按创作配置采集公开内容并生成可采用的灵感候选。",
-  "release_notes": "接入热点定向生成并刷新内容灵感0.3.0依赖锁，保留每日六条目标。",
+  "description": "按创作配置采集公开内容、刷新热点探索并生成可采用的灵感候选。",
+  "release_notes": "合并每日热点探索为独立分段入口 hot_watch；保留默认每日灵感采集与归档流程。",
   "min_agent_version": "0.3.93",
   "local_requirements": {
     "platform": "windows",
@@ -15,12 +15,16 @@
   "optional_providers": [],
   "capabilities": [
     "media.inspiration.context.prepare",
-    "media.inspiration.digest.archive"
+    "media.inspiration.digest.archive",
+    "media.inspiration.trend.refresh",
+    "media-library.discovery.search",
+    "media.inspiration.trend.capture"
   ],
   "dependencies": {
     "skills": [],
     "plugins": [
-      "com.himind.media-inspiration"
+      "com.himind.media-inspiration",
+      "com.himind.media-library"
     ],
     "connectors": [],
     "runtimes": [
@@ -78,6 +82,50 @@
         "ideas_step": "IN-GENERATE"
       },
       "on_failure": "fail"
+    },
+    {
+      "id": "HOT-TOPICS",
+      "title": "刷新公开热词",
+      "kind": "capability",
+      "capability_id": "media.inspiration.trend.refresh",
+      "execution_mode": "sync",
+      "risk_level": "local_write",
+      "input": {},
+      "depends_on": [],
+      "on_failure": "fail"
+    },
+    {
+      "id": "HOT-VIDEOS",
+      "title": "探索相关视频",
+      "kind": "capability",
+      "capability_id": "media-library.discovery.search",
+      "execution_mode": "sync",
+      "risk_level": "local_write",
+      "input": {
+        "provider": "douyin",
+        "query": "input.video_query"
+      },
+      "depends_on": [
+        "HOT-TOPICS"
+      ],
+      "on_failure": "continue"
+    },
+    {
+      "id": "HOT-SAVE-VIDEOS",
+      "title": "保存视频观察快照",
+      "kind": "capability",
+      "capability_id": "media.inspiration.trend.capture",
+      "execution_mode": "sync",
+      "risk_level": "local_write",
+      "input": {
+        "kind": "video",
+        "sample_step": "HOT-VIDEOS",
+        "query": "input.video_query"
+      },
+      "depends_on": [
+        "HOT-VIDEOS"
+      ],
+      "on_failure": "fail"
     }
   ],
   "artifacts": [
@@ -130,6 +178,14 @@
         "media-inspiration-context",
         "context_id"
       ]
+    },
+    {
+      "id": "hot_watch",
+      "at_step": "HOT-TOPICS",
+      "label": "刷新热点话题与视频",
+      "requires": [
+        "video_query"
+      ]
     }
   ],
   "default_entrypoint": "collect",
@@ -150,6 +206,12 @@
       "produces": [
         "media_inspiration_digest"
       ]
+    },
+    {
+      "id": "hot_watched",
+      "at_step": "HOT-SAVE-VIDEOS",
+      "label": "热点观察快照已保存",
+      "produces": []
     }
   ]
 }

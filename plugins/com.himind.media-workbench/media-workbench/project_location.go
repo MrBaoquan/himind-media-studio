@@ -97,7 +97,7 @@ func checkProjectRoot(folder string) error {
 		if agentHome != "" && (parent == agentHome || (runtime.GOOS == "windows" && strings.EqualFold(parent, agentHome))) {
 			return fmt.Errorf("请选择 HiMind Agent 安装和数据目录之外的项目文件夹")
 		}
-		for _, marker := range []string{"plugin.json", "extensions.json", filepath.Join("src", "extension_toolchain.rs")} {
+		for _, marker := range []string{"plugin.json", "extensions.json", "skill.json", "workflow.json", filepath.Join("src", "extension_toolchain.rs")} {
 			if info, err := os.Stat(filepath.Join(parent, marker)); err == nil && !info.IsDir() {
 				return fmt.Errorf("请选择扩展开发目录之外的文件夹")
 			}

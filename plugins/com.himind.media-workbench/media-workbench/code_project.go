@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,15 +28,16 @@ import (
 // 插件不执行任意 shell，也不接受 AI 临时拼接的命令。
 
 type codeStylePack struct {
-	Schema          string  `json:"schema"`
-	ID              string  `json:"id"`
-	Version         string  `json:"version"`
-	Name            string  `json:"name"`
-	Description     string  `json:"description"`
-	Renderer        string  `json:"renderer"`
-	Entry           string  `json:"entry"`
-	VideoOut        string  `json:"video_out"`
-	DurationSeconds float64 `json:"duration_seconds"`
+	VisualInputs    []string `json:"visual_inputs,omitempty"`
+	Schema          string   `json:"schema"`
+	ID              string   `json:"id"`
+	Version         string   `json:"version"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description"`
+	Renderer        string   `json:"renderer"`
+	Entry           string   `json:"entry"`
+	VideoOut        string   `json:"video_out"`
+	DurationSeconds float64  `json:"duration_seconds"`
 	Preview         struct {
 		SheetOut  string `json:"sheet_out"`
 		StripOut  string `json:"strip_out"`
@@ -84,6 +86,7 @@ const codeDataProjectionScienceSceneStory = "creative.production.data.science-sc
 const codeDataProjectionDataStoryItems = "creative.production.data.data-story-items.v1"
 
 type codeWorkerSpec struct {
+	Inspection      string        `json:"inspection,omitempty"`
 	Kind            string        `json:"kind"`
 	WorkspaceRoot   string        `json:"workspace_root"`
 	JobPath         string        `json:"job_path"`
@@ -607,6 +610,38 @@ func sourceRootForProject(root string, item project) (string, error) {
 // hashCodeSource 只哈希会影响画面的源码与素材；out/、node_modules/ 等生成物
 // 不参与，避免一次预览就让项目和预览永久"过期"。
 func hashCodeSource(sourceRoot string) (string, error) {
+	h, e := inspectCodeSource(sourceRoot, "")
+	return h.full, e
+}
+
+type sourceSnapshot struct{ full, visual, stamp string }
+
+// Only conventional non-picture inputs get a shortcut. A pack that draws
+// audio waveforms or uses a document as input can include it explicitly.
+func visualInput(rel string, extra []string) bool {
+	name := strings.ToLower(rel)
+	for _, file := range extra {
+		p := strings.TrimSuffix(strings.ToLower(filepath.ToSlash(filepath.Clean(file))), "/")
+		if p == "." || name == p || strings.HasPrefix(name, p+"/") {
+			return true
+		}
+	}
+	switch name {
+	case "storyboard.md", "readme.md", "changelog.md", "deliver.ps1", "review-final.ps1", "prepare_audio.py":
+		return false
+	}
+	if strings.HasPrefix(name, "audio/") {
+		switch filepath.Ext(name) {
+		case ".mp3", ".aac", ".m4a", ".wav", ".ogg", ".flac", ".opus":
+			return false
+		}
+	}
+	return true
+}
+
+// A stamp is a read-only context shortcut. Sync and render always read the bytes.
+func inspectCodeSource(sourceRoot, cachedStamp string) (sourceSnapshot, error) {
+	stamp := sha256.New()
 	files := make([]string, 0, 128)
 	err := filepath.Walk(sourceRoot, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
@@ -633,24 +668,66 @@ func hashCodeSource(sourceRoot string) (string, error) {
 			return nil
 		}
 		files = append(files, rel)
+		fmt.Fprintf(stamp, "%s\x00%d\x00%d\x00", rel, info.Size(), info.ModTime().UnixNano())
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return sourceSnapshot{}, err
 	}
+	result := sourceSnapshot{stamp: hex.EncodeToString(stamp.Sum(nil))}
+	if cachedStamp == result.stamp {
+		return result, nil
+	}
+	var pack codeStylePack
+	_ = readJSON(filepath.Join(sourceRoot, "style-pack.json"), &pack)
 	sort.Strings(files)
+	visual := sha256.New()
 	hash := sha256.New()
 	for _, rel := range files {
-		content, err := os.ReadFile(filepath.Join(sourceRoot, filepath.FromSlash(rel)))
+		f, err := os.Open(filepath.Join(sourceRoot, filepath.FromSlash(rel)))
 		if err != nil {
-			return "", err
+			return sourceSnapshot{}, err
 		}
-		_, _ = hash.Write([]byte(rel))
-		_, _ = hash.Write([]byte{0})
-		_, _ = hash.Write(content)
-		_, _ = hash.Write([]byte{0})
+		var w io.Writer = hash
+		if visualInput(rel, pack.VisualInputs) {
+			w = io.MultiWriter(hash, visual)
+		}
+		_, _ = io.WriteString(w, rel+"\x00")
+		_, err = io.Copy(w, f)
+		f.Close()
+		if err != nil {
+			return sourceSnapshot{}, err
+		}
+		_, _ = w.Write([]byte{0})
 	}
-	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
+	result.full = "sha256:" + hex.EncodeToString(hash.Sum(nil))
+	result.visual = "sha256:" + hex.EncodeToString(visual.Sum(nil))
+	return result, nil
+}
+
+// Carry forward only picture checks that were current before the edit.
+// Render provenance and whole-project confirmations keep the full digest.
+func syncSourceSnapshot(item *project, current sourceSnapshot) (changed, pictureChanged bool) {
+	old := item.SourceHash
+	changed = current.full != old
+	pictureChanged = changed && (item.VisualHash == "" || item.VisualHash != current.visual)
+	if changed {
+		item.Revision++
+		if pictureChanged {
+			item.PreviewStatus = "stale"
+			item.DeterminismStatus = "stale"
+			item.DeterminismHash = ""
+		} else {
+			if item.PreviewStatus == "ready" && item.PreviewHash == old {
+				item.PreviewHash = current.full
+			}
+			if item.DeterminismStatus == "passed" && item.DeterminismHash == old {
+				item.DeterminismHash = current.full
+			}
+		}
+	}
+	item.SourceHash, item.VisualHash, item.SourceStamp = current.full, current.visual, current.stamp
+	return
 }
 
 func projectImport(in requestInput) (any, *himindjsonrpc.Error) {
@@ -693,6 +770,15 @@ func projectImport(in requestInput) (any, *himindjsonrpc.Error) {
 	if name == "" {
 		name = firstNonEmpty(pack.Name, filepath.Base(sourceRoot))
 	}
+	if in.NamingPolicyVersion != "" && in.NamingPolicyVersion != "1" {
+		return nil, himindjsonrpc.InvalidParams("不支持此项目命名规则版本")
+	}
+	if in.NamingPolicyVersion == "1" {
+		name, err = normalizeProjectName(name)
+		if err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
+	}
 	id := projectIDForName(name)
 	projectRoot := filepath.Join(root, metadataDir, projectDir, id)
 	if _, statErr := os.Stat(projectRoot); statErr == nil {
@@ -702,16 +788,18 @@ func projectImport(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 		return nil, himindjsonrpc.InvalidParams("project already exists; choose another name")
 	}
-	hash, err := hashCodeSource(sourceRoot)
+	source, err := inspectCodeSource(sourceRoot, "")
 	if err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
+	hash := source.full
 	nowValue := now()
 	item := project{
 		ID: id, Name: name, Description: in.Description, CreativeBrief: strings.TrimSpace(in.CreativeBrief),
-		Mode: "code", Renderer: "browser-code", StylePack: styleID, StyleVersion: styleVersion,
+		NamingPolicyVersion: in.NamingPolicyVersion,
+		Mode:                "code", Renderer: "browser-code", StylePack: styleID, StyleVersion: styleVersion,
 		SourceDir: sourceDirRel, Entry: filepath.ToSlash(entry),
-		SourceHash: hash, PreviewStatus: "not_generated", VideoOut: pack.VideoOut, DurationSeconds: pack.DurationSeconds,
+		SourceHash: hash, VisualHash: source.visual, SourceStamp: source.stamp, PreviewStatus: "not_generated", VideoOut: pack.VideoOut, DurationSeconds: pack.DurationSeconds,
 		SheetOut: pack.Preview.SheetOut, StripOut: pack.Preview.StripOut, StillsOut: pack.Preview.StillsOut,
 		CreatedAt: nowValue, UpdatedAt: nowValue, Revision: 1,
 	}
@@ -746,17 +834,14 @@ func projectSync(in requestInput) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	hash, err := hashCodeSource(sourceRoot)
+	source, err := inspectCodeSource(sourceRoot, "")
 	if err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
-	changed := hash != item.SourceHash
-	if changed {
-		item.SourceHash = hash
-		item.Revision++
-		item.PreviewStatus = "stale"
-		item.DeterminismStatus = "stale"
-		item.DeterminismHash = ""
+	hash := source.full
+	previousStamp := item.SourceStamp
+	changed, pictureChanged := syncSourceSnapshot(&item, source)
+	if changed || previousStamp != item.SourceStamp {
 		item.UpdatedAt = now()
 		if err := writeJSON(filepath.Join(root, metadataDir, projectDir, item.ID, "project.json"), item); err != nil {
 			return nil, himindjsonrpc.InternalError(err.Error())
@@ -765,9 +850,9 @@ func projectSync(in requestInput) (any, *himindjsonrpc.Error) {
 	storyboard := filepath.Join(sourceRoot, "STORYBOARD.md")
 	storyboardExists := fileExists(storyboard)
 	return map[string]any{
-		"project": item, "changed": changed, "source_hash": hash,
+		"project": item, "changed": changed, "visual_changed": pictureChanged, "source_hash": hash,
 		"storyboard_exists": storyboardExists, "preview_status": item.PreviewStatus,
-		"next": []string{"源码变化后调用 preview.review 重新生成审查图"},
+		"next": []string{"画面输入变化时调用 preview.review 重新生成审查图"},
 	}, nil
 }
 
@@ -781,20 +866,28 @@ func projectContext(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
 	item.WorkspaceRoot = root
+	artifacts := previewArtifactList(root, item.ID)
 	contextPayload := map[string]any{
 		"project":        item,
 		"mode":           projectMode(item),
 		"workspace_root": root,
 		"jobs":           projectJobs(root, item.ID),
-		"artifacts":      projectArtifacts(root, item.ID),
-		"latest_video":   latestArtifact(projectArtifacts(root, item.ID), "video/"),
-		"latest_preview": latestArtifact(projectArtifacts(root, item.ID), "preview/"),
+		"artifacts":      artifacts,
+		"latest_video":   latestArtifact(artifacts, "video/"),
+		"latest_preview": latestArtifact(artifacts, "preview/"),
 	}
 	if projectMode(item) == "code" {
 		if sourceRoot, sourceErr := sourceRootForProject(root, item); sourceErr == nil {
 			contextPayload["source_path"] = sourceRoot
 			contextPayload["storyboard"] = readTextExcerpt(filepath.Join(sourceRoot, "STORYBOARD.md"), 6000)
-			if hash, hashErr := hashCodeSource(sourceRoot); hashErr == nil {
+			if source, hashErr := inspectCodeSource(sourceRoot, item.SourceStamp); hashErr == nil {
+				hash := source.full
+				if hash == "" {
+					hash = item.SourceHash
+					contextPayload["source_check"] = "metadata"
+				} else {
+					contextPayload["source_check"] = "content"
+				}
 				contextPayload["current_source_hash"] = hash
 				contextPayload["source_in_sync"] = hash == item.SourceHash
 			}
@@ -806,6 +899,45 @@ func projectContext(in requestInput) (any, *himindjsonrpc.Error) {
 		if entry["status"] == "open" {
 			pendingFeedback = append(pendingFeedback, entry)
 		}
+	}
+	doc, docErr := loadCreativeCopilotTimeline(root, &item)
+	if docErr != nil {
+		return nil, himindjsonrpc.InternalError(docErr.Error())
+	}
+	h, hErr := reviewHandoff(root, item, doc, asString(contextPayload["current_source_hash"]))
+	if hErr != nil {
+		return nil, himindjsonrpc.InternalError(hErr.Error())
+	}
+	contextPayload["continuity"] = h
+	references := make(map[string]artifact)
+	for _, p := range h.Confirmations {
+		if p.Sample == "" || p.SampleHash == "" {
+			continue
+		}
+		if a, _, err := findArtifactRecord(root, "", p.Sample); err == nil && a.Ready && a.SHA256 == p.SampleHash && strings.HasPrefix(a.Kind, "video/") {
+			references[a.ID] = a
+		}
+	}
+	contextPayload["references"] = references
+	fingerprints := map[string]string{}
+	if aa, ok := contextPayload["artifacts"].([]artifact); ok {
+		for _, a := range aa {
+			if k := reviewFingerprint(a); k != "" {
+				fingerprints[a.ID] = k
+			}
+		}
+	}
+	contextPayload["review_keys"] = fingerprints
+	if jobs, ok := contextPayload["jobs"].([]job); ok {
+		for i, j := range jobs {
+			if j.Adapter == "artifact-inspection" && (j.Status == "queued" || j.Status == "quality") && !inspectionLive(j) {
+				jobs[i].Status = "failed"
+				jobs[i].Message = "检查进程中断，可对原文件复检"
+			}
+		}
+	}
+	if doc != nil {
+		contextPayload["tracks"] = doc.Tracks
 	}
 	contextPayload["feedback"] = feedbackItems
 	contextPayload["pending_feedback"] = pendingFeedback
@@ -854,15 +986,12 @@ func previewReview(in requestInput) (any, *himindjsonrpc.Error) {
 	if err := ensureCodeDependencies(sourceRoot); err != nil {
 		return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("code_dependencies_missing", "runtime", err.Error(), "在代码项目目录运行 npm install")}, "retryable": true}, nil
 	}
-	hash, err := hashCodeSource(sourceRoot)
+	source, err := inspectCodeSource(sourceRoot, "")
 	if err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
-	if hash != item.SourceHash {
-		item.SourceHash = hash
-		item.Revision++
-		item.PreviewStatus = "stale"
-	}
+	hash := source.full
+	syncSourceSnapshot(&item, source)
 	kind := strings.ToLower(strings.TrimSpace(in.ReviewKind))
 	if kind == "" {
 		kind = "sheet"
@@ -1046,9 +1175,17 @@ func qualityCheckCode(root string, item project) (any, *himindjsonrpc.Error) {
 	if err != nil {
 		return map[string]any{"passed": false, "checks": []map[string]any{}, "issues": []map[string]any{issue("code_source_missing", "project", err.Error(), "检查 source_dir")}, "project_id": item.ID}, nil
 	}
-	hash, _ := hashCodeSource(sourceRoot)
-	previews := filterArtifacts(projectArtifacts(root, item.ID), "preview/")
-	videos := filterArtifacts(projectArtifacts(root, item.ID), "video/")
+	source, sourceErr := inspectCodeSource(sourceRoot, "")
+	if sourceErr != nil {
+		return nil, himindjsonrpc.InvalidParams(sourceErr.Error())
+	}
+	hash := source.full
+	if source.visual == item.VisualHash {
+		syncSourceSnapshot(&item, source)
+	}
+	artifacts := projectArtifacts(root, item.ID)
+	previews := filterArtifacts(artifacts, "preview/")
+	videos := filterArtifacts(artifacts, "video/")
 	storyboard := fileExists(filepath.Join(sourceRoot, "STORYBOARD.md"))
 	entry := fileExists(filepath.Join(sourceRoot, filepath.FromSlash(item.Entry)))
 	checks := []map[string]any{
@@ -1060,7 +1197,7 @@ func qualityCheckCode(root string, item project) (any, *himindjsonrpc.Error) {
 		{"id": "determinism", "passed": item.DeterminismStatus == "passed" && item.DeterminismHash == hash},
 		{"id": "video", "passed": len(videos) > 0, "optional": true},
 	}
-	issues := []map[string]any{}
+	issues := append([]map[string]any{}, codePreflight(root, sourceRoot, item, requestInput{}, hash)...)
 	if !entry {
 		issues = append(issues, issue("code_entry_missing", "project", "入口文件不存在", "检查 entry 与 source_dir"))
 	}
@@ -1085,9 +1222,16 @@ func startCodeRender(root string, item project, in requestInput) (any, *himindjs
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
 	}
-	hash, err := hashCodeSource(sourceRoot)
+	source, err := inspectCodeSource(sourceRoot, "")
 	if err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
+	}
+	hash := source.full
+	if source.visual == item.VisualHash {
+		syncSourceSnapshot(&item, source)
+	}
+	if blockers := codePreflight(root, sourceRoot, item, in, hash); len(blockers) > 0 {
+		return map[string]any{"state": "blocked", "blockers": blockers}, nil
 	}
 	if item.PreviewStatus != "ready" || item.PreviewHash == "" || item.PreviewHash != hash {
 		return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("code_preview_required", "preview", "最终渲染前必须先完成并审查最新预览", "调用 preview.review 后重试")}, "retryable": true}, nil
@@ -1136,7 +1280,7 @@ func startCodeRender(root string, item project, in requestInput) (any, *himindjs
 	}
 	pack, _ := readCodeStylePack(sourceRoot)
 	workers := effectiveWorkerCount(in.Workers, pack.Runtime.MaxWorkers)
-	spec := codeWorkerSpec{Kind: "browser-code", WorkspaceRoot: root, JobPath: jobPath, ProjectID: item.ID, SourceDir: item.SourceDir, Entry: item.Entry, ArtifactID: artifactID, ArtifactPath: artifactPath, Workers: workers, DurationSeconds: item.DurationSeconds, Chrome: chrome, AudioPath: in.AudioPath, WebCopy: pack.Delivery.Web, WebWidth: pack.Delivery.WebWidth, WebCRF: pack.Delivery.WebCRF, MaxMasterMB: pack.Delivery.MaxMasterMB, Lineage: browserCodeRenderLineage(item, hash)}
+	spec := codeWorkerSpec{Inspection: inspectionMode(in.Inspection), Kind: "browser-code", WorkspaceRoot: root, JobPath: jobPath, ProjectID: item.ID, SourceDir: item.SourceDir, Entry: item.Entry, ArtifactID: artifactID, ArtifactPath: artifactPath, Workers: workers, DurationSeconds: item.DurationSeconds, Chrome: chrome, AudioPath: in.AudioPath, WebCopy: pack.Delivery.Web, WebWidth: pack.Delivery.WebWidth, WebCRF: pack.Delivery.WebCRF, MaxMasterMB: pack.Delivery.MaxMasterMB, Lineage: browserCodeRenderLineage(item, hash)}
 	specPath := filepath.Join(jobRoot, jobID+".worker.json")
 	if err := writeJSON(specPath, spec); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
@@ -1292,14 +1436,23 @@ func runCodeWorker(specPath string) error {
 		}
 	}
 	update("quality", 95, "正在执行视觉 QA")
-	qualityValue, qualityErr := qualityVisual(requestInput{WorkspaceRoot: spec.WorkspaceRoot, ProjectID: spec.ProjectID, VideoPath: spec.ArtifactPath})
+	qualityValue, qualityErr := qualityVisual(requestInput{Inspection: spec.Inspection, WorkspaceRoot: spec.WorkspaceRoot, ProjectID: spec.ProjectID, VideoPath: spec.ArtifactPath})
 	if qualityErr != nil {
 		jobItem.QualityStatus = "error"
 		jobItem.QualityReport = map[string]any{"ok": false, "error": qualityErr.Message}
-		message += "；视觉 QA 失败"
+		message += "；检查未完成，可对原件复检"
 	} else if report, ok := qualityValue.(visualReport); ok {
 		applyVisualQuality(&jobItem, report)
+		if spec.Inspection == "direct" && report.OK {
+			jobItem.QualityStatus = "preflight"
+			message += "；仅文件预检"
+		}
+		if spec.Inspection == "standard" && report.OK {
+			jobItem.QualityStatus = "sampled"
+			message += "；抽样检查完成"
+		}
 		switch jobItem.QualityStatus {
+		case "preflight", "sampled":
 		case "passed":
 			message += "；视觉 QA 通过"
 		case "warning":
@@ -1378,6 +1531,9 @@ func runRenderJob(specPath string) error {
 		Kind string `json:"kind"`
 	}
 	_ = readJSON(specPath, &head)
+	if head.Kind == "artifact-inspection" {
+		return runInspection(specPath)
+	}
 	if head.Kind == "timeline-ffmpeg" {
 		return runTimelineWorker(specPath)
 	}
@@ -1589,6 +1745,7 @@ func projectDataWrite(in requestInput) (any, *himindjsonrpc.Error) {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	item.SourceHash = hash
+	item.VisualHash, item.SourceStamp = "", ""
 	item.DurationSeconds = renderDuration
 	item.PreviewStatus = "stale"
 	item.DeterminismStatus = "stale"

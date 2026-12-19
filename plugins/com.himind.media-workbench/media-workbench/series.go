@@ -78,12 +78,13 @@ func seriesGenerateCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 		itemPreview := previewEnabled
 		result, rpcErr := generateRun(requestInput{
-			WorkspaceRoot: root,
-			Name:          previewItems[index].ProjectName,
-			CreativeBrief: plan.Brief.Goal,
-			Plan:          planMap,
-			Data:          item.Data,
-			Preview:       &itemPreview,
+			WorkspaceRoot:       root,
+			Name:                projectNameWithSuffix(previewItems[index].ProjectName, fmt.Sprintf("%02d", index+1)),
+			NamingPolicyVersion: "1",
+			CreativeBrief:       plan.Brief.Goal,
+			Plan:                planMap,
+			Data:                item.Data,
+			Preview:             &itemPreview,
 		})
 		if rpcErr != nil {
 			failures = append(failures, map[string]any{"name": item.Name, "error": rpcErr.Message})

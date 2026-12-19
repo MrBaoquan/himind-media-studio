@@ -421,18 +421,24 @@ func creativeMaterialize(in requestInput) (any, *himindjsonrpc.Error) {
 			mode = "template"
 		}
 	}
+	if in.NamingPolicyVersion != "" && in.NamingPolicyVersion != "1" {
+		return nil, himindjsonrpc.InvalidParams("不支持此项目命名规则版本")
+	}
 	name := firstNonEmpty(in.Name, item.Title)
+	if in.NamingPolicyVersion == "1" {
+		name = projectNameFromTitle(name)
+	}
 	switch mode {
 	case "code":
-		return materializeCreativeCode(root, item, name)
+		return materializeCreativeCode(root, item, name, in.NamingPolicyVersion)
 	case "template":
-		return materializeCreativeTemplate(root, item, name)
+		return materializeCreativeTemplate(root, item, name, in.NamingPolicyVersion)
 	default:
 		return map[string]any{"state": "blocked", "blockers": []map[string]any{issue("CREATIVE_MODE_INVALID", "production", "production.mode 必须是 code 或 template", "修复 production.mode")}, "retryable": true}, nil
 	}
 }
 
-func materializeCreativeCode(root string, item creativePackage, name string) (any, *himindjsonrpc.Error) {
+func materializeCreativeCode(root string, item creativePackage, name, namingPolicyVersion string) (any, *himindjsonrpc.Error) {
 	packID := strings.TrimSpace(asString(item.Production["style_pack"]))
 	version := strings.TrimSpace(asString(item.Production["style_version"]))
 	if packID == "" {
@@ -474,9 +480,13 @@ func materializeCreativeCode(root string, item creativePackage, name string) (an
 	} else if len(data) == 0 {
 		data = map[string]any{"title": item.Title, "source": asString(asMap(item.Brief)["source"]), "scenes": item.Storyboard["shots"]}
 	}
+	targetDir := projectIDForName(name)
+	if namingPolicyVersion == "1" {
+		targetDir = projectFolderName(name)
+	}
 	scaffold, rpcErr := stylePackScaffold(requestInput{
-		WorkspaceRoot: root, PackID: packID, Version: version, Name: name,
-		TargetDir: projectIDForName(name), Description: item.Title,
+		WorkspaceRoot: root, PackID: packID, Version: version, Name: name, NamingPolicyVersion: namingPolicyVersion,
+		TargetDir: targetDir, Description: item.Title,
 		CreativeBrief: creativeBriefMarkdown(item),
 	})
 	if rpcErr != nil {
@@ -521,11 +531,11 @@ func materializeCreativeCode(root string, item creativePackage, name string) (an
 	}, nil
 }
 
-func materializeCreativeTemplate(root string, item creativePackage, name string) (any, *himindjsonrpc.Error) {
+func materializeCreativeTemplate(root string, item creativePackage, name, namingPolicyVersion string) (any, *himindjsonrpc.Error) {
 	plan := creativeToPlan(item)
 	preview := false
 	result, rpcErr := generateRun(requestInput{
-		WorkspaceRoot: root, Name: name, Plan: plan,
+		WorkspaceRoot: root, Name: name, NamingPolicyVersion: namingPolicyVersion, Plan: plan,
 		Data: asMap(item.Production["data"]), Preview: &preview,
 		CreativeBrief: creativeBriefMarkdown(item),
 	})
@@ -540,7 +550,8 @@ func materializeCreativeTemplate(root string, item creativePackage, name string)
 	if !ok {
 		return nil, himindjsonrpc.InternalError("generate.run did not return a project")
 	}
-	updated, err := loadProject(root, projectItem.ID)
+	projectRoot := firstNonEmpty(asString(payload["workspace_root"]), root)
+	updated, err := loadProject(projectRoot, projectItem.ID)
 	if err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
@@ -551,7 +562,7 @@ func materializeCreativeTemplate(root string, item creativePackage, name string)
 	updated.SourceCreativeID = item.ID
 	updated.SourceCreativeRevision = item.Revision
 	updated.SourceCreativeHash = creativeHash
-	if err := writeJSON(filepath.Join(root, metadataDir, projectDir, updated.ID, "project.json"), updated); err != nil {
+	if err := writeJSON(filepath.Join(projectRoot, metadataDir, projectDir, updated.ID, "project.json"), updated); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
 	item.Status = "materialized"
@@ -559,7 +570,7 @@ func materializeCreativeTemplate(root string, item creativePackage, name string)
 	if err := writeCreative(root, &item); err != nil {
 		return nil, himindjsonrpc.InternalError(err.Error())
 	}
-	return map[string]any{"state": "materialized", "creative": item, "project": updated, "plan": plan, "next": "调用 preview.start 或 preview.player"}, nil
+	return map[string]any{"state": "materialized", "creative": item, "project": updated, "workspace_root": projectRoot, "plan": plan, "next": "调用 preview.start 或 preview.player"}, nil
 }
 
 func creativeToPlan(item creativePackage) map[string]any {

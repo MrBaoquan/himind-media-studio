@@ -101,3 +101,25 @@ func agentTTSProviders() ([]map[string]any, error) {
 	}
 	return result, nil
 }
+
+func agentVoiceList(serviceID string, input map[string]any) (map[string]any, error) {
+	request := map[string]any{
+		"service":     "custom:" + strings.TrimSpace(serviceID),
+		"query":       strings.TrimSpace(asString(input["query"])),
+		"language":    strings.TrimSpace(asString(input["language"])),
+		"tag":         strings.TrimSpace(asString(input["tag"])),
+		"self_only":   true,
+		"page_size":   50,
+		"page_number": 1,
+	}
+	if value := numberFloat(input["page_size"]); value > 0 {
+		request["page_size"] = int(value)
+	}
+	if value := numberFloat(input["page_number"]); value > 0 {
+		request["page_number"] = int(value)
+	}
+	if value, ok := input["self_only"].(bool); ok {
+		request["self_only"] = value
+	}
+	return invokeHostCapability("media.audio.voice.list", request)
+}

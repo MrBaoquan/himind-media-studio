@@ -25,6 +25,7 @@ type visualCheck struct {
 }
 
 type visualReport struct {
+	Evidence  []reviewFrame    `json:"evidence,omitempty"`
 	OK        bool             `json:"ok"`
 	ProjectID string           `json:"project_id,omitempty"`
 	VideoPath string           `json:"video_path,omitempty"`
@@ -77,7 +78,7 @@ func qualityVisual(in requestInput) (any, *himindjsonrpc.Error) {
 	if pathErr != nil {
 		return nil, himindjsonrpc.InvalidParams("video_path: " + pathErr.Error())
 	}
-	probe, probeErr := probeVisualMedia(path)
+	probe, probeErr := probeVideoHeader(path)
 	if probeErr != nil {
 		return nil, himindjsonrpc.InvalidParams("probe video: " + probeErr.Error())
 	}
@@ -94,15 +95,45 @@ func qualityVisual(in requestInput) (any, *himindjsonrpc.Error) {
 		},
 		Checks: make([]visualCheck, 0, 8),
 	}
-	report.Checks = append(report.Checks, visualCheck{
-		ID: "frames", Status: statusFor(probe.Frames > 0 && probe.FPS > 0), Level: "error",
-		Detail: fmt.Sprintf("%d 帧 / %.3f fps / %.3fs", probe.Frames, probe.FPS, probe.Duration),
-	})
-	if !(probe.Frames > 0 && probe.FPS > 0) {
-		report.Findings = append(report.Findings, issue("VISUAL_FRAMES", "output", "视频帧数或 fps 无效", "检查渲染参数与输出文件"))
+	mode := inspectionMode(in.Inspection)
+	report.Metrics["inspection"] = mode
+	if probe.Width <= 0 || probe.Height <= 0 || probe.FPS <= 0 || probe.Duration <= 0 {
+		return nil, himindjsonrpc.InvalidParams("QA_HEADER 视频尺寸、时长或帧率无效")
 	}
-
-	blackOutput, blackErr := runMediaFilter(path, "blackdetect=d=0.2:pix_th=0.10")
+	if mode == "direct" {
+		report.OK = true
+		report.Checks = []visualCheck{{ID: "metadata", Status: "passed", Detail: "已读取文件头，未执行内容检查"}}
+		report.Warnings = []string{"仅预检，未执行全片质检"}
+		return report, nil
+	}
+	var moments []reviewFrame
+	var blackOutput string
+	var blackErr error
+	if mode == "deep" {
+		blackOutput, probe.Frames, blackErr = inspectStream(in, path, probe)
+		if blackErr != nil {
+			return nil, himindjsonrpc.InternalError(blackErr.Error())
+		}
+		moments = detectorFrames(blackOutput, 0)
+		report.Metrics["frames"] = probe.Frames
+		report.Checks = append(report.Checks, visualCheck{ID: "frames", Status: "passed", Level: "error", Detail: fmt.Sprintf("%d 帧 / %.3f fps / %.3fs", probe.Frames, probe.FPS, probe.Duration)})
+	} else {
+		report.Checks = append(report.Checks, visualCheck{ID: "frames", Status: "skipped", Detail: "标准检查仅采样"})
+		for _, at := range relativeSampleTimes(probe.Duration) {
+			ctx, cancel := context.WithTimeout(timelineRenderContext(in), 45*time.Second)
+			cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-hide_banner", "-ss", fmt.Sprintf("%.3f", at), "-i", path, "-t", "3", "-an", "-vf", "blackdetect=d=0.2:pix_th=0.10,freezedetect=n=0.002:d=1.5", "-f", "null", "-")
+			data, err := cmd.CombinedOutput()
+			cancel()
+			if err != nil {
+				return nil, himindjsonrpc.InternalError("QA_SAMPLE " + conciseProcessOutput(data, err))
+			}
+			moments = append(moments, detectorFrames(string(data), at)...)
+			blackOutput += string(data)
+		}
+		report.Warnings = append(report.Warnings, "标准检查只抽查三个时段，未完整计帧")
+	}
+	report.Metrics["events"] = detectorStamp.FindAllString(blackOutput, 50)
+	report.Evidence = attachDetectorFrames(timelineRenderContext(in), path, moments)
 	blackEvents := countDetectorEvents(blackOutput, "black_start")
 	if blackErr != nil {
 		report.Checks = append(report.Checks, visualCheck{ID: "black_frames", Status: "failed", Level: "error", Detail: blackErr.Error()})
@@ -117,7 +148,7 @@ func qualityVisual(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 	}
 
-	freezeOutput, freezeErr := runMediaFilter(path, "freezedetect=n=0.002:d=1.5")
+	freezeOutput, freezeErr := blackOutput, blackErr
 	freezeEvents := countDetectorEvents(freezeOutput, "freeze_start")
 	if freezeErr != nil {
 		report.Checks = append(report.Checks, visualCheck{ID: "freeze", Status: "warning", Level: "warn", Detail: "freeze 检测失败: " + freezeErr.Error()})
@@ -136,15 +167,25 @@ func qualityVisual(in requestInput) (any, *himindjsonrpc.Error) {
 	worstRun := 0
 	worstLevels := 0
 	bandingOK := true
+	severe, sampleFailed := false, false
 	for _, sampleTime := range times {
-		img, frameErr := decodeVideoFrame(path, sampleTime)
+		if err := timelineRenderContext(in).Err(); err != nil {
+			return nil, himindjsonrpc.InternalError(err.Error())
+		}
+		img, frameErr := decodeVideoFrameContext(timelineRenderContext(in), path, sampleTime)
 		if frameErr != nil {
+			sampleFailed = true
 			bandingOK = false
 			report.Findings = append(report.Findings, issue("VISUAL_BANDING_SAMPLE", "output", fmt.Sprintf("%.2fs 抽帧失败: %v", sampleTime, frameErr), "检查 ffmpeg 与视频文件"))
 			continue
 		}
 		banding := analyzeBanding(img, in.MaxRunRatio, in.MinLevels)
+		var affected []string
 		for _, line := range banding.Lines {
+			severe = severe || line.Severe
+			if !line.OK {
+				affected = append(affected, line.Label)
+			}
 			if line.MaxRunPX > worstRun {
 				worstRun = line.MaxRunPX
 			}
@@ -153,6 +194,9 @@ func qualityVisual(in requestInput) (any, *himindjsonrpc.Error) {
 			}
 		}
 		if !banding.OK {
+			if len(report.Evidence) < 6 {
+				report.Evidence = append(report.Evidence, reviewFrame{Kind: "平坦段", Seconds: sampleTime, Region: strings.Join(affected, "、"), Thumbnail: reviewThumbnail(img)})
+			}
 			bandingOK = false
 		}
 	}
@@ -163,13 +207,11 @@ func qualityVisual(in requestInput) (any, *himindjsonrpc.Error) {
 	if ratio <= 0 || ratio > 1 {
 		ratio = 0.08
 	}
-	minLevels := in.MinLevels
-	if minLevels <= 0 {
-		minLevels = 12
-	}
 	maxRunLimit := int(math.Max(24, math.Round(float64(probe.Width)*ratio)))
 	bandingGate := bandingGateForProject(root, in.ProjectID)
-	severe := worstLevels < minLevels && worstRun > maxRunLimit*2
+	if sampleFailed {
+		report.Checks = append(report.Checks, visualCheck{ID: "sample_decode", Level: "error", Status: "failed", Detail: "抽帧失败，请检查文件或重试"})
+	}
 	bandingStatus := "passed"
 	bandingLevel := "error"
 	if !bandingGate {
@@ -182,11 +224,18 @@ func qualityVisual(in requestInput) (any, *himindjsonrpc.Error) {
 		} else {
 			bandingStatus = "warning"
 			bandingLevel = "warn"
-			report.Warnings = append(report.Warnings, fmt.Sprintf("检测到轻微平坦段 %dpx（阈值 %dpx），未达到严重色带阈值，请人工复核", worstRun, maxRunLimit))
+			report.Warnings = append(report.Warnings, fmt.Sprintf("平坦段 %dpx（阈值 %dpx），标志、地图或纯色底可忽略", worstRun, maxRunLimit))
 		}
 	}
 	bandingDetail := fmt.Sprintf("采样 %d 帧；最小亮度级数 %d；最大平坦段 %dpx（阈值 %dpx）", len(times), worstLevels, worstRun, maxRunLimit)
 	if !bandingGate {
+		filtered := report.Evidence[:0]
+		for _, ev := range report.Evidence {
+			if ev.Kind != "平坦段" {
+				filtered = append(filtered, ev)
+			}
+		}
+		report.Evidence = filtered
 		bandingDetail = "Style Pack 声明 banding_gate=false（平面风格）；仅记录平坦段指标"
 	}
 	report.Checks = append(report.Checks, visualCheck{
@@ -197,7 +246,7 @@ func qualityVisual(in requestInput) (any, *himindjsonrpc.Error) {
 	if !probe.HasAudio {
 		report.Checks = append(report.Checks, visualCheck{ID: "audio_loudness", Status: "skipped", Detail: "视频没有音频轨"})
 	} else {
-		loudnessOutput, loudnessErr := runLoudness(path)
+		loudnessOutput, loudnessErr := runLoudnessContext(timelineRenderContext(in), path)
 		if loudnessErr != nil {
 			report.Checks = append(report.Checks, visualCheck{ID: "audio_loudness", Status: "warning", Level: "warn", Detail: loudnessErr.Error()})
 			report.Warnings = append(report.Warnings, "音频响度检测失败: "+loudnessErr.Error())
@@ -279,6 +328,9 @@ func recordVisualQualityArtifact(root, projectID, artifactID, expectedSHA256 str
 	item.QualityReport["artifact_path"] = workspaceRelativePath(root, item.Path)
 	item.QualityReport["artifact_sha256"] = actualSHA256
 	item.QualityReport["checked_at"] = now()
+	if info, e := os.Stat(item.Path); e == nil {
+		item.FileModified = mediaModified(info)
+	}
 	if err := writeArtifactRecord(metadataPath, item); err != nil {
 		return artifact{}, himindjsonrpc.InternalError(err.Error())
 	}
@@ -310,13 +362,38 @@ func qualityArtifactRecord(in requestInput) (any, *himindjsonrpc.Error) {
 	if metadataPath == "" {
 		return nil, himindjsonrpc.InvalidParams("artifact not found: " + artifactID)
 	}
-	qualityValue, qualityErr := qualityVisual(requestInput{WorkspaceRoot: root, ProjectID: projectID, VideoPath: item.Path, Times: in.Times})
+	if !item.Ready || !strings.HasPrefix(item.Kind, "video/") || !strings.EqualFold(item.SHA256, expectedSHA256) {
+		return nil, himindjsonrpc.InvalidParams("请选用已登记的同一版视频")
+	}
+	in.ImagePath = ""
+	if in.Background {
+		return queueInspection(root, in, item)
+	}
+	if inspectionMode(in.Inspection) == "deep" {
+		if err := verifyArtifactDigest(item.Path, expectedSHA256); err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
+	} else {
+		info, err := os.Stat(item.Path)
+		if err != nil || !info.Mode().IsRegular() || item.Size > 0 && item.Size != info.Size() {
+			return nil, himindjsonrpc.InvalidParams("原件缺失或大小已变化，请更新登记")
+		}
+		item = previewArtifact(item)
+	}
+	in.VideoPath = item.Path
+	qualityValue, qualityErr := qualityVisual(in)
 	if qualityErr != nil {
 		return nil, qualityErr
 	}
 	report, ok := qualityValue.(visualReport)
 	if !ok {
 		return nil, himindjsonrpc.InternalError("quality returned an unexpected result")
+	}
+	if timelineRenderContext(in).Err() != nil {
+		return nil, himindjsonrpc.InternalError("检查已取消")
+	}
+	if inspectionMode(in.Inspection) != "deep" {
+		return map[string]any{"state": "preview", "artifact": item, "quality": report}, nil
 	}
 	recorded, recordErr := recordVisualQualityArtifact(root, projectID, artifactID, expectedSHA256, report)
 	if recordErr != nil {
@@ -337,6 +414,7 @@ func applyVisualQuality(item *job, report visualReport) {
 		"checks":   report.Checks,
 		"findings": report.Findings,
 		"warnings": report.Warnings,
+		"evidence": report.Evidence,
 	}
 }
 
@@ -375,24 +453,54 @@ func qualityVisualImage(path string, in requestInput) any {
 			{ID: "audio_loudness", Status: "skipped", Detail: "图片输入无音频"},
 		},
 	}
-	report.OK = banding.OK
+	report.OK = true
 	if !banding.OK {
-		report.Findings = banding.Findings
+		severe := false
+		for _, line := range banding.Lines {
+			severe = severe || line.Severe
+		}
+		if !bandingGateForProject(in.WorkspaceRoot, in.ProjectID) {
+			report.Checks[1].Status = "skipped"
+			report.Checks[1].Level = "warn"
+		} else if severe {
+			report.OK = false
+			report.Findings = banding.Findings
+		} else {
+			report.Checks[1].Status = "warning"
+			report.Checks[1].Level = "warn"
+			report.Warnings = []string{"检测到平坦色块，标志、地图或纯色底可忽略"}
+		}
 	}
 	return report
 }
 
 func probeVisualMedia(path string) (visualMediaProbe, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	p, e := probeVideoHeader(path)
+	if e != nil {
+		return p, e
+	}
+	if p.Frames <= 0 {
+		_, p.Frames, e = inspectStream(requestInput{}, path, p)
+	}
+	return p, e
+}
+func probeVideoHeader(path string) (visualMediaProbe, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, "ffprobe",
-		"-v", "error", "-count_frames",
-		"-show_entries", "stream=codec_type,width,height,avg_frame_rate,nb_read_frames",
+		"-v", "error",
+		"-show_entries", "stream=codec_type,width,height,avg_frame_rate,nb_frames",
 		"-show_entries", "format=duration",
 		"-of", "json", path,
 	)
 	output, err := command.Output()
+	if ctx.Err() != nil {
+		return visualMediaProbe{}, fmt.Errorf("QA_TIMEOUT 读取文件头超时")
+	}
 	if err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			return visualMediaProbe{}, fmt.Errorf("QA_HEADER %s", conciseProcessOutput(exit.Stderr, err))
+		}
 		return visualMediaProbe{}, err
 	}
 	var payload struct {
@@ -401,7 +509,7 @@ func probeVisualMedia(path string) (visualMediaProbe, error) {
 			Width        int    `json:"width"`
 			Height       int    `json:"height"`
 			AvgFrameRate string `json:"avg_frame_rate"`
-			NbReadFrames string `json:"nb_read_frames"`
+			NbReadFrames string `json:"nb_frames"`
 		} `json:"streams"`
 		Format struct {
 			Duration string `json:"duration"`
@@ -457,8 +565,9 @@ func countDetectorEvents(output, marker string) int {
 	return len(pattern.FindAllString(output, -1))
 }
 
-func runLoudness(path string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+func runLoudness(path string) (string, error) { return runLoudnessContext(context.Background(), path) }
+func runLoudnessContext(parent context.Context, path string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
 	command := exec.CommandContext(ctx, "ffmpeg",
 		"-hide_banner", "-nostdin", "-i", path,

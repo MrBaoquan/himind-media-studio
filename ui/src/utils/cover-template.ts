@@ -1,3 +1,5 @@
+import type {CoverStyleOverrides, CoverTypography} from './cover-preview';
+
 export type CoverTemplate = {
   id: string;
   name: string;
@@ -11,6 +13,8 @@ export type CoverTemplate = {
   engine_version?: string;
   aspect_ratio?: string;
   fixed_layout?: boolean;
+  editable_title_lines?: boolean;
+  editor?: {typography: CoverTypography; style: CoverStyleOverrides; fonts: string[]; has_seal: boolean; detail: string};
   aliases?: string[];
 };
 
@@ -43,6 +47,25 @@ export type CoverTemplatePin = Pick<CoverTemplate, 'pack_id' | 'pack_content_sha
 export function matchesCoverTemplatePin(template: CoverTemplate, pin: CoverTemplatePin) {
   const fields = ['pack_id', 'pack_content_sha256', 'brand_id', 'template_sha256', 'engine_version'] as const;
   return fields.every(field => !pin[field] || pin[field] === template[field]);
+}
+
+/** Prefer the current installed template when resolving only a project default.
+ * Explicitly saved drafts and approved covers continue using their pinned version. */
+export function resolveDefaultCoverTemplate(templates: CoverTemplate[], reference: CoverTemplatePin & {
+  template_id?: string; pack_version?: string; style_id?: string;
+}) {
+  const sameIdentity = templates.filter(template =>
+    template.brand_id === reference.brand_id &&
+    (!reference.pack_id || template.pack_id === reference.pack_id) &&
+    (!reference.style_id || template.style_id === reference.style_id));
+  const current = selectableCoverTemplates(sameIdentity).find(template =>
+    template.id === reference.template_id) ?? selectableCoverTemplates(sameIdentity)[0];
+  if (current) return current;
+  return templates.find(template => template.id === reference.template_id && matchesCoverTemplatePin(template, reference));
+}
+
+export function resolveSavedCoverTemplate(templates: CoverTemplate[], reference: CoverTemplatePin & {template_id?: string}) {
+  return templates.find(template => template.id === reference.template_id && matchesCoverTemplatePin(template, reference));
 }
 
 export function coverTemplateReference(template?: CoverTemplate) {

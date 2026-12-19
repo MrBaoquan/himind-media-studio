@@ -237,6 +237,15 @@ func stylePackScaffold(in requestInput) (any, *himindjsonrpc.Error) {
 		name = pack.Name
 	}
 	targetDir := firstNonEmpty(in.TargetDir, projectIDForName(name))
+	if in.NamingPolicyVersion == "1" {
+		name, err = normalizeProjectName(name)
+		if err != nil {
+			return nil, himindjsonrpc.InvalidParams(err.Error())
+		}
+		if in.TargetDir == "" {
+			targetDir = projectFolderName(name)
+		}
+	}
 	target, err := workspaceFile(root, targetDir)
 	if err != nil {
 		return nil, himindjsonrpc.InvalidParams(err.Error())
@@ -259,7 +268,7 @@ func stylePackScaffold(in requestInput) (any, *himindjsonrpc.Error) {
 	}
 	importResult, importErr := projectImport(requestInput{
 		WorkspaceRoot: root, Name: name, SourceDir: targetDir,
-		Description: in.Description, CreativeBrief: in.CreativeBrief,
+		Description: in.Description, CreativeBrief: in.CreativeBrief, NamingPolicyVersion: in.NamingPolicyVersion,
 	})
 	if importErr != nil {
 		return nil, importErr

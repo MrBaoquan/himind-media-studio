@@ -5,8 +5,8 @@
   "categories": [
     "content-production"
   ],
-  "description": "采集公开内容信号，按创作配置生成灵感候选，并交给自媒体创作台。",
-  "release_notes": "热点搜索、预览和采集使用应用内部动作；异常显示可操作提示并保留原始错误原因，保留每日任务。",
+  "description": "采集公开内容信号、复盘自有抖音作品表现与评论证据，生成灵感候选并交给自媒体创作台。",
+  "release_notes": "合并抖音作品复盘能力为「作品复盘」页签，支持将复盘选题直接采用到自媒体创作台；douyin-open-cli 作为可选运行环境按需降级。",
   "version": "0.4.1",
   "entry": "bin/media-inspiration.exe",
   "runtime": "process-jsonrpc-stdio",
@@ -1219,12 +1219,176 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "id": "media.inspiration.douyin.connection.status",
+      "description": "读取本机抖音 CLI 连接状态。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 30,
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.douyin.connection.begin",
+      "description": "开始抖音扫码登录。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 50,
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.douyin.connection.complete",
+      "description": "检查一次抖音扫码结果。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 50,
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.douyin.work.sync",
+      "description": "同步当前抖音账号的自有作品和可用指标，保存本地观察快照。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 90,
+      "risk_level": "local_write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "account_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "days": {
+            "type": "integer",
+            "enum": [
+              0,
+              7,
+              30,
+              90
+            ]
+          },
+          "resume": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account_key",
+          "days"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.douyin.work.snapshot",
+      "description": "读取当前抖音账号最近一次作品快照。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 30,
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "account_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "days": {
+            "type": "integer",
+            "enum": [
+              0,
+              7,
+              30,
+              90
+            ]
+          }
+        },
+        "required": [
+          "account_key",
+          "days"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.douyin.work.history",
+      "description": "读取该抖音作品已记录的数据快照。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 30,
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "account_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "work_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          }
+        },
+        "required": [
+          "account_key",
+          "work_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "media.inspiration.douyin.comment.list",
+      "description": "读取已同步抖音作品的一页评论。",
+      "availability": "local",
+      "execution_mode": "sync",
+      "timeout_seconds": 50,
+      "risk_level": "read_only",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "account_key": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "work_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          },
+          "cursor": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          }
+        },
+        "required": [
+          "account_key",
+          "work_id"
+        ],
+        "additionalProperties": false
+      }
     }
   ],
   "permissions": [
     "filesystem.workspace.read",
     "filesystem.workspace.write",
-    "network.http"
+    "network.http",
+    "network.external.read"
   ],
   "contributes": {
     "commands": [
@@ -1245,7 +1409,8 @@
         "order": 9,
         "external_capabilities": [
           "media.workbench.creative.import-seed",
-          "media-library.repository.list"
+          "media-library.repository.list",
+          "media.text.generate"
         ]
       }
     ]
@@ -1262,5 +1427,31 @@
     "media-library.acquisition.start",
     "media-library.acquisition.status"
   ],
-  "package_role": "application"
+  "package_role": "application",
+  "environment": [
+    {
+      "id": "douyin-open-cli",
+      "constraint": "1.0.8",
+      "required": false,
+      "fallback": "degrade",
+      "probe": {
+        "binaries": [
+          "douyin-open-cli.exe"
+        ],
+        "version_args": [
+          "--version"
+        ]
+      },
+      "source": {
+        "id": "douyin-open-cli-official-win-x64",
+        "url": "https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-1.0.8-windows-amd64.zip",
+        "size": 10346256,
+        "sha256": "e8267db4c9c11ef18b5625bf7af153d5be4de24eb276c099f3b40606ba73ca75",
+        "license": "抖音开放平台 CLI 使用说明（官方发行）",
+        "layout": "zip",
+        "entry": "douyin-open-cli.exe",
+        "version": "1.0.8"
+      }
+    }
+  ]
 }

@@ -11,36 +11,12 @@
   "extensions": [
     {
       "type": "plugin",
-      "id": "com.himind.douyin-review",
-      "path": "plugins/com.himind.douyin-review/douyin-review",
-      "owner": "本地开发者",
-      "ownership": "agent",
-      "reuse_scope": "agent",
-      "lifecycle": "independently_versioned",
-      "disable_safe": true
-    },
-    {
-      "type": "plugin",
       "id": "com.himind.media-inspiration",
       "path": "plugins/com.himind.media-inspiration/media-inspiration",
       "owner": "马宝全",
       "ownership": "application",
       "consumer_ids": [
         "com.himind.feature.media-workbench"
-      ],
-      "reuse_scope": "application",
-      "lifecycle": "app_locked",
-      "disable_safe": true
-    },
-    {
-      "type": "plugin",
-      "id": "com.himind.audio-production",
-      "path": "plugins/com.himind.audio-production/audio-production",
-      "owner": "马宝全",
-      "ownership": "application",
-      "consumer_ids": [
-        "com.himind.media-workbench",
-        "com.himind.media.creator"
       ],
       "reuse_scope": "application",
       "lifecycle": "app_locked",
@@ -77,22 +53,9 @@
       "id": "com.himind.media.capability-author",
       "path": "skills/video-capability-author",
       "owner": "马宝全",
-      "ownership": "agent",
-      "consumer_ids": [
-        "com.himind.feature.media-workbench"
-      ],
-      "reuse_scope": "agent",
-      "lifecycle": "independently_versioned",
-      "disable_safe": true
-    },
-    {
-      "type": "plugin",
-      "id": "com.himind.media-visual",
-      "path": "plugins/com.himind.media-visual/media-visual",
-      "owner": "马宝全",
       "ownership": "application",
       "consumer_ids": [
-        "com.himind.media-workbench"
+        "com.himind.feature.media-workbench"
       ],
       "reuse_scope": "application",
       "lifecycle": "app_locked",
@@ -163,19 +126,6 @@
       "reuse_scope": "application",
       "lifecycle": "app_locked",
       "disable_safe": true
-    },
-    {
-      "type": "workflow",
-      "id": "com.himind.media.workflow.hot-watch",
-      "path": "workflows/hot-watch",
-      "owner": "马宝全",
-      "ownership": "application",
-      "consumer_ids": [
-        "com.himind.feature.media-workbench"
-      ],
-      "reuse_scope": "application",
-      "lifecycle": "app_locked",
-      "disable_safe": true
     }
   ],
   "feature_packs": [
@@ -183,9 +133,7 @@
       "id": "com.himind.feature.media-workbench",
       "name": "自媒体创作台",
       "plugin_ids": [
-        "com.himind.audio-production",
         "com.himind.media-workbench",
-        "com.himind.media-visual",
         "com.himind.media-inspiration"
       ],
       "skill_ids": [
