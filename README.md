@@ -3,6 +3,7 @@
 > 架构绑定决策：[ADR-0001 多模式视频生产与资产复利架构](docs/adr/0001-multi-mode-production-and-asset-compounding.md)。
 > 创意/脚本阶段审查：[2026-10-25 审查与机制提案](docs/creative-script-stage-review-2026-10-25.md)。
 > 参考视频风格迁移：[能力与原创性边界](docs/reference-video-style-transfer-architecture.md)。
+> 界面实施　[扩展 UI 实施规范](design-system/extension-ui-spec.md) · [自媒体创作台实施细则](design-system/himind-media-workbench/pages/workbench-implementation.md) · [验收单](design-system/ui-review-checklist.md)
 > 界面用词：[创作链路界面用词规范](docs/ui-copy-terminology.md)。
 > 长剧本：[长剧本与短剧剧本工作台](docs/long-form-script-ui.md)。
 

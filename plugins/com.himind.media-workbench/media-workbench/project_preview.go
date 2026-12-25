@@ -15,6 +15,7 @@ import (
 )
 
 type libraryMedia struct {
+	DisplayName  string         `json:"display_name,omitempty"`
 	State        string         `json:"state"`
 	ArtifactID   string         `json:"artifact_id,omitempty"`
 	CoverID      string         `json:"cover_id,omitempty"`
@@ -62,7 +63,7 @@ func describeLibraryMedia(root, projectID string) libraryMedia {
 			state = "history"
 		}
 	}
-	result := libraryMedia{State: state, ArtifactID: video.ID, WorkingDraft: video.RenderDraftJob != "", LatestExport: latestProjectExport(videos)}
+	result := libraryMedia{State: state, DisplayName: video.DisplayName, ArtifactID: video.ID, WorkingDraft: video.RenderDraftJob != "", LatestExport: latestProjectExport(videos)}
 	for _, publication := range video.Publications {
 		if publication.State == "published" {
 			result.Published = true

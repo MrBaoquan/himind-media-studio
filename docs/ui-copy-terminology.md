@@ -117,7 +117,7 @@ AI 只有在“生成、分析、继续对话”等实际模型动作中使用�
 - 主流程不出现 Brief、Recipe、Capability、Provider、Artifact、Manifest、Blockers、StyleProfile、Decision、selected 等内部词。
 - AI 自述语为 0。
 - 同一概念在所有页面使用同一名称。
-- 18082 真实界面的主链路、空态和错误态均使用本规范。
+- 在生产 Agent 实际运行端口的真实界面核对主链路、空态和错误态，按[扩展 UI 验收单](../design-system/ui-review-checklist.md)记录结果。
 
 ## 八、界面层级命名
 

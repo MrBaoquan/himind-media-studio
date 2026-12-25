@@ -178,6 +178,7 @@ function mergeTurns(current: TurnView[], incoming: TurnView[]) {
 
 export function CreativeCopilot({
   workspace,
+  drafts,
   open,
   onOpenChange,
   context,
@@ -191,6 +192,7 @@ export function CreativeCopilot({
   onDomainChanged,
 }: {
   workspace: string;
+  drafts?: Map<string, string>;
   open: boolean;
   onOpenChange(open: boolean): void;
   context: CopilotContextSnapshot | null;
@@ -216,7 +218,18 @@ export function CreativeCopilot({
   const observer = useRef<AbortController | null>(null);
   const lastContext = useRef<CopilotContextSnapshot | null>(null);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const [draft, setDraft] = useState('');
+  const draftKey = context ? copilotSessionKey(workspace, context.creative.id) : '';
+  const [draft, updateDraft] = useState(() => drafts?.get(draftKey) ?? '');
+  const [sending, setSending] = useState(false);
+  const mounted = useRef(true);
+  function setDraft(value: string) {
+    if (!mounted.current) return;
+    if (draftKey && drafts) {
+      if (value) drafts.set(draftKey, value);
+      else drafts.delete(draftKey);
+    }
+    updateDraft(value);
+  }
   const [turns, setTurns] = useState<TurnView[]>([]);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -263,21 +276,34 @@ export function CreativeCopilot({
   useEffect(() => {
     if (!open) return;
     previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    window.setTimeout(() => inputRef.current?.focus(), 0);
+    const timer = window.setTimeout(() => {
+      const input = inputRef.current;
+      (input && !input.disabled ? input : panelRef.current?.querySelector('button'))?.focus();
+    }, 0);
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+      if (document.querySelector('[aria-modal="true"]:not(.creative-copilot)')) return;
       event.preventDefault();
       onOpenChange(false);
     };
     window.addEventListener('keydown', escape, true);
     return () => {
+      window.clearTimeout(timer);
       window.removeEventListener('keydown', escape, true);
-      previousFocus.current?.focus();
+      const trigger = previousFocus.current;
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body || document.querySelector('[aria-modal="true"]')) return;
+        if (trigger?.isConnected && trigger !== document.body) trigger.focus();
+        else document.querySelector<HTMLElement>('[aria-label="打开创作副驾"]')?.focus();
+      });
     };
   }, [open, onOpenChange]);
 
   useEffect(() => {
     if (!open || layout.mode === 'docked') return;
+    const root = document.getElementById('root');
+    const wasInert = root?.inert;
+    if (root) root.inert = true;
     const trapFocus = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || !panelRef.current) return;
       const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>(
@@ -286,7 +312,10 @@ export function CreativeCopilot({
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (!panelRef.current.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -295,7 +324,10 @@ export function CreativeCopilot({
       }
     };
     document.addEventListener('keydown', trapFocus, true);
-    return () => document.removeEventListener('keydown', trapFocus, true);
+    return () => {
+      document.removeEventListener('keydown', trapFocus, true);
+      if (root) root.inert = Boolean(wasInert);
+    };
   }, [open, layout.mode]);
 
   useEffect(() => {
@@ -307,19 +339,28 @@ export function CreativeCopilot({
   useEffect(() => {
     if (!open || !prefill || appliedPrefill.current === prefill.id) return;
     appliedPrefill.current = prefill.id;
-    setDraft(prefill.text);
+    const next = draft.trim() ? draft + '\n' + prefill.text : prefill.text;
+    if (next.length > 8000) {
+      setError('加入说明后将超过 8000 字。原有输入已保留，请缩短后再试。');
+      onPrefillHandled?.(prefill.id);
+      return;
+    }
+    setDraft(next);
     setError('');
     setStatus('已带入创作说明，可直接发送或继续补充。');
     window.setTimeout(() => {
       const input = inputRef.current;
       if (!input) return;
       input.focus();
-      input.setSelectionRange(prefill.text.length, prefill.text.length);
+      input.setSelectionRange(next.length, next.length);
     }, 0);
     onPrefillHandled?.(prefill.id);
   }, [open, prefill, onPrefillHandled]);
 
-  useEffect(() => () => observer.current?.abort(), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; observer.current?.abort(); };
+  }, []);
 
   useEffect(() => {
     if (!open || !context) return;
@@ -635,8 +676,8 @@ export function CreativeCopilot({
 
   async function send() {
     const message = draft.trim();
-    if (!message || !context || !session.current || watching || restoring) return;
-    if (transition?.kind === 'changed') {
+    if (!message || !context || !session.current || watching || restoring || sending) return;
+    if (transition?.kind === 'changed' || transition?.kind === 'blocked' || !approvedContext) {
       setError('上下文已经变化，请先选择使用新上下文或固定旧目标。');
       return;
     }
@@ -647,7 +688,7 @@ export function CreativeCopilot({
     const resolveTarget = pinned ? target : {...target, version: ''};
     const requestId = crypto.randomUUID();
     setError('');
-    setDraft('');
+    setSending(true);
     stickToLogBottom.current = true;
     setStatus(pinned ? '正在使用固定目标投递…' : '正在投递到当前创作上下文…');
     setTurns((current) => [...current, {requestId, prompt: message, state: 'sending'}]);
@@ -660,7 +701,9 @@ export function CreativeCopilot({
       if (!canonicalTarget?.version || canonicalTarget.kind !== resolveTarget.kind || canonicalTarget.id !== resolveTarget.id) {
         throw new Error('PLUGIN_CONVERSATION_CONTEXT_INVALID');
       }
+      if (!mounted.current) return;
       const resolved = await session.current.resolve(canonicalTarget);
+      if (!mounted.current) return;
       setTurns((current) => current.map((turn) => turn.requestId === requestId ? {
         ...turn,
         target: resolved.target,
@@ -673,6 +716,8 @@ export function CreativeCopilot({
         if (!sdk?.observationError?.(cause)) throw cause;
         receipt = {state: 'delivery_unknown'};
       }
+      if (!mounted.current) return;
+      if (drafts?.get(draftKey) === draft || !drafts) setDraft('');
       setTurns((current) => current.map((turn) => turn.requestId === requestId ? {...turn, state: receipt.state || 'queued'} : turn));
       const active = {requestId, proposalSchema: resolved.proposal_schema, target: resolved.target};
       if (receipt.state === 'delivery_unknown' || !session.current.observe) {
@@ -684,6 +729,8 @@ export function CreativeCopilot({
       const messageText = errorText(cause);
       setStatus('发送失败，请查看会话中的错误。');
       setTurns((current) => current.map((turn) => turn.requestId === requestId ? {...turn, state: 'failed', error: messageText} : turn));
+    } finally {
+      setSending(false);
     }
   }
 
@@ -701,12 +748,13 @@ export function CreativeCopilot({
     <section
       ref={panelRef}
       className="creative-copilot"
+      style={{'--copilot-top-offset': topOffset + 'px'} as CSSProperties}
       data-mode={layout.mode}
       data-open={open}
       role="dialog"
       aria-modal={open && layout.mode !== 'docked' ? true : undefined}
       aria-labelledby={titleId}
-      aria-busy={watching || restoring}
+      aria-busy={watching || restoring || sending}
     >
       <header className="creative-copilot-head">
         <div className="creative-copilot-title">
@@ -883,10 +931,10 @@ export function CreativeCopilot({
 
           <form className="creative-copilot-compose" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             <label htmlFor={inputId}>给副驾的要求</label>
-            <textarea ref={inputRef} id={inputId} className="field-textarea" rows={3} maxLength={8000} value={draft} disabled={watching || restoring || transition?.kind === 'changed'} onChange={(event) => setDraft(event.target.value)} placeholder="例如：检查当前镜头为什么节奏拖沓，并给出三个修改方向" />
+            <textarea ref={inputRef} id={inputId} className="field-textarea" rows={3} maxLength={8000} value={draft} disabled={watching || restoring || sending || transition?.kind === 'changed'} onChange={(event) => setDraft(event.target.value)} placeholder="例如：检查当前镜头为什么节奏拖沓，并给出三个修改方向" />
             <div className="creative-copilot-compose-actions">
-              <p role="status" aria-live="polite">{restoring ? '正在恢复会话…' : status}</p>
-              {watching ? <button type="button" className="btn" onClick={() => void stop()} disabled={!activeRequest}><Square size={12} />停止</button> : <button type="submit" className="btn btn-primary" disabled={!draft.trim() || !!transition?.kind && transition.kind === 'changed'}><Send size={12} />发送</button>}
+              <p role="status" aria-live="polite">{!sdk?.create ? '当前环境无法连接副驾会话。' : restoring ? '正在恢复会话…' : status}</p>
+              {watching ? <button type="button" className="btn" onClick={() => void stop()} disabled={!activeRequest}><Square size={12} />停止</button> : <button type="submit" className="btn btn-primary" disabled={!draft.trim() || sending || restoring || !sdk?.create || !approvedContext || transition?.kind === 'changed' || transition?.kind === 'blocked'}><Send size={12} />{sending ? '发送中…' : '发送'}</button>}
             </div>
             {error ? <p className="creative-copilot-error" role="alert">{error}</p> : null}
           </form>
@@ -897,7 +945,7 @@ export function CreativeCopilot({
 
   return createPortal(
     <>
-      {open && layout.mode !== 'docked' ? <button type="button" className="creative-copilot-backdrop" aria-label="关闭创作副驾" onClick={() => onOpenChange(false)} /> : null}
+      {open && layout.mode !== 'docked' ? <div className="creative-copilot-backdrop" aria-hidden="true" onClick={() => onOpenChange(false)} /> : null}
       {open ? panel : null}
       {!open && showLauncher ? <button type="button" className="creative-copilot-launcher" onClick={() => onOpenChange(true)} aria-label="打开创作副驾"><Sparkles size={14} /><span>副驾</span>{hasAttention ? <i /> : null}</button> : null}
     </>,

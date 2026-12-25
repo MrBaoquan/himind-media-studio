@@ -19,6 +19,14 @@ export function useNavigationGuard() {
 
 export function useEditorNavigationGuard(session: EditorSession) {
   const {register} = useNavigationGuard();
+  const source = useId();
+  const protectedEdit = Boolean(session.dirty || session.busy);
+  useEffect(() => {
+    void window.HiMindView?.setDirty?.(protectedEdit, source).catch(console.error);
+  }, [protectedEdit, source]);
+  useEffect(() => () => {
+    void window.HiMindView?.setDirty?.(false, source).catch(console.error);
+  }, [source]);
   const handle = useRef(session);
   handle.current = session;
   useEffect(() => register(handle), [register]);

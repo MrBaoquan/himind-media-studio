@@ -15,6 +15,7 @@ import {CoverCanvas} from './cover-canvas';
 import {coverTemplateKey, coverTemplateLabel, coverTemplateReference, matchesCoverTemplatePin, resolveDefaultCoverTemplate, resolveSavedCoverTemplate, selectableCoverTemplates, type CoverTemplate, type CoverTemplatePin} from '../utils/cover-template';
 
 type CoverContext = CoverTimelineContext & {
+  local_files?: string[];
   timeline_revision?: number;
   timeline_sha256?: string;
   videos?: Artifact[];
@@ -36,6 +37,8 @@ type CoverContext = CoverTimelineContext & {
     cover_focus_y?: number;
     cover_template?: CoverTemplatePin & {template_id: string; pack_version?: string; style_id?: string};
     source_frame?: CoverSourceFrame;
+    image_path?: string;
+    image_sha256?: string;
   } | null;
   delivery_bundle?: {state?: string; cover_state?: string};
 };
@@ -106,7 +109,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
   const [localVideoId, setLocalVideoId] = useState('');
   const selectedVideoId = videoId ?? localVideoId;
   const [context, setContext] = useState<CoverContext | null>(null);
-  const [chosenFrame, setChosenFrame] = useState<{videoId: string; timeMs: number; still?: string} | null>(null);
+  const [chosenFrame, setChosenFrame] = useState<{videoId: string; timeMs: number; still?: string; image?: string; digest?: string} | null>(null);
   const [savedSourceFrame, setSavedSourceFrame] = useState<CoverSourceFrame | null>(null);
   const activeSourceFrame = sourceFrame === undefined ? savedSourceFrame : sourceFrame;
   const [title, setTitle] = useState('');
@@ -131,6 +134,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
   const [previewSession] = useState(() => crypto.randomUUID());
   const [confirmedCover, setConfirmedCover] = useState<Artifact | null>(null);
   const [existingCoverUrl, setExistingCoverUrl] = useState('');
+  const [imagePath, setImagePath] = useState('');
   const [sourceFrameUrl, setSourceFrameUrl] = useState('');
   const [timelineFrameInput, setTimelineFrameInput] = useState(timelinePlayhead);
   const [busy, setBusy] = useState('');
@@ -208,18 +212,21 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
   const hasCurrentVideo = Boolean(selectedVideo?.lineage?.timeline_sha256 &&
     selectedVideo.lineage.timeline_sha256 === context?.timeline_sha256 &&
     selectedVideo.lineage.timeline_revision === context?.timeline_revision);
-  const chosenTimeMs = chosenFrame?.videoId === selectedVideoId ? chosenFrame.timeMs : activeSourceFrame?.time_ms ?? approved?.source_time_ms ?? null;
+  const background = chosenFrame?.videoId === selectedVideoId && chosenFrame?.image ? chosenFrame : undefined;
+  const sourceDigest = background?.digest || activeSourceFrame?.sha256;
+  const chosenTimeMs = chosenFrame?.videoId === selectedVideoId ? chosenFrame.timeMs : activeSourceFrame?.time_ms ?? (approved?.template_id === 'external-finish' ? null : approved?.source_time_ms ?? null);
   const pickingFrame = reselectingFrame || chosenTimeMs === null;
   useLayoutEffect(() => {
     if (!active || !focusWorkArea.current) return;
     focusWorkArea.current = false;
     (pickingFrame ? sourceRegion : previewRegion).current?.focus({preventScroll: true});
   }, [active, pickingFrame]);
-  const inputKey = coverPreviewKey({...templateReference, video: selectedVideoId, source: activeSourceFrame?.sha256, time: chosenTimeMs,
+  const inputKey = coverPreviewKey({...templateReference, video: selectedVideoId, source: sourceDigest, time: chosenTimeMs,
     template: templateId, width, height, title, detail: coverDetail, focus: focusY, focus_x: focusX,
     typography: activeTypography, adjustments, title_layout: activeTitleLayout, style_overrides: styleOverrides});
-  const useTimelinePicture = !activeSourceFrame && hasCurrentVideo;
-  const frameKey = JSON.stringify([workspace, projectId, selectedVideoId, chosenTimeMs, activeSourceFrame?.sha256 || '', useTimelinePicture]);
+  const useTimelinePicture = !background && !activeSourceFrame && hasCurrentVideo &&
+    selectedVideo?.renderer !== 'external-finish' && !selectedVideo?.renderer?.startsWith('account-grade/');
+  const frameKey = JSON.stringify([workspace, projectId, selectedVideoId, chosenTimeMs, sourceDigest || '', useTimelinePicture]);
   const approvedOutput = approved?.outputs?.[0];
   const approvedKey = approved ? coverPreviewKey({...approved, video: approved.video_artifact_id, source: approved.source_frame_sha256,
     time: approved.source_time_ms, template: approved.template_id, width: approvedOutput?.width || 0, height: approvedOutput?.height || 0,
@@ -297,7 +304,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
     }), isActive);
     if (!isActive()) return result;
     setContext(result);
-    const latestCover = result?.latest_cover?.cover;
+    const latestCover = result?.latest_cover?.cover?.template_id === 'external-finish' ? undefined : result?.latest_cover?.cover;
     const draft = result?.cover_draft;
     if (latestCover) {
       setConfirmedCover(result.latest_cover || null);
@@ -340,7 +347,9 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
           : latestCover?.video_artifact_id === nextId ? latestCover.source_time_ms : undefined;
         if (videoId === undefined) setLocalVideoId(nextId);
         else if (!videoId && draft?.video_artifact_id === nextId && draft.typography) onVideoChange?.(nextId);
-        if (typeof timeMs === 'number') setChosenFrame({videoId: nextId, timeMs});
+        if (typeof timeMs === 'number') setChosenFrame({videoId: nextId, timeMs,
+          image: draft?.video_artifact_id === nextId ? draft.image_path : undefined,
+          digest: draft?.video_artifact_id === nextId ? draft.image_sha256 : undefined});
       }
     }
     return result;
@@ -414,6 +423,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
     return callCapability('media.workbench.cover.draft.save', {
       workspace_root: workspace, project_id: projectId, title: title.trim(), detail: coverDetail.trim(),
       artifact_id: activeSourceFrame ? undefined : selectedVideo?.artifact_id, source_time_ms: chosenTimeMs ?? undefined,
+      image_path: background?.image, sha256: background?.digest,
       source_frame: activeSourceFrame || undefined,
       cover_template: templateReference, typography: activeTypography, title_layout: activeTitleLayout, cover_ratio: effectiveRatio,
       cover_focus_x: focusX, cover_focus_y: focusY, adjustments, style_overrides: styleOverrides, note: context?.cover_draft?.notes,
@@ -430,11 +440,36 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
     } finally { setBusy(''); }
   }
 
+  async function imageDigest(bytes: Uint8Array) {
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))), b => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function useImage() {
+    if (!selectedVideo || !imagePath.trim()) return;
+    setBusy('image'); setError('');
+    try {
+      const path = imagePath.trim();
+      if (!/\.(png|jpe?g)$/i.test(path)) throw new Error('请选择项目内的 PNG 或 JPEG 图片。');
+      const {bytes} = await readPreviewFile(workspace, path);
+      const digest = await imageDigest(bytes);
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+      bitmap.close();
+      setSavedSourceFrame(null); onSourceFrameChange?.(null);
+      setChosenFrame({videoId: selectedVideo.artifact_id, timeMs: 0, image: path, digest});
+      setReselectingFrame(false); setPreviewError(''); setPreviewAttempt(v => v + 1);
+      setStatus('已使用项目图片作为底图。');
+    } catch (e) {setError(e instanceof Error ? e.message : '底图读取失败。');}
+    finally {setBusy('');}
+  }
   function sourceForFrame() {
     if (sourceCache.current?.key === frameKey) return sourceCache.current.path;
     const video = selectedVideo;
     const timeMs = chosenTimeMs;
     const path = (async () => {
+      if (background?.image) {
+        const {bytes} = await readPreviewFile(workspace, background.image);
+        if (await imageDigest(bytes) !== background.digest) throw new Error('底图已变化，请重新选择图片。');
+        return background.image;
+      }
       if (activeSourceFrame) return activeSourceFrame.path;
       if (!video || timeMs === null) throw new Error('请从成片选取一帧。');
       if (useTimelinePicture && context) {
@@ -514,7 +549,7 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
         timeline_revision: boundRevision,
         timeline_sha256: boundHash,
         source_time_ms: chosenTimeMs,
-        source_frame_sha256: activeSourceFrame?.sha256,
+        source_frame_sha256: sourceDigest,
         template_id: renderResult.template_id,
         pack_id: renderResult.pack_id,
         pack_version: renderResult.pack_version,
@@ -584,6 +619,11 @@ export function CoverDock({workspace, projectId, artifacts = [], active = true, 
                 setReselectingFrame(true);
                 setError('');
               }}><option value="">选择成片</option>{videos.map((video) => <option key={video.artifact_id} value={video.artifact_id}>{candidateLabel(video)}</option>)}</select></label>
+              {selectedVideo && <div className="cover-local-image">
+                <input type="text" list="cover-backgrounds" className="field" placeholder="选择项目图片或输入相对路径" value={imagePath} onChange={e=>setImagePath(e.target.value)} aria-label="自选封面底图" />
+                <datalist id="cover-backgrounds">{context?.local_files?.filter(p=>/\.(png|jpe?g)$/i.test(p)).map(p=><option key={p} value={p} />)}</datalist>
+                <button type="button" className="btn" disabled={!imagePath.trim() || !!busy} onClick={() => void useImage()}>用作底图</button>
+              </div>}
               {selectedVideo ? active && <CoverFramePicker key={selectedVideo.artifact_id} workspace={workspace} artifact={selectedVideo} selectedTimeMs={chosenTimeMs}
                 onChoose={(timeMs, still) => {
                   focusWorkArea.current = true;

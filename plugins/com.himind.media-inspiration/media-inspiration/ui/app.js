@@ -9,6 +9,10 @@ const pathLabels = {short_montage:'音乐短片',explainer:'讲解 / 科普',dra
 const compactWindow = matchMedia('(max-width: 760px)');
 let detailOpen = false;
 let timer;
+let resumePoll = false;
+window.HiMindView?.onVisibilityChange?.(visible => {
+  if (visible && resumePoll) void pollRun();
+});
 let generation = 0;
 const expandedSections = new Set(['rationale']);
 const scrollPositions = new Map();
@@ -95,8 +99,9 @@ async function startRun(itemIds=[]) {
 }
 async function pollRun() {
   const token=generation,id=state.runId;
-  if(!id) return;
   clearTimeout(timer);
+  resumePoll = window.HiMindView?.visible === false;
+  if(!id || resumePoll) return;
   try {
     const snapshot=await host('get_workflow_run',{runId:id});
     if(token!==generation||id!==state.runId) return;
@@ -277,4 +282,8 @@ const trends=createTrends({state,el,button,cap,host,action,render,select,field,f
 const review=createReview({state,el,button,cap,host,action,render,select,profile});
 window.addEventListener('beforeunload',()=>clearTimeout(timer));
 compactWindow.addEventListener('change',()=>{detailOpen=false;render();});
-void init();
+window.HiMindView?.begin('正在加载内容灵感…');
+void init().then(() => window.HiMindView?.ready()).catch(error => {
+  window.HiMindView?.fail(error);
+  console.error(error);
+});

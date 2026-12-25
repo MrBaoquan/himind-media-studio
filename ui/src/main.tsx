@@ -8,6 +8,7 @@ import {applyTheme, readTheme} from './theme';
 import './styles.css';
 import './features/timeline/inspector-workflow.css';
 import './features/timeline/editing-workspace.css';
+import './production-flow.css';
 
 applyTheme(readTheme());
 window.HiMindView?.begin('正在恢复创作工作区…');

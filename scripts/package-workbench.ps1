@@ -46,6 +46,7 @@ if ($health.profile -ne 'production' -or -not $health.capability_gateway) {
 
 New-Item -ItemType Directory -Path $stagedPlugin,(Split-Path -Parent $binaryPath) -Force | Out-Null
 Copy-Item -LiteralPath $manifestPath -Destination $stagedPlugin
+Copy-Item -LiteralPath (Join-Path $pluginPath 'assets') -Destination $stagedPlugin -Recurse
 # Only versioned runtime assets and this run's build output enter the stage.
 $runtime = @(git -C $pluginPath -c core.quotepath=false ls-files -- catalog renderer schemas)
 Assert-LastExit 'List runtime assets'

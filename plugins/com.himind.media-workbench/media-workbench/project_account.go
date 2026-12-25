@@ -13,6 +13,7 @@ const (
 )
 
 type creationAccount struct {
+	NamingPattern         string                  `json:"naming_pattern,omitempty"`
 	Schema                string                  `json:"schema"`
 	ID                    string                  `json:"id"`
 	Name                  string                  `json:"name"`
@@ -36,6 +37,8 @@ type creationAlbumLocation struct {
 }
 
 type creationAccountLocation struct {
+	NamingPattern         string                  `json:"naming_pattern,omitempty"`
+	EditingProfile        *editingProfile         `json:"editing_profile,omitempty"`
 	ID                    string                  `json:"id"`
 	Name                  string                  `json:"name"`
 	WorkspaceRoot         string                  `json:"workspace_root"`
@@ -93,7 +96,7 @@ func discoverCreationAccounts(root string) []creationAccountLocation {
 			continue
 		}
 		accountCounts[account.ID]++
-		location := creationAccountLocation{ID: account.ID, Name: account.Name, WorkspaceRoot: folder, Albums: []creationAlbumLocation{}, DefaultCover: account.DefaultCover, DefaultDeliveryPreset: account.DefaultDeliveryPreset}
+		location := creationAccountLocation{NamingPattern: account.NamingPattern, EditingProfile: readEditingProfile(folder, account), ID: account.ID, Name: account.Name, WorkspaceRoot: folder, Albums: []creationAlbumLocation{}, DefaultCover: account.DefaultCover, DefaultDeliveryPreset: account.DefaultDeliveryPreset}
 		albumCounts := map[string]int{}
 		for _, subfolder := range creationSubfolders(folder) {
 			album, err := readCreationAlbum(subfolder)

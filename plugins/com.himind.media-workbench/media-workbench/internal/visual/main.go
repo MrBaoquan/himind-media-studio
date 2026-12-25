@@ -61,7 +61,7 @@ func Handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return referencePackCapability(in)
 	case "visual.reference.validate":
 		return referenceValidateCapability(in)
-	case "visual.reference.character.consistency":
+	case "visual.character.consistency", "visual.reference.character.consistency":
 		return referenceConsistencyCapability(in)
 	case "visual.image.compare":
 		return imageCompareCapability(in)

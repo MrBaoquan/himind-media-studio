@@ -1,5 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {markerProblem} from '../src/features/sound-plan.ts';
+
+test('time marker identifies the invalid field, including blanks and boundaries', () => {
+  const m = {label: '开场', start: '0', end: '3.25'};
+  assert.equal(markerProblem(m, 3.25), null);
+  assert.equal(markerProblem({...m, label: ' '}, 4).field, 'label');
+  for (const start of ['', '-1', 'NaN', '4']) assert.equal(markerProblem({...m, start}, 4).field, 'start');
+  for (const end of ['', '0', 'Infinity', '4.01']) assert.equal(markerProblem({...m, end}, 4).field, 'end');
+});
 import {soundCues, timedStoryboardRow, timelineFromSoundPicture, timelineWithSoundCue, findSoundClip, musicDuckDepth, soundPlacement, voiceSignature} from '../src/features/sound-plan.ts';
 
 const scenes = soundCues('| 时间 | 画面 |\n| 0–4.20 秒 | 铺设既有线路 |\n| 4.20–7.73 秒 | 三线同日开通 |\n| 7.73–14.40 秒 | 待通县市 |', []);

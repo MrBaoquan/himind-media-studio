@@ -24,6 +24,7 @@ func writeArtifactRecord(sidecar string, item artifact) error {
 	if err != nil {
 		return err
 	}
+	item.DisplayName, item.ResolvedNaming = "", nil
 	item.Path = filepath.ToSlash(relative)
 	return writeJSON(path, item)
 }

@@ -230,6 +230,7 @@ function currentSource() {
 }
 
 function updateControls() {
+  syncDraft();
   const busy = Boolean(state.operation);
   const workspaceUnavailable = !state.workspaceRoot;
   for (const id of ['pick-video', 'image-dropzone', 'replace-image', 'pick-output-directory', 'reset-output-directory']) {
@@ -592,7 +593,22 @@ async function sourceImagePath(source) {
   }
 }
 
+function draftKey() {
+  const source = currentSource();
+  return JSON.stringify([source?.path, source?.time, el('title').value, el('detail').value,
+    el('focus-y').value, el('cover-template').value]);
+}
+
+let savedKey;
+function syncDraft() {
+  const changed = savedKey !== undefined && draftKey() !== savedKey;
+  el('discard-edits').hidden = !changed;
+  el('discard-edits').disabled = Boolean(state.operation);
+  void window.HiMindView?.setDirty?.(changed || state.operation === 'export', 'cover').catch(console.error);
+}
+
 function queuePreview(sourceChanged = false) {
+  syncDraft();
   const source = currentSource();
   const available = Boolean(source && selectedTemplate());
   state.previewRevision += 1;
@@ -668,6 +684,7 @@ async function renderCover() {
   const source = currentSource();
   const input = coverInput(source);
   const sourceName = source.name || fileBase(source.path);
+  const exportingKey = draftKey();
   setOperation('export');
   setStatus('正在导出封面…');
   try {
@@ -680,6 +697,7 @@ async function renderCover() {
     });
     const directory = parentPath(result.files?.[0]?.path || '');
     if (!directory) throw new Error('未收到导出的文件路径');
+    savedKey = exportingKey;
     state.lastExportDirectory = directory;
     renderOutputFiles(result.files);
     setStatus(`已导出 ${result.files.length} 个文件。`);
@@ -717,6 +735,16 @@ el('focus-y').addEventListener('input', () => {
 el('cover-template').addEventListener('change', updateTemplate);
 el('refresh-templates').addEventListener('click', loadTemplates);
 
+el('discard-edits').addEventListener('click', async () => {
+  if (state.operation || !window.confirm('放弃未导出的修改并重新加载封面工具？')) return;
+  await window.HiMindView?.setDirty?.(false, 'cover');
+  window.location.reload();
+});
+window.HiMindView?.begin('正在加载封面工具…');
 updateControls();
-loadWorkspace();
+void loadWorkspace().then(() => {
+  savedKey = draftKey();
+  syncDraft();
+  window.HiMindView?.ready();
+}).catch(error => window.HiMindView?.fail(error));
 listenForNativeDrop();

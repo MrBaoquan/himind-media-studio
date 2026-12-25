@@ -11,6 +11,7 @@ import type {ProviderCatalog} from './timeline/transcription';
 import type {Timeline, TimelineMediaRef} from './timeline/types';
 import {DEFAULT_DUCK, availableNarrationTrack, defaultSoundPicture, findSoundClip, isSoundPicture, musicDuckDepth, soundCues, soundPlacement, timelineFromSoundPicture, timelineWithSoundCue, voiceSignature, type SoundCue, type SoundDraft, type SoundPlan, type VoiceTake} from './sound-plan';
 import './sound-workspace.css';
+import {markerProblem, type MarkerInput} from './sound-plan';
 
 type SoundRecord = {revision: number; plan: SoundPlan};
 type Voice = {id: string; title?: string};
@@ -59,7 +60,11 @@ export function SoundWorkspace({workspace, detail, shots, selectedCueId, onCueCh
   const [previous, setPrevious] = useState(false);
   const [position, setPosition] = useState<'planned' | 'keep' | ''>('');
   const [undo, setUndo] = useState<{before: Timeline; after: number} | null>(null);
-  const [marker, setMarker] = useState<{label: string; start: string; end: string} | null>(null);
+  const [marker, setMarker] = useState<MarkerInput | null>(null);
+  const [markerError, setMarkerError] = useState<ReturnType<typeof markerProblem>>(null);
+  const markerTrigger = useRef<HTMLButtonElement>(null);
+  const markerForm = useRef<HTMLFieldSetElement>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
   const [previewTime, setPlayhead] = useState<number | null>(null);
   const lock = useRef(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -90,7 +95,24 @@ export function SoundWorkspace({workspace, detail, shots, selectedCueId, onCueCh
   const timelinePicture = base?.tracks.find(track => track.kind === 'video' && !track.muted)?.clips[0];
   const timelinePictureMedia = base?.media?.find(item => item.id === timelinePicture?.media_id);
   const picturePath = timeline ? timelinePictureMedia?.uri || '' : picture?.path || '';
-  const pictureBlob = usePreviewBlob(workspace, picturePath, !preview, 'video/mp4');
+  const [stream, setStream] = useState<{key: string; url?: string}>();
+  const [retryPicture, setRetryPicture] = useState(0);
+  const streamKey = !timeline && picture && !preview ? JSON.stringify([workspace, picture.artifact_id, retryPicture]) : '';
+  useEffect(() => {
+    if (!streamKey || !picture) return;
+    let current = true;
+    void callCapability<{stream_url?: string}>('media.workbench.artifact.read', {
+      workspace_root: workspace, artifact_id: picture.artifact_id, playback: true,
+    }).then(data => {
+      if (!current) return;
+      const url = data?.stream_url || '';
+      setStream({key: streamKey, url: /^http:\/\/127\.0\.0\.1:\d+\/plugin-media\?ticket=/.test(url) ? url : undefined});
+    }).catch(() => {if (current) setStream({key: streamKey});});
+    return () => {current = false;};
+  }, [workspace, streamKey]);
+  const localStream = stream?.key === streamKey ? stream.url : '';
+  const fallback = usePreviewBlob(workspace, picturePath, !preview && (!streamKey || (stream?.key === streamKey && !localStream)), 'video/mp4', retryPicture);
+  const pictureBlob = localStream ? {url: localStream, error: ''} : fallback;
   const previewBlob = usePreviewBlob(workspace, preview?.path ?? '', Boolean(preview), 'video/mp4');
   const voiceBlob = usePreviewBlob(workspace, take?.uri ?? '', !draft.musicOnly, 'audio/wav');
   const voicePeaks = useAudioPeaks(voiceBlob.blob, 96);
@@ -317,17 +339,36 @@ export function SoundWorkspace({workspace, detail, shots, selectedCueId, onCueCh
     },'已撤销本次旁白应用。');
   }
 
+  function revealPanel(selector: string) {
+    const panel = workspaceRef.current?.querySelector<HTMLElement>(selector);
+    panel?.focus({preventScroll: true});
+    panel?.scrollIntoView({block: 'start'});
+  }
+  function focusMarker(selector: string) {
+    requestAnimationFrame(() => {
+      const form = markerForm.current;
+      form?.querySelector<HTMLInputElement>(selector)?.focus({preventScroll: true});
+      form?.scrollIntoView({block: 'nearest'});
+    });
+  }
+  function closeMarker() {
+    setMarker(null);
+    setMarkerError(null);
+    requestAnimationFrame(() => markerTrigger.current?.focus());
+  }
   function addMarker() {
-    if (!marker?.label.trim() || !marker.start.trim() || !marker.end.trim()) return;
-    const start = Number(marker.start), end = Number(marker.end);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || (total > 0 && end > total)) {
-      setError('标记的起止时间须在项目内。');
+    if (!marker || busy) return;
+    const problem = markerProblem(marker, total);
+    if (problem) {
+      setMarkerError(problem);
+      focusMarker(`[name="${problem.field}"]`);
       return;
     }
+    const start = Number(marker.start), end = Number(marker.end);
     const next = {id:'marker-' + crypto.randomUUID(),label:marker.label.trim(),start,end};
     update({markers:[...(plan.markers ?? []),next]});
     select(next);
-    setMarker(null);
+    closeMarker();
     setError('');
   }
   function cueState(item: SoundCue) {
@@ -356,8 +397,13 @@ export function SoundWorkspace({workspace, detail, shots, selectedCueId, onCueCh
       <p role="status">正在读取声音编排…</p>}
   </section>;
 
-  return <section className="sound-workspace" aria-label="声音编排" aria-busy={busy}>
-    <header className="sound-bar">
+  return <section ref={workspaceRef} className="sound-workspace" aria-label="声音编排" aria-busy={busy}>
+    <nav className="sound-quick-nav" aria-label="声音编排定位">
+      <button type="button" className="btn btn-ghost" onClick={() => revealPanel('.sound-bar')}>分镜列表</button>
+      <button type="button" className="btn btn-ghost" onClick={() => revealPanel('.sound-monitor')}>试听画面</button>
+      <button type="button" className="btn btn-ghost" onClick={() => revealPanel('.sound-controls')}>旁白设置</button>
+    </nav>
+    <header className="sound-bar" tabIndex={-1}>
       <strong>声音编排</strong><span role="status">{phase || notice || (dirty ? '有未保存修改' : '已保存')}</span>
       <div className="sound-actions">
         <button type="button" className="btn" disabled={busy || !undo} onClick={undoApply}><Undo2 size={14} />撤销应用</button>
@@ -368,15 +414,24 @@ export function SoundWorkspace({workspace, detail, shots, selectedCueId, onCueCh
     {error && <p className="sound-error" role="alert">{error}</p>}
     <div className="sound-columns">
       <aside className="sound-scenes" aria-label="分镜声音段">
-        <div className="sound-heading"><h2>分镜</h2><button type="button" className="icon-btn" title="添加时间标记" aria-label="添加时间标记" disabled={busy}
-          onClick={() => setMarker({label:'',start:playhead.toFixed(2),end:Math.min(total || playhead + 3,playhead + 3).toFixed(2)})}><Plus size={15} /></button></div>
-        {marker && <fieldset className="sound-marker" disabled={busy}>
-          <label className="sound-field">标记名称<input className="field" maxLength={80} value={marker.label} onChange={event => setMarker({...marker,label:event.target.value})} /></label>
+        <div className="sound-heading"><h2>分镜</h2><button ref={markerTrigger} type="button" className="icon-btn" title="添加时间标记" aria-label="添加时间标记" aria-expanded={Boolean(marker)} disabled={busy}
+          onClick={() => {
+            if (!marker) setMarker({label:'',start:playhead.toFixed(2),end:Math.min(total || playhead + 3,playhead + 3).toFixed(2)});
+            focusMarker('input');
+          }}><Plus size={15} /></button></div>
+        {marker && <fieldset ref={markerForm} className="sound-marker" aria-label="新建时间标记" disabled={busy} onChange={() => setMarkerError(null)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMarker(); }
+            if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); addMarker(); }
+          }}>
+          <label className="sound-field">标记名称<input name="label" className="field" maxLength={80} value={marker.label} aria-invalid={markerError?.field === 'label'} aria-describedby={markerError?.field === 'label' ? 'marker-error' : undefined} onChange={event => setMarker({...marker,label:event.target.value})} /></label>
           <div className="sound-fields">
-            <label className="sound-field">起点（秒）<input className="field" type="number" min="0" step="0.01" value={marker.start} onChange={event => setMarker({...marker,start:event.target.value})} /></label>
-            <label className="sound-field">终点（秒）<input className="field" type="number" min="0" step="0.01" value={marker.end} onChange={event => setMarker({...marker,end:event.target.value})} /></label>
+            <label className="sound-field">起点（秒）<input name="start" className="field" type="number" min="0" step="0.01" value={marker.start} aria-invalid={markerError?.field === 'start'} aria-describedby={markerError?.field === 'start' ? 'marker-error' : undefined} onChange={event => setMarker({...marker,start:event.target.value})} /></label>
+            <label className="sound-field">终点（秒）<input name="end" className="field" type="number" min="0" step="0.01" value={marker.end} aria-invalid={markerError?.field === 'end'} aria-describedby={markerError?.field === 'end' ? 'marker-error' : undefined} onChange={event => setMarker({...marker,end:event.target.value})} /></label>
           </div>
-          <div className="sound-actions"><button type="button" className="btn" onClick={() => setMarker(null)}>取消</button><button type="button" className="btn btn-primary" onClick={addMarker}>添加标记</button></div>
+          {markerError && <p role="alert" id="marker-error">{markerError.message}</p>}
+          <div className="sound-actions"><button type="button" className="btn" onClick={closeMarker}>取消</button><button type="button" className="btn btn-primary" onClick={addMarker}>添加标记</button></div>
         </fieldset>}
         {!cues.length && <p className="sound-muted">没有可用的分镜时间范围。可添加时间标记。</p>}
         {cues.map(item => <button key={item.id} type="button" className="sound-scene" aria-pressed={cue?.id === item.id} disabled={busy} onClick={() => select(item)}>
@@ -384,7 +439,7 @@ export function SoundWorkspace({workspace, detail, shots, selectedCueId, onCueCh
           <strong title={item.label}>{item.label}</strong>{plan.drafts?.[item.id]?.text && <small>{plan.drafts[item.id].text}</small>}
         </button>)}
       </aside>
-      <section className="sound-monitor" aria-label="分镜试听">
+      <section className="sound-monitor" aria-label="分镜试听" tabIndex={-1}>
         <div className="sound-heading"><h2>{preview ? '带画面试听' : '画面'}</h2>
           {preview && <button type="button" className="btn btn-ghost" disabled={busy} onClick={clearPreview}>原画面</button>}</div>
         {!timeline && <div className="sound-marker">
@@ -400,8 +455,8 @@ export function SoundWorkspace({workspace, detail, shots, selectedCueId, onCueCh
             onError={() => setError('试听视频无法播放。')} /> : <p role={previewBlob.error ? 'alert' : 'status'}>{previewBlob.error || '正在读取试听视频…'}</p> :
             pictureBlob.url ? <video ref={video} controls playsInline preload="metadata" src={pictureBlob.url} aria-label="底片画面"
               onLoadedMetadata={event => seekPicture(event.currentTarget, cueStart)}
-              onTimeUpdate={event => setPlayhead(event.currentTarget.currentTime)} onError={() => setError('底片无法播放。')} /> :
-              <p role={pictureBlob.error ? 'alert' : 'status'}>{pictureBlob.error || (picturePath ? '正在读取底片…' : '没有可预览的底片。')}</p>}
+              onTimeUpdate={event => setPlayhead(event.currentTarget.currentTime)} onError={() => localStream ? setStream({key: streamKey}) : setError('底片无法播放。')} /> :
+              <p role={pictureBlob.error ? 'alert' : 'status'}>{pictureBlob.error || (picturePath ? '正在读取底片，可先查看分镜和配音设置。' : '没有可预览的底片。')}{pictureBlob.error && <button className="btn" onClick={()=>setRetryPicture(v=>v+1)}>重试读取</button>}</p>}
         </div>
         <div className="sound-meter">
           <div className="sound-heading"><h2>声音时间轴</h2><span>{seconds(playhead)} / {seconds(total)}</span></div>
@@ -417,10 +472,11 @@ export function SoundWorkspace({workspace, detail, shots, selectedCueId, onCueCh
             <svg className="sound-curve" viewBox="0 0 240 28" preserveAspectRatio="none" role="img" aria-label="配乐自动压低曲线"><polyline points={curve} /></svg>}</div></div>
         </div>
       </section>
-      <aside className="sound-controls" aria-label="旁白设置">
+      <aside className="sound-controls" aria-label="旁白设置" tabIndex={-1}>
         <fieldset className="sound-control-scroll" disabled={busy}>
         {cue && <>
           <div className="sound-heading"><h2>当前分镜</h2><span>{seconds(cue.end - cue.start)}</span></div>
+          <p className="sound-current-cue" title={cue.label}>{cue.start.toFixed(2)}–{cue.end.toFixed(2)} 秒 · {cue.label}</p>
           <label className="sound-toggle"><input type="checkbox" checked={draft.musicOnly ?? false} onChange={event => edit({musicOnly:event.target.checked})} />仅配乐</label>
           {!draft.musicOnly && <label className="sound-field">旁白文稿<textarea className="field" rows={3} maxLength={2000} value={draft.text ?? ''} onChange={event => edit({text:event.target.value})} /></label>}
         </>}

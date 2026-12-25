@@ -652,7 +652,7 @@
       "message": "角色/主体复用镜头必须通过参考包一致性校验；drift 候选不得进入主视觉。",
       "enforced_by": {
         "kind": "capability",
-        "id": "media.workbench.visual.reference.character.consistency"
+        "id": "media.workbench.visual.character.consistency"
       }
     },
     {

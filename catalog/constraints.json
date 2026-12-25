@@ -140,7 +140,7 @@
       ],
       "statement": "角色/主体复用镜头必须用参考包做一致性校验；drift 候选不得进入主视觉，近阈值候选必须人工复核。",
       "detection": [
-        "media.workbench.visual.reference.character.consistency"
+        "media.workbench.visual.character.consistency"
       ],
       "remediation": "换候选，或把确认可用的角度补进参考包后重跑。",
       "evidence": {

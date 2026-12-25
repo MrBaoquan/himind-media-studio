@@ -1,4 +1,4 @@
-import {useEffect, useId, useMemo, useState} from 'react';
+import {useEffect, useId, useMemo, useRef, useState} from 'react';
 import {CheckCircle2, ExternalLink, Film, Grid3X3, Image as ImageIcon, Loader2, MessageSquare, Play, RefreshCw, Rows3, Send, ShieldCheck} from 'lucide-react';
 import {callCapability} from '../api/capability';
 import {useArtifactBlob} from './timeline/hooks';
@@ -8,6 +8,7 @@ import {reviewPreviewFailure, reviewPreviewView, type ReviewPreviewResult} from 
 import type {Artifact, FeedbackEntry, ProjectSummary} from '../types';
 import {CoverDraftCard} from './cover-dock';
 import {CandidateReview} from './candidate-review';
+import {useVisibleShot} from './use-visible-shot';
 import {timedStoryboardRow} from './sound-plan';
 
 
@@ -48,10 +49,22 @@ function PreviewThumb({workspace, artifact, enabled}: {workspace: string; artifa
     : <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md" style={{background: 'var(--ink-850)', border: '1px solid var(--line)'}}><ImageIcon size={12} style={{color: 'var(--fg-dim)'}} /></span>;
 }
 
-export function ReviewPane(props: Parameters<typeof LegacyReviewPane>[0] & {onExport?: () => void; initialCandidate?: {artifactId: string; seconds: number}}) {
+export function ReviewPane(props: Parameters<typeof LegacyReviewPane>[0] & {onExport?: () => void; initialCandidate?: {artifactId: string; seconds: number}; showEvidence?: boolean; onEvidenceOpened?: () => void}) {
   const [advanced, setAdvanced] = useState(false);
+  const evidence = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!props.showEvidence || !evidence.current) return;
+    evidence.current.open = true;
+    if (!advanced) {
+      setAdvanced(true);
+      return;
+    }
+    evidence.current.querySelector('summary')?.focus({preventScroll: true});
+    evidence.current.scrollIntoView({block: 'start'});
+    props.onEvidenceOpened?.();
+  }, [advanced, props.showEvidence, props.onEvidenceOpened]);
   if (!props.project) return <p className="p-4">选择一个项目开始审片</p>;
-  return <div className="review-workspace"><CandidateReview key={`${props.workspace}:${props.project.id}`} project={props.project} workspace={props.workspace} artifacts={props.artifacts} onRefresh={props.onRefresh} onExport={props.onExport} initialCandidate={props.initialCandidate} /><details className="review-auxiliary" onToggle={(event) => setAdvanced(event.currentTarget.open)}><summary>辅助检查：关键帧与代码渲染</summary>{advanced ? <LegacyReviewPane {...props} /> : null}</details></div>;
+  return <div className="review-workspace"><CandidateReview key={`${props.workspace}:${props.project.id}`} project={props.project} workspace={props.workspace} artifacts={props.artifacts} onRefresh={props.onRefresh} onExport={props.onExport} initialCandidate={props.initialCandidate} /><details ref={evidence} className="review-auxiliary" onToggle={(event) => setAdvanced(event.currentTarget.open)}><summary>辅助检查：关键帧与代码渲染</summary>{advanced ? <LegacyReviewPane {...props} /> : null}</details></div>;
 }
 
 function LegacyReviewPane({
@@ -364,8 +377,8 @@ function LegacyReviewPane({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 border-b px-3 py-2" style={{borderColor: 'var(--line)'}}>
+    <div className="review-evidence-panel flex h-full min-h-0 flex-col">
+      <div className="review-evidence-toolbar flex items-center gap-2 border-b px-3 py-2" style={{borderColor: 'var(--line)'}}>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[12px] font-medium">
             <span className="truncate">{project.name}</span>
@@ -397,7 +410,7 @@ function LegacyReviewPane({
       </div> : null}
       <CoverDraftCard workspace={workspace} projectId={project.id} />
 
-      <div className="grid min-h-0 flex-1" style={{gridTemplateColumns: '1fr 230px'}}>
+      <div className="review-evidence-grid grid min-h-0 flex-1">
         <div className="flex min-h-0 flex-col items-center justify-center overflow-auto p-3" style={{background: 'var(--ink-950)'}}>
           {imageUrl ? (
             <img src={imageUrl} alt="审片画面" className="max-h-full max-w-full rounded-md object-contain" style={{border: '1px solid var(--line)'}} />
@@ -588,39 +601,40 @@ function parseStoryboard(markdown: string): {scenes: StoryboardScene[]; sections
   return {scenes, sections};
 }
 
-export function CodeStoryboardPane({storyboard, selectedCueId, onCueChange}: {
+export function CodeStoryboardPane({storyboard, selectedCueId, legacyIndex, onCueChange}: {
   storyboard?: string;
   selectedCueId?: string;
-  onCueChange: (id: string) => void;
+  legacyIndex?: number;
+  onCueChange: (id: string, legacyIndex?: number) => void;
 }) {
-  const [legacyIndex, setLegacyIndex] = useState<number | null>(null);
   const listId = useId();
+  const {scenes, sections} = useMemo(() => parseStoryboard(storyboard || ''), [storyboard]);
+  const cueIndex = scenes.findIndex(scene => scene.cueId && scene.cueId === selectedCueId);
+  const selected = Math.min(legacyIndex ?? Math.max(cueIndex, 0), scenes.length - 1);
+  const listRef = useVisibleShot(selected);
   if (!storyboard) {
     return <div className="flex h-full items-center justify-center text-[12px]" style={{color: 'var(--fg-dim)'}}>还没有分镜稿</div>;
   }
-  const {scenes, sections} = parseStoryboard(storyboard);
   if (!scenes.length) {
     return (
-      <div className="h-full overflow-auto p-5">
+      <div className="board-raw h-full overflow-auto p-5">
         <pre className="whitespace-pre-wrap font-sans text-[12px] leading-6" style={{color: 'var(--fg-muted)'}}>{storyboard}</pre>
       </div>
     );
   }
-  const cueIndex = scenes.findIndex(scene => scene.cueId && scene.cueId === selectedCueId);
-  const selected = legacyIndex !== null ? Math.min(legacyIndex, scenes.length - 1) : Math.max(cueIndex, 0);
   const active = scenes[selected];
   const optionId = (index: number) => listId + '-' + index;
   function select(index: number) {
     const cueId = scenes[index].cueId;
-    setLegacyIndex(cueId ? null : index);
-    if (cueId) onCueChange(cueId);
+    onCueChange(cueId || '', cueId ? undefined : index);
   }
   return (
-    <div className="grid h-full min-h-0" style={{gridTemplateColumns: 'minmax(124px, min(42%, 280px)) minmax(0, 1fr)'}}>
-      <aside className="flex min-h-0 flex-col" style={{borderRight: '1px solid var(--line)', background: 'var(--ink-900)'}}>
+    <div className="board-scenes grid h-full min-h-0">
+      <aside className="flex min-h-0 flex-col">
         <div className="px-3 py-2 text-[11px]" style={{color: 'var(--fg-muted)'}}>分镜</div>
         <div
           role="listbox"
+          ref={listRef}
           aria-label="画面分镜"
           aria-activedescendant={optionId(selected)}
           tabIndex={0}
@@ -634,7 +648,6 @@ export function CodeStoryboardPane({storyboard, selectedCueId, onCueChange}: {
             else return;
             event.preventDefault();
             select(next);
-            document.getElementById(optionId(next))?.scrollIntoView({block: 'nearest'});
           }}
         >
           {scenes.map((scene, index) => (
@@ -643,6 +656,7 @@ export function CodeStoryboardPane({storyboard, selectedCueId, onCueChange}: {
               type="button"
               role="option"
               id={optionId(index)}
+              title={scene.scene}
               tabIndex={-1}
               aria-selected={selected === index}
               data-active={selected === index}
@@ -662,7 +676,7 @@ export function CodeStoryboardPane({storyboard, selectedCueId, onCueChange}: {
           ))}
         </div>
       </aside>
-      <section className="min-h-0 overflow-auto p-5">
+      <section key={selected} className="min-h-0 overflow-auto p-5" aria-label="镜头详情" tabIndex={0}>
         <div className="flex flex-wrap items-center gap-2">
           <span className="badge badge-accent">{active.time}</span>
           <strong className="min-w-0 break-words text-[15px]">{active.scene}</strong>

@@ -1,4 +1,5 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {selectedResource} from '../utils/library-search';
 import {AlertTriangle, Check, Film, Image as ImageIcon, Library, LoaderCircle, Music2, RefreshCw, Search, X} from 'lucide-react';
 import {callCapability} from '../api/capability';
 import {UserError} from '../components/ui';
@@ -95,7 +96,10 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
   const initialScene = music?.scene.slice(0, 200) || '';
   const [query, setQuery] = useState(initialScene);
   const [items, setItems] = useState<ExternalAsset[]>([]);
-  const [selected, setSelected] = useState<ExternalAsset | null>(null);
+  const [selectedId, setSelectedId] = useState('');
+  const list = useRef<HTMLDivElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [previewError, setPreviewError] = useState('');
   const [importError, setImportError] = useState('');
@@ -112,8 +116,10 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
   importingRef.current = importing;
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const editor = dialogRef.current?.closest('.timeline-editor');
     const frame = requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus());
     const keydown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!importingRef.current) closeRef.current(); return; }
       if (event.key !== 'Tab') return;
       const elements = [...(dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), video[controls], audio[controls]') ?? [])].filter((element) => element.getClientRects().length);
@@ -122,7 +128,17 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     };
     document.addEventListener('keydown', keydown, true);
-    return () => { cancelAnimationFrame(frame); document.removeEventListener('keydown', keydown, true); requestAnimationFrame(() => previous?.isConnected && previous.focus()); };
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', keydown, true);
+      requestAnimationFrame(() => {
+        if (dialogRef.current?.isConnected || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+        // The dock is unmounted when the window shrinks to drawer mode.
+        const target = previous?.isConnected && previous !== document.body && previous.getClientRects().length
+          ? previous : editor?.querySelector<HTMLButtonElement>('[data-testid="timeline-media-toggle"]');
+        target?.focus();
+      });
+    };
   }, []);
   const [error, setError] = useState('');
   const activeLibrary = libraries.find((item) => item.id === libraryID) || null;
@@ -133,6 +149,7 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
     return preferredOnly ? preferred : [...preferred, ...items.filter(asset => !isPreferred(asset))];
   }, [items, musicMode, preferredOnly]);
   const visible = useMemo(() => ranked.slice(page * pageSize, (page + 1) * pageSize), [ranked, page]);
+  const selected = loading || error ? null : selectedResource(visible, selectedId);
 
   useEffect(() => {
     if (libraryState === 'ready' || libraryState === 'error') {
@@ -153,12 +170,15 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
     setSearchAttempt((current) => current + 1);
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let active = true;
-    if (musicMode ? (online ? !onlineKeyword : !appliedQuery) : !libraryID) { setSearching(false); return; }
-    setSearching(true);
+    setItems([]);
+    setPage(0);
+    setSelectedId('');
     setError('');
     setImportError('');
+    if (musicMode ? (online ? !onlineKeyword : !appliedQuery) : !libraryID) { setSearching(false); return; }
+    setSearching(true);
     async function loadCandidates() {
       if (musicMode) {
         if (online) {
@@ -210,19 +230,24 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
     return () => { active = false; };
   }, [musicMode ? '' : libraryID, musicMode ? false : isLocal, kind, appliedQuery, searchAttempt, musicMode, musicDuration, audioPurpose, online, online ? onlineKeyword : '']);
 
-  useEffect(() => {
-    setSelected(current => visible.find(item => item.id === current?.id) || visible[0] || null);
-  }, [visible]);
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [page, preferredOnly, items]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let active = true;
+    if (detail.current) detail.current.scrollTop = 0;
+    setImportError('');
     setPreviewUrl('');
     setPreviewError('');
     if (selected?.online) {
       setPreviewUrl(selected.online.download_url);
       return;
     }
-    if (!selected?.path) return;
+    if (!selected?.path) {
+      if (selected) setPreviewError('该素材缺少预览路径');
+      return;
+    }
     const preview = (options: Record<string, unknown>) => callCapability<Record<string, any>>('media-library.asset.preview', {
       ...options,
       asset_id: selected.id,
@@ -317,7 +342,6 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
   function pickAudioPurpose(purpose: AudioPurpose) {
     if (purpose === audioPurpose) return;
     setItems([]);
-    setSelected(null);
     setOnline(false);
     setOnlineKeyword('');
     setAudioPurpose(purpose);
@@ -338,9 +362,9 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
           <option value={localSources}>本地来源</option>
           {libraries.map((library) => <option key={library.id} value={library.id}>{library.name}{library.state === 'offline' ? ' · 离线' : ''}{library.access_mode === 'read_only' ? ' · 只读' : ''}</option>)}
         </select> : null}
-        <div className="media-search flex-1"><Search size={13} /><input value={query} disabled={importing} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') search(); }} maxLength={200} placeholder={musicMode ? (audioPurpose === 'sfx' ? '例如：转场、掌声、脚步声' : '例如：拉丁舞课堂，节拍清晰') : '搜索课程、名称或标签'} aria-label={musicMode ? '音频使用场景' : '搜索媒体资源库'} /></div>
+        <div className="media-search flex-1"><Search size={13} /><input ref={searchField} value={query} disabled={importing} onChange={(event) => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) search(); }} maxLength={200} placeholder={musicMode ? (audioPurpose === 'sfx' ? '例如：转场、掌声、脚步声' : '例如：拉丁舞课堂，节拍清晰') : '搜索课程、名称或标签'} aria-label={musicMode ? '音频使用场景' : '搜索媒体资源库'} /></div>
         <button type="button" className="btn" disabled={loading || (!musicMode && !libraryID) || importing} onClick={search}><Search size={12} />{searching && !online ? '搜索中…' : musicMode ? '推荐' + audioLabel : '搜索'}</button>
-        {musicMode ? <button type="button" className="btn btn-ghost" disabled={loading || importing || !onlineKeyword || query.trim() !== appliedQuery} onClick={() => { setItems([]); setSelected(null); setPreferredOnly(false); setOnline(true); setSearchAttempt(value => value + 1); }}><Music2 size={12} />搜索在线{audioLabel}</button> : <button type="button" className="btn btn-ghost" disabled={loading || importing} onClick={() => { reloadLibraries(); setSearchAttempt(value => value + 1); }}><RefreshCw size={12} />刷新资源库</button>}
+        {musicMode ? <button type="button" className="btn btn-ghost" disabled={loading || importing || !onlineKeyword || query.trim() !== appliedQuery} onClick={() => { setPreferredOnly(false); setOnline(true); setSearchAttempt(value => value + 1); }}><Music2 size={12} />搜索在线{audioLabel}</button> : <button type="button" className="btn btn-ghost" disabled={loading || importing} onClick={() => { reloadLibraries(); setSearchAttempt(value => value + 1); }}><RefreshCw size={12} />刷新资源库</button>}
       </div>
       <div className="external-library-filters">
         {musicMode ? <><button type="button" data-active={audioPurpose === 'music'} aria-pressed={audioPurpose === 'music'} disabled={importing} onClick={() => pickAudioPurpose('music')}>背景音乐（BGM）</button><button type="button" data-active={audioPurpose === 'sfx'} aria-pressed={audioPurpose === 'sfx'} disabled={importing} onClick={() => pickAudioPurpose('sfx')}>音效</button></> : null}
@@ -351,23 +375,29 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
       {libraryError && !isLocal ? <div className="external-library-error"><UserError error={libraryError} context="读取媒体资源库" compact /></div> : null}
       {error ? <div className="external-library-error"><UserError error={error} context={online ? '搜索在线音频' : musicMode ? '推荐' + audioLabel : '媒体资源库'} compact /></div> : null}
       <div className="external-library-body">
-        <div className="external-library-list">
-          {loading ? <div className="external-library-empty"><LoaderCircle className="animate-spin" size={18} />正在读取素材…</div> : null}
-          {!loading && !visible.length && !error ? <div className="external-library-empty">{preferredOnly ? '没有标记为「剪辑优先」的匹配素材。' : musicMode ? (appliedQuery ? (online ? '在线' : '库内') + '暂无匹配的' + audioLabel : '填写场景后即可查找音频。') : '没有匹配素材。可以切换来源、搜索词或类型。'}</div> : null}
-          {!loading && visible.map((asset) => <button key={asset.id} type="button" className="external-library-item" data-active={selected?.id === asset.id} aria-pressed={selected?.id === asset.id} disabled={importing} onClick={() => setSelected(asset)}>
+        <div className="external-library-list" ref={list} role="group" aria-label="素材结果" aria-busy={loading}>
+          {loading ? <div className="external-library-empty" role="status"><LoaderCircle className="animate-spin" size={18} />正在读取素材…</div> : null}
+          {!loading && !visible.length && !error ? <div className="external-library-empty">
+            <span role="status">{preferredOnly ? '没有标记为「剪辑优先」的匹配素材。' : musicMode ? (appliedQuery ? (online ? '在线' : '库内') + '暂无匹配的' + audioLabel : '填写场景后即可查找音频。') : '没有匹配素材。可以切换来源、搜索词或类型。'}</span>
+            {preferredOnly || (!musicMode && (appliedQuery || kind !== 'all')) ? <button type="button" className="btn" onClick={() => {
+              setPreferredOnly(false); setPage(0);
+              if (!musicMode) {setQuery(''); setAppliedQuery(''); setKind('all');}
+              searchField.current?.focus();
+            }}>清除筛选</button> : null}
+          </div> : null}
+          {!loading && !error && visible.map((asset) => <button key={asset.id} type="button" className="external-library-item" data-active={selected?.id === asset.id} aria-pressed={selected?.id === asset.id} disabled={importing} onClick={() => setSelectedId(asset.id)}>
             <span className="external-library-kind">{assetIcon(asset.kind)}</span>
           <span className="min-w-0 flex-1 text-left"><strong>{asset.title || '未命名素材'}</strong><small>{asset.online ? durationLabel(asset.duration_ms) : musicMode ? asset.reasons?.join(' · ') : `${assetKindLabel(asset.kind)} · ${humanBytes(asset.bytes)} · ${durationLabel(asset.duration_ms) || (asset.kind === 'image' ? '静态素材' : '时长待读取')}`}</small><em>{!musicMode && isPreferred(asset) ? '剪辑优先 · ' : ''}{asset.license_name || '许可未声明'}</em></span>
             {selected?.id === asset.id ? <Check size={13} /> : null}
           </button>)}
         </div>
-        <div className="external-library-detail">
-          {selected ? <>
-            <div className="external-library-preview">
-              {previewUrl && selected.kind === 'video' ? <video src={previewUrl} controls muted playsInline /> : null}
+        {selected ? <div className="external-library-detail" ref={detail} role="region" aria-label="素材详情">
+            <div className="external-library-preview" key={selected.id}>
+              {previewUrl && selected.kind === 'video' && !previewError ? <video src={previewUrl} controls muted playsInline aria-label={selected.title} onError={() => setPreviewError('视频暂时无法播放。')} /> : null}
               {previewUrl && selected.kind === 'audio' && !previewError ? <audio key={previewUrl} src={previewUrl} controls preload="metadata" onError={() => setPreviewError('音频暂时无法播放。')} /> : null}
-              {previewUrl && selected.kind === 'image' ? <img src={previewUrl} alt={selected.title} /> : null}
+              {previewUrl && selected.kind === 'image' && !previewError ? <img src={previewUrl} alt={selected.title} onError={() => setPreviewError('图片暂时无法显示。')} /> : null}
               {!previewUrl && !previewError ? <div className="external-library-empty">正在读取安全预览…</div> : null}
-              {previewError ? <div className="external-library-empty">{previewError}</div> : null}
+              {previewError ? <div role="status" className="external-library-empty">{previewError}</div> : null}
             </div>
             <div className="external-library-detail-copy">
               <strong>{selected.title}</strong>
@@ -378,11 +408,10 @@ export function ExternalMediaLibraryPicker({workspace, projectId, music, onClose
               {selected.online ? <label>入库位置<select className="field" value={targetID} disabled={importing} onChange={event => setTargetID(event.target.value)}><option value="">{libraryState === 'loading' ? '正在读取资源库…' : targets.length ? '选择本地资源库' : '暂无可写的本地资源库'}</option>{targets.map(library => <option key={library.id} value={library.id}>{library.name}</option>)}</select></label> : null}
               <button type="button" className="btn btn-primary" disabled={loading || !!error || importing || Boolean(selected.online && !targetID)} onClick={() => void importSelected()}>{importing ? '正在登记到项目…' : musicMode ? (selected.online ? '入库并加入' : '加入') + trackLabel : '加入当前项目'}</button>
             </div>
-          </> : <div className="external-library-empty">从左侧选择一个素材查看详情。</div>}
-        </div>
+        </div> : null}
       </div>
       <div className="external-library-filters" aria-label="素材分页">
-        <span>{loading ? '正在检索' : `共 ${ranked.length} 项 · 第 ${page + 1} 页`}</span>
+        <span role="status">{loading ? '正在检索' : error ? '检索失败' : ranked.length ? `共 ${ranked.length} 项 · 第 ${page + 1} 页` : '共 0 项'}</span>
         <button type="button" disabled={loading || importing || page === 0} onClick={() => setPage(current => current - 1)}>上一页</button>
         <button type="button" disabled={loading || importing || (page + 1) * pageSize >= ranked.length} onClick={() => setPage(current => current + 1)}>下一页</button>
       </div>

@@ -61,7 +61,7 @@ test('shell separates project tools from creation stages and keeps the dark edit
 
 test('A17 narrow shell keeps the transport and status facts inside 320px', () => {
   assert.match(app, /className="workbench-shell/);
-  assert.match(styles, /\.workbench-shell \{ grid-template-rows: 92px 1fr 28px !important/);
+  assert.match(styles, /\.workbench-shell:not\(\[data-stage="library"\]\) \{ grid-template-rows: 92px 1fr 28px !important/);
   assert.match(styles, /\.program-monitor-controls \.nle-transport-duration \{ display: none/);
   assert.match(styles, /\.studio-status-bar > :nth-child\(2\)/);
 });

@@ -1,3 +1,4 @@
+import {editingRules, profileFor} from '../utils/editing-profile';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Check, Clock3, Film, Sparkles, X} from 'lucide-react';
 import {callCapability, hostInvoke} from '../api/capability';
@@ -168,6 +169,7 @@ export function CreateDialog({open, libraryRoot, accounts, initialAccount, initi
           </div>
           <dl className="create-project-placement-summary">
             <div className="project-library-meta"><dt>默认封面</dt><dd>{coverReferenceLabel(defaultCover, coverTemplates)}{defaultCover && !album?.default_cover && account ? ' · 继承自账号' : ''}</dd></div>
+            {account && <div className="project-library-meta"><dt>账号规则</dt><dd>{editingRules(profileFor(account))}</dd></div>}
             <div className="project-library-meta"><dt>保存路径</dt><dd><code>{(name.trim() ? location : projectFolder) || '请选择保存文件夹'}</code></dd></div>
           </dl>
           {!account && <div className="flex flex-wrap gap-2">

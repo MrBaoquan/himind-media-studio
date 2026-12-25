@@ -19,6 +19,19 @@ func artifactRegisterCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if !idPattern.MatchString(projectID) {
 		return nil, himindjsonrpc.InvalidParams("project_id is required")
 	}
+	if in.Naming != nil {
+		n, e := validatedNaming(*in.Naming)
+		if e != nil {
+			return nil, himindjsonrpc.InvalidParams(e.Error())
+		}
+		if in.ArtifactRole != "delivery" {
+			return nil, himindjsonrpc.InvalidParams("只可为成片指定作品名")
+		}
+		in.Naming = &n
+	}
+	if in.ExpectedTimelineSHA256 != "" || in.ImagePath != "" || (in.ArtifactRole == "delivery" && in.SHA256 != "") {
+		return registerFinishedEdition(root, projectID, in)
+	}
 	if in.ExternalAssetRef != nil && (len(in.ExternalAssetRef.FixedRef) > 0 || (in.ExternalAssetRef.SourceLibraryID != "" && in.ExternalAssetRef.SourceAssetID != "")) {
 		return registerMediaLibraryArtifact(root, projectID, in)
 	}
@@ -148,6 +161,7 @@ func artifactRegisterCapability(in requestInput) (any, *himindjsonrpc.Error) {
 	if makeErr != nil {
 		return nil, himindjsonrpc.InternalError(fmt.Sprintf("register artifact: %v", makeErr))
 	}
+	item.Naming = in.Naming
 	item.Title = firstNonEmpty(strings.TrimSpace(in.Title), filepath.Base(sourcePath))
 	item.Role = desiredRole
 	if normalizedCover != nil {

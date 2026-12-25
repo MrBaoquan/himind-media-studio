@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 import {ArrowUpRight, Eraser, Film, Folder, FolderOpen, Image as ImageIcon, MoreHorizontal, Play, Plus, Search, Settings2, Trash2, Unlink, X} from 'lucide-react';
 import {callCapability, hostInvoke} from '../api/capability';
 import {UserError} from '../components/ui';
@@ -7,6 +7,7 @@ import {createPreviewReadQueue} from '../utils/preview-read-queue';
 import {retryCapacity} from '../utils/capability-retry';
 import {fixedOverlayPoint} from '../utils/plugin-viewport';
 import {openDeliveryArtifact} from '../utils/delivery-output';
+import {libraryArtifacts, libraryLayout, type LibraryAction} from '../utils/project-library';
 import {ProjectLibraryPreview, type ProjectPreviewAction} from './project-library-preview';
 import './project-library.css';
 
@@ -16,6 +17,21 @@ export type ProjectLibraryStatus = 'loading' | 'ready' | 'error';
 const thumbnails = createPreviewReadQueue(2);
 const videoLabels = {empty: '尚无成片', current: '当前成片', available: '已有成片', history: '有历史成片'};
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {year: 'numeric', month: '2-digit', day: '2-digit'});
+const artifactLabels = {
+  file: ['打开文件', '打开视频文件', Film],
+  preview: ['预览', '预览视频', Film],
+  cover: ['封面', '打开封面', ImageIcon],
+  'preview-cover': ['封面', '预览封面', ImageIcon],
+  folder: ['文件夹', '打开所在文件夹', FolderOpen],
+} as const;
+
+function ArtifactLabel({kind, expanded = false}: {kind: LibraryAction['kind']; expanded?: boolean}) {
+  const [short, label, Icon] = artifactLabels[kind];
+  return <><Icon size={14} aria-hidden="true" />{expanded ? label : short}</>;
+}
+
+const keyFor = (project: ProjectSummary) => JSON.stringify([project.workspace_root, project.id]);
+const mediaKey = (project: ProjectSummary) => JSON.stringify([keyFor(project), project.library_media?.artifact_id, project.library_media?.latest_export]);
 
 type ProjectRemovalKind = NonNullable<ProjectSummary['removal_kind']>;
 type ProjectRemovalResult = {kind: ProjectRemovalKind; cleanup_path?: string};
@@ -60,7 +76,7 @@ function ProjectThumbnail({project, active, onOpen}: {project: ProjectSummary; a
     return () => {live = false;};
   }, [active, visible, workspace, project.id, imageKey, missing, empty, thumbnail?.key]);
   return <button ref={anchor} type="button" className="project-library-thumbnail" aria-haspopup="dialog"
-    title="预览视频与封面" aria-label={'预览视频与封面 · ' + (project.name || project.id)} disabled={missing} onClick={onOpen}>
+    title={empty ? '尚无成片' : '预览视频与封面'} aria-label={'预览视频与封面 · ' + (project.name || project.id)} disabled={missing || empty} onClick={onOpen}>
     {image ? <><img src={image} alt="" onError={() => setThumbnail({key: imageKey, url: ''})} /><Play className="project-thumbnail-play" size={13} aria-hidden="true" /></> : <Film size={18} aria-hidden="true" />}
   </button>;
 }
@@ -91,41 +107,90 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
   const [removing, setRemoving] = useState<{project: ProjectSummary; kind: ProjectRemovalKind; root: string}>();
   const [cleaning, setCleaning] = useState<ProjectSummary>();
   const [removalNotice, setRemovalNotice] = useState('');
-  const [exportOpenError, setExportOpenError] = useState('');
+  const [exportOpenError, setExportOpenError] = useState<{key: string; message: string}>();
+  const openRequest = useRef(0);
+  const returnKey = useRef('');
   const [menu, setMenu] = useState<{key: string; x: number; y: number}>();
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTrigger = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [previewTab, setPreviewTab] = useState<'video' | 'cover' | null>(null);
   const results = useRef<HTMLDivElement>(null);
+  const sizing = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState(() => libraryLayout(0, 0, 0, 0));
   const scroll = useRef(0);
   const account = accounts.find(item => item.id === accountId);
   const album = account?.albums.find(item => item.id === albumId);
   const normalized = query.trim().toLocaleLowerCase();
-  const matches = projects.filter(project => project.name.toLocaleLowerCase().includes(normalized)).sort((left, right) => {
+  const matches = projects.filter(project => (project.name + ' ' + (project.library_media?.display_name || '')).toLocaleLowerCase().includes(normalized)).sort((left, right) => {
     const names = left.name.localeCompare(right.name, 'zh-CN', {numeric: true});
     if (sort === 'name') return names;
     return (Date.parse(right.activity_at || right.updated_at) || 0) - (Date.parse(left.activity_at || left.updated_at) || 0) || names;
   });
-  const keyFor = (project: ProjectSummary) => JSON.stringify([project.workspace_root, project.id]);
   const selected = matches.find(project => project.project_link_state !== 'missing' && keyFor(project) === selectedKey);
   const menuProject = menu && matches.find(project => keyFor(project) === menu.key);
+  const menuActions = menuProject ? libraryArtifacts(menuProject, layout.mode === 'full').menu : [];
   const deleteKind = menuProject?.can_delete_linked_project ? 'records' : menuProject?.removal_kind === 'link' ? undefined : menuProject?.removal_kind;
   const canLink = accounts.some(item => item.albums.length);
 
-  useEffect(() => {
-    if (!active) {setMenu(undefined); return;}
-    if (results.current) results.current.scrollTop = scroll.current;
+  useLayoutEffect(() => {
+    const list = results.current;
+    const sample = sizing.current;
+    if (!active || !list || !sample) return;
+    const group = sample.querySelector<HTMLElement>('.project-library-artifacts')!;
+    const primary = group.firstElementChild!;
+    const date = sample.querySelector('time')!;
+    // Measure one complete set, never the visible subset or a row affected by filtering.
+    const measure = () => {
+      const style = getComputedStyle(list);
+      const width = list.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const next = libraryLayout(width, group.getBoundingClientRect().width,
+        primary.getBoundingClientRect().width, date.getBoundingClientRect().width);
+      const focused = document.activeElement;
+      if (next.mode !== 'full' && focused?.matches('.project-library-artifacts button:not(:first-child)')) {
+        focused.closest('.project-library-row')?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.focus({preventScroll: true});
+      }
+      setLayout(current => current.mode === next.mode && current.columns === next.columns ? current : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const item of [list, group, primary, date]) observer.observe(item);
+    return () => observer.disconnect();
   }, [active]);
+
+  useEffect(() => {
+    ++openRequest.current;
+    setExportOpenError(undefined);
+    setMenu(undefined);
+  }, [active, root, accountId, albumId, normalized]);
+
+  useLayoutEffect(() => {
+    const list = results.current;
+    if (!active || !list || status !== 'ready') return;
+    list.scrollTop = scroll.current;
+    if (returnKey.current) {
+      const row = Array.from(list.querySelectorAll<HTMLElement>('.project-library-row'))
+        .find(item => item.dataset.key === returnKey.current);
+      const button = row?.querySelector<HTMLButtonElement>('.project-library-open:enabled');
+      (button ?? searchRef.current)?.focus({preventScroll: true});
+      button?.scrollIntoView({block: 'nearest'});
+      returnKey.current = '';
+    }
+  }, [active, status]);
 
   useLayoutEffect(() => {
     const panel = menuRef.current;
     if (!menu || !panel) return;
-    const rect = panel.getBoundingClientRect();
-    const point = fixedOverlayPoint(menu.x, menu.y, rect.width, rect.height);
-    Object.assign(panel.style, {left: `${point.left}px`, top: `${point.top}px`});
-    panel.querySelector('button')?.focus({preventScroll: true});
-  }, [menu]);
+    const position = () => {
+      const rect = panel.getBoundingClientRect();
+      const point = fixedOverlayPoint(menu.x, menu.y, rect.width, rect.height);
+      Object.assign(panel.style, {left: `${point.left}px`, top: `${point.top}px`});
+    };
+    position();
+    if (!panel.contains(document.activeElement)) panel.querySelector('button')?.focus({preventScroll: true});
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
+  }, [menu, layout, menuActions.length]);
 
   useEffect(() => {
     if (!menu || !active) return;
@@ -146,6 +211,27 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
   function openMenu(key: string, trigger: HTMLButtonElement, x: number, y: number) {
     menuTrigger.current = trigger;
     setMenu({key, x, y});
+  }
+
+  function openProject(project: ProjectSummary, action: ProjectPreviewAction) {
+    returnKey.current = keyFor(project);
+    onOpen(project, action);
+  }
+
+  function openPreview(project: ProjectSummary, tab: 'video' | 'cover') {
+    setSelectedKey(keyFor(project));
+    setPreviewTab(tab);
+  }
+
+  function runArtifact(project: ProjectSummary, action: LibraryAction) {
+    const request = ++openRequest.current;
+    setExportOpenError(undefined);
+    if (!('path' in action)) return openPreview(project, action.kind === 'preview' ? 'video' : 'cover');
+    if (!project.workspace_root) return;
+    void openDeliveryArtifact(project.workspace_root, action.id, action.path, action.kind === 'folder' ? 'folder' : 'file')
+      .catch(reason => {
+        if (request === openRequest.current) setExportOpenError({key: mediaKey(project), message: reason instanceof Error ? reason.message : String(reason)});
+      });
   }
 
   return <section className="project-library" aria-label="项目库" hidden={!active}>
@@ -174,14 +260,21 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
       </div>
       <button type="button" className="btn btn-primary" disabled={status !== 'ready'} onClick={onNew}><Plus size={15} />新建项目</button>
     </header>
-    <div className="project-library-toolbar">
-      <label className="project-library-search"><Search size={15} aria-hidden="true" /><input ref={searchRef} className="field" type="search" placeholder="搜索项目" aria-label="搜索工程" value={query} onChange={event => setQuery(event.target.value)} /></label>
+    <div className="project-library-toolbar" data-testid="library-toolbar">
+      <label className="project-library-search"><Search size={15} aria-hidden="true" /><input ref={searchRef} className="field" type="search" placeholder="搜索项目" aria-label="搜索项目" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <span role="status" className="project-library-count">{status === 'ready' ? matches.length + ' 个项目' : ''}</span>
       <select className="field" aria-label="项目排序" value={sort} onChange={event => setSort(event.target.value)}>
         <option value="activity">最近编辑</option><option value="name">项目名称</option>
       </select>
     </div>
-    <div ref={results} className="project-library-results" aria-busy={status === 'loading'} onScroll={event => {
+    <div ref={sizing} aria-hidden="true" className="project-library-sizer">
+      <div className="project-library-artifacts">
+        {(['file', 'cover', 'folder'] as const).map(kind => <span className="btn btn-ghost" key={kind}><ArtifactLabel kind={kind} /></span>)}
+      </div>
+      <time className="project-library-activity">{dateFormat.format(new Date(2026, 11, 28))}</time>
+    </div>
+    <div ref={results} className="project-library-results" data-layout={layout.mode} data-testid="library-results"
+      style={{'--library-columns': layout.columns} as CSSProperties} aria-busy={status === 'loading'} onScroll={event => {
       if (active) scroll.current = event.currentTarget.scrollTop;
       setMenu(undefined);
     }}>
@@ -193,11 +286,10 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
       </div> : null}
       {status === 'ready' && !matches.length ? <div className="project-library-feedback">
         <p>{normalized ? '没有匹配的项目' : albumId === UNFILED_ALBUM ? '没有未归入专辑的项目' : '这里还没有项目'}</p>
-        {normalized ? <button type="button" className="btn" onClick={() => setQuery('')}>清除搜索</button> : null}
+        {normalized ? <button type="button" className="btn" onClick={() => {setQuery(''); searchRef.current?.focus();}}>清除搜索</button> : null}
       </div> : null}
-      {exportOpenError && <UserError error={exportOpenError} context="打开项目产物" compact />}
-      {matches.length ? <><div className="project-library-columns" aria-hidden="true"><span>项目</span><span>产物</span><span>最近编辑</span><span /></div>
-      <ul className="project-library-list" aria-label="工程列表">
+      {matches.length ? <><div className="project-library-columns" aria-hidden="true"><span>项目</span><span data-testid="library-artifacts-heading">产物</span><span data-testid="library-date-heading">最近编辑</span><span /></div>
+      <ul className="project-library-list" aria-label="项目列表">
         {matches.map(project => {
           const owner = accounts.find(item => item.id === project.owner_account_id);
           const album = owner?.albums.find(item => item.id === project.album_id);
@@ -206,16 +298,9 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
           const placement = missing ? '原目录不可用' : [owner?.name, album?.name].filter(Boolean).join(' / ') || '未归入专辑';
           const updated = Date.parse(project.activity_at || project.updated_at);
           const video = project.library_media;
-          const exported = video?.latest_export;
-          const state = missing ? '需要重连' : video ? (video.state === 'current' && video.working_draft ? '当前主版本' : videoLabels[video.state]) : '—';
-          const openPreview = (tab: 'video' | 'cover') => {setSelectedKey(key); setPreviewTab(tab);};
-          const openExport = (path: string, mode: 'file' | 'folder' = 'file') => {
-            if (!exported || !project.workspace_root) return;
-            setExportOpenError('');
-            void openDeliveryArtifact(project.workspace_root, exported.video_id, path, mode)
-              .catch(reason => setExportOpenError(reason instanceof Error ? reason.message : String(reason)));
-          };
-          return <li key={key} className="project-library-row" onContextMenu={event => {
+          const artifacts = libraryArtifacts(project, layout.mode === 'full');
+          const state = missing ? '需要重连' : video ? (video.state === 'current' && video.working_draft ? '当前主版本' : videoLabels[video.state]) : '成片信息待核对';
+          return <li key={key} data-key={key} className="project-library-row" onContextMenu={event => {
             const trigger = event.currentTarget.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');
             if (!trigger) return;
             event.preventDefault();
@@ -228,40 +313,44 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
             const rect = trigger.getBoundingClientRect();
             openMenu(key, trigger, rect.right, rect.bottom);
           }}>
-            <ProjectThumbnail project={project} active={active} onOpen={() => openPreview(video?.cover_id ? 'cover' : 'video')} />
+            <ProjectThumbnail project={project} active={active} onOpen={() => openPreview(project, video?.cover_id ? 'cover' : 'video')} />
             <button type="button" className="project-library-open" title={project.name} disabled={missing}
               aria-label={'继续创作 · ' + (project.name || project.id)}
-              onClick={() => onOpen(project, {kind: 'continue', hasTimeline: project.has_timeline})}>
+              onClick={() => openProject(project, {kind: 'continue', hasTimeline: project.has_timeline})}>
               <span><strong>{project.name || project.id}</strong>
-                <small>{placement}</small>
+                <small title={video?.display_name}>{placement}{video?.display_name && video.display_name !== project.name ? '  /  ' + video.display_name : ''}</small>
               </span>
               <ArrowUpRight size={15} aria-hidden="true" />
             </button>
             <div className="project-library-video-state" data-state={missing ? 'missing' : video?.state}>
-              {!missing && video?.artifact_id ? <>
+              {artifacts.inline.length ? <>
                 <div className="project-library-artifacts">
-                  <button type="button" className="btn btn-ghost" aria-label={`打开视频 · ${project.name}`}
-                    onClick={() => exported ? openExport(exported.video_path) : openPreview('video')}><Film size={14} aria-hidden="true" />视频</button>
-                  {(exported?.cover_path || (!exported && video.cover_id)) && <button type="button" className="btn btn-ghost" aria-label={`打开封面 · ${project.name}`}
-                    onClick={() => exported?.cover_path ? openExport(exported.cover_path) : openPreview('cover')}><ImageIcon size={14} aria-hidden="true" />封面</button>}
-                  {exported && <button type="button" className="btn btn-ghost" aria-label={`打开所在文件夹 · ${project.name}`}
-                    onClick={() => openExport(exported.video_path, 'folder')} title="打开所在文件夹"><FolderOpen size={14} aria-hidden="true" />文件夹</button>}
+                  {artifacts.inline.map(action => <button key={action.kind} type="button" className="btn btn-ghost"
+                    aria-label={`${action.kind === 'file' ? '打开文件' : artifactLabels[action.kind][1]} · ${project.name}`}
+                    title={artifactLabels[action.kind][1]} onClick={() => runArtifact(project, action)}>
+                    <ArtifactLabel kind={action.kind} />
+                  </button>)}
                 </div>
-                <small>{exported ? '最近导出' : video.published ? '已交付' : state}{(exported ? exported.cover_path : video.cover_id) ? '' : ' · 无封面'}</small>
+                <small>{artifacts.exported ? '最近导出' : video?.published ? '已交付' : state}{artifacts.hasCover ? '' : ' · 待关联封面'}</small>
               </> : <span>{state}</span>}
             </div>
-            <time className="project-library-activity" dateTime={Number.isFinite(updated) ? new Date(updated).toISOString() : undefined}>{Number.isFinite(updated) ? dateFormat.format(updated) : '—'}</time>
+            <time className="project-library-activity" data-testid="library-activity" dateTime={Number.isFinite(updated) ? new Date(updated).toISOString() : undefined}>
+              <span className={layout.mode === 'stacked' ? undefined : 'sr-only'}>最近编辑 </span>{Number.isFinite(updated) ? dateFormat.format(updated) : '—'}
+            </time>
             <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={menu?.key === key} aria-label={'项目操作 · ' + project.name} title="项目操作" onClick={event => {
               if (menu?.key === key) {setMenu(undefined); return;}
               const rect = event.currentTarget.getBoundingClientRect();
               openMenu(key, event.currentTarget, rect.right, rect.bottom);
             }}><MoreHorizontal size={18} /></button>
+            {exportOpenError?.key === mediaKey(project) && <div className="project-library-open-error">
+              <UserError error={exportOpenError.message} context="打开项目产物" compact />
+            </div>}
           </li>;
         })}
       </ul></> : null}
     </div>
     </div>
-    {active && menuProject ? <div ref={menuRef} role="menu" aria-label={'项目操作 · ' + menuProject.name} className="project-library-menu"
+    {active && menuProject ? <div ref={menuRef} role="menu" data-testid="library-menu" aria-label={'项目操作 · ' + menuProject.name} className="project-library-menu"
       onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget) && !menuTrigger.current?.contains(event.relatedTarget)) setMenu(undefined);
       }}
@@ -280,6 +369,12 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
           items[next]?.focus();
         }
       }}>
+      {menuActions.map(action => <button key={action.kind} type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        setMenu(undefined);
+        menuTrigger.current?.focus({preventScroll: true});
+        runArtifact(menuProject, action);
+      }}><ArtifactLabel kind={action.kind} expanded /></button>)}
+      {menuActions.length > 0 && <hr role="separator" />}
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => {setMenu(undefined); setDetail(menuProject);}}><Folder size={15} />项目详情</button>
       {menuProject.project_link_state !== 'missing' ? <button type="button" role="menuitem" tabIndex={-1} onClick={() => {setCleaning(menuProject); setMenu(undefined);}}><Eraser size={15} />清理缓存与旧版本…</button> : null}
       {menuProject.project_link_state === 'missing' || (!menuProject.owner_account_id && canLink) ?
@@ -298,7 +393,7 @@ export function ProjectLibrary({active, root, accounts, accountId, albumId, proj
       <ProjectLibraryPreview key={`${selectedKey}:${previewTab}`} project={selected} active={active} initialTab={previewTab}
         initialVideoId={selected.library_media?.artifact_id} onOpen={action => {
         setPreviewTab(null);
-        onOpen(selected, action);
+        openProject(selected, action);
       }} />
     </ProjectModal> : null}
     {detail ? <ProjectModal title={detail.name} className="project-action-modal" onClose={() => {setDetail(undefined); restoreMenuFocus();}}>
@@ -419,14 +514,14 @@ export function ProjectModal({title, children, busy, open = true, className = ''
   title: string; children: ReactNode; busy?: boolean; open?: boolean; className?: string; onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog || !open) return;
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
     return () => { dialog.close(); };
   }, [open]);
-  return <dialog ref={ref} className={`project-library-modal ${className}`} aria-label={title} onCancel={event => {event.preventDefault(); if (!busy) onClose();}}>
+  return <dialog ref={ref} data-testid="library-dialog" className={`project-library-modal ${className}`} aria-label={title} onCancel={event => {event.preventDefault(); if (!busy) onClose();}}>
     <header><h2>{title}</h2><button type="button" className="icon-btn" aria-label={'关闭' + title} disabled={busy} onClick={onClose}><X size={16} /></button></header>
     {children}
   </dialog>;

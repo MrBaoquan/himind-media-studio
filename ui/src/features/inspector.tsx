@@ -140,7 +140,7 @@ export function Inspector({
             <Kv label="渲染一致性" value={<Badge tone={determinismTone}>{determinismLabel}</Badge>} />
             <Kv label="审片画面" value={`${previews.length} 个`} />
             <Kv label="成片" value={`${videos.length} 个`} />
-            <Kv label="时长" value={`${detail.project.duration_seconds ?? 0}s`} />
+            <Kv label={detail.project.mode === 'source_cut' ? '需求目标时长' : '目标时长'} value={`${detail.project.duration_seconds ?? 0}s`} />
           </dl>
           <button type="button" className="btn btn-ghost mt-2 w-full" style={{justifyContent: 'space-between'}} onClick={() => setShowTech((value) => !value)}>
             <span>技术详情</span>
@@ -206,12 +206,12 @@ export function Inspector({
         <SectionLabel
           trailing={summary ? <span className="flex items-center gap-1"><ShieldCheck size={11} />{summary.rules} 项生效</span> : null}
         >
-          交付规则
+          交付规则目录
         </SectionLabel>
         {summary ? (
           <div className="flex flex-wrap gap-1.5 px-3 pb-2">
             {Object.entries(summary.by_level).map(([level, count]) => (
-              <Badge key={level} tone={levelTone(level)}>{humanizeLevel(level)} {count}</Badge>
+              <Badge key={level} tone={undefined}>{humanizeLevel(level)} {count}</Badge>
             ))}
           </div>
         ) : null}
@@ -236,7 +236,7 @@ export function Inspector({
         {detail ? <Kv label="项目" value={friendlyProjectName(detail.project.name, detail.project.id, detail.project.template_id)} /> : null}
         <Kv label="模板" value={humanizeTemplate(templateRecipe.template_id)} />
         <Kv label="风格" value={humanizeStyle(templateRecipe.style_id)} />
-        <Kv label="版本" value={`第 ${detail?.project.revision ?? 1} 版`} />
+        <Kv label="项目资料版本" value={`第 ${detail?.project.revision ?? 1} 版`} />
         <Kv label="渲染" value={humanizeRenderer(templateRecipe.adapter)} />
       </dl>
       <button type="button" className="btn btn-ghost mx-3 mt-2" style={{width: 'calc(100% - 24px)', justifyContent: 'space-between'}} onClick={() => setShowTech((value) => !value)}>
@@ -256,7 +256,7 @@ export function Inspector({
 
       <SectionLabel>画布</SectionLabel>
       <dl className="px-3">
-        <Kv label="时长" value={`${templateRecipe.duration_seconds}s`} />
+        <Kv label="目标时长" value={`${templateRecipe.duration_seconds}s`} />
         <Kv label="尺寸" value={`${templateRecipe.canvas.width}×${templateRecipe.canvas.height} @${templateRecipe.canvas.fps}fps`} />
         {templateRecipe.safe_area ? (
           <Kv
@@ -295,7 +295,7 @@ export function Inspector({
           ) : null
         }
       >
-        交付规则
+        交付规则目录
       </SectionLabel>
 
       {!summary ? (
@@ -306,7 +306,7 @@ export function Inspector({
         <>
           <div className="flex flex-wrap gap-1.5 px-3 pb-2">
             {Object.entries(summary.by_level).map(([level, count]) => (
-              <Badge key={level} tone={levelTone(level)}>
+              <Badge key={level} tone={undefined}>
                 {humanizeLevel(level)} {count}
               </Badge>
             ))}

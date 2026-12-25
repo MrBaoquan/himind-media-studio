@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {candidateLabel, candidateRevisionState, candidateFeedbackPrefix, matchesTimelineVersion, pairedPreviewCover, selectPreviewCandidate} from '../src/utils/delivery-candidate.ts';
+import {approvedVideoCover, candidateLabel, candidateRevisionState, candidateFeedbackPrefix, matchesTimelineVersion, pairedPreviewCover, selectPreviewCandidate} from '../src/utils/delivery-candidate.ts';
 
 test('same-title outputs remain distinguishable even at the same creation time', () => {
   const one = {title:'成片',path:'one.mp4',artifact_id:'artifact-12345678',created_at:'2026-11-12T00:00:00Z'};
@@ -43,4 +43,16 @@ test('library only shows the cover confirmed for the selected export and exact t
   assert.equal(pairedPreviewCover([approved], {...video, artifact_id: 'edition-21'}), undefined);
   assert.equal(pairedPreviewCover([approved], {...video, lineage: {...video.lineage, timeline_sha256: 'c'.repeat(64)}}), undefined);
   assert.equal(pairedPreviewCover([{...approved, cover: {...approved.cover, state: 'draft'}}], video), undefined);
+});
+
+test('review and delivery require a ready approved still of the exact video and timeline', () => {
+  const lineage = {timeline_revision: 2, timeline_sha256: 'a'.repeat(64)};
+  const video = {artifact_id: 'b', lineage};
+  const cover = {ready: true, role: 'cover', kind: 'image/jpeg', cover: {...lineage, video_artifact_id: 'b', state: 'approved'}};
+  const invalid = [{...cover, ready: false}, {...cover, kind: 'video/mp4'},
+    ...[{video_artifact_id: 'a'}, {timeline_revision: 1}, {timeline_sha256: 'b'.repeat(64)}, {state: 'draft'}, {state: undefined}]
+      .map(fields => ({...cover, cover: {...cover.cover, ...fields}}))];
+  assert.equal(approvedVideoCover(invalid, video), undefined);
+  assert.equal(approvedVideoCover([...invalid, cover], video), cover);
+  assert.equal(approvedVideoCover([cover], undefined), undefined);
 });

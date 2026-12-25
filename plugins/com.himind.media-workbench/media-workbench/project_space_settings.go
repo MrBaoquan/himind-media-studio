@@ -16,6 +16,7 @@ import (
 var projectSpacesMu sync.Mutex
 
 type projectSpaceInput struct {
+	NamingPattern         *string                 `json:"naming_pattern,omitempty"`
 	Kind                  string                  `json:"kind"`
 	Name                  string                  `json:"name"`
 	AccountID             string                  `json:"account_id,omitempty"`
@@ -120,7 +121,14 @@ func saveProjectSpace(in requestInput) (any, *himindjsonrpc.Error) {
 			folder, err = newProjectSpaceFolder(root, name)
 			id = newProjectSpaceID("account", name)
 		}
-		value = creationAccount{Schema: creationAccountSchema, ID: id, Name: name, DefaultCover: input.DefaultCover, DefaultDeliveryPreset: input.DefaultDeliveryPreset}
+		pattern := account.NamingPattern
+		if input.NamingPattern != nil {
+			pattern = *input.NamingPattern
+		}
+		if !validNamingPattern(pattern) {
+			return nil, himindjsonrpc.InvalidParams("请选择有效的成片命名规则")
+		}
+		value = creationAccount{NamingPattern: pattern, Schema: creationAccountSchema, ID: id, Name: name, DefaultCover: input.DefaultCover, DefaultDeliveryPreset: input.DefaultDeliveryPreset}
 	} else {
 		if !accountFound {
 			return nil, himindjsonrpc.InvalidParams("请先选择所属账号")

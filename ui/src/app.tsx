@@ -1,3 +1,6 @@
+import {profileFor} from './utils/editing-profile';
+import {sourceCatalog, currentSeconds} from './utils/source-catalog';
+import type {Timeline as SourceTimeline} from './features/timeline/types';
 import {isEditingStage, readWorkspaceContext, workspaceContextKey} from './utils/workspace-context';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
@@ -171,7 +174,7 @@ export function App() {
   }
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
-  const [timelineSummary, setTimelineSummary] = useState<{projectId: string; revision?: number; hasClips: boolean} | null>(null);
+  const [timelineSummary, setTimelineSummary] = useState<{projectId: string; revision?: number; hasClips: boolean; timeline?: SourceTimeline} | null>(null);
   const [constraints, setConstraints] = useState<ConstraintPayload | null>(null);
   const [durationAudit, setDurationAudit] = useState<ProjectDurationAudit | null>(null);
   const [loading, setLoading] = useState(true);
@@ -205,7 +208,7 @@ export function App() {
   const [timelineSelection, setTimelineSelection] = useState<TimelineSelectionSnapshot | null>(null);
   const [viewportWidth, setViewportWidth] = useState(() => typeof window === 'undefined' ? 1440 : window.innerWidth);
   const [soundBoard, setSoundBoard] = useState('');
-  const [boardCue, setBoardCue] = useState<{scope: string; id: string} | null>(null);
+  const [boardCue, setBoardCue] = useState<{scope: string; id: string; legacyIndex?: number} | null>(null);
   const saveUiDiagnostics = useCallback(() => {
     // Capture after the command palette has closed so it does not obscure the target.
     window.setTimeout(() => {
@@ -225,12 +228,14 @@ export function App() {
   const [styleLibraryOpen, setStyleLibraryOpen] = useState(false);
   const [creationLibraryOpen, setCreationLibraryOpen] = useState(false);
   const [creativeOpen, setCreativeOpen] = useState(false);
+  const beforeCreativeLeave = useRef<() => Promise<boolean>>(null);
+  const copilotDrafts = useRef(new Map<string, string>());
   const [styleLibraryInitialView, setStyleLibraryInitialView] = useState<'styles' | 'media' | 'candidates'>('styles');
   const [styleLibraryContext, setStyleLibraryContext] = useState<AssetReuseContext | null>(null);
   const [creativeTargetId, setCreativeTargetId] = useState<string | null>(null);
   const [creativeSelection, setCreativeSelection] = useState<CreativeSelectionSnapshot | null>(null);
   const onCreativeSelection = useCallback((value: CreativeSelectionSnapshot | null) => {
-    setCreativeSelection((previous) => previous?.id === value?.id && previous?.projectId === value?.projectId ? previous : value);
+    setCreativeSelection(value);
     if (value) setCreativeTargetId(value.id);
     if (value?.projectId) setSelectedId(value.projectId);
   }, []);
@@ -244,6 +249,7 @@ export function App() {
   }, [workspace, selectedId, detail?.project.id, loading, stage, creativeTargetId, creativeOpen]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [taskCenterOpen, setTaskCenterOpen] = useState(false);
+  const [reviewEvidence, setReviewEvidence] = useState<string | null>(null);
   const [mediaFactsOpen, setMediaFactsOpen] = useState(false);
   const [mediaFacts, setMediaFacts] = useState<MediaFactGraph | null>(null);
   const [mediaFactsLoading, setMediaFactsLoading] = useState(false);
@@ -309,6 +315,7 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open], [aria-modal="true"]:not(.workbench-command-dialog)')) return;
         event.preventDefault();
         setCommandOpen((current) => !current);
       }
@@ -416,8 +423,8 @@ export function App() {
     let cancelled = false;
     setTimelineSummary(null);
     if (!selectedId || !workspace) return;
-    void callCapability<{timeline?: {revision: number; tracks?: Array<{clips?: unknown[]}>}}>('media.workbench.timeline.get', {workspace_root: workspace, project_id: selectedId})
-      .then((result) => { if (!cancelled) setTimelineSummary({projectId: selectedId, revision: result.timeline?.revision, hasClips: Boolean(result.timeline?.tracks?.some((track) => track.clips?.length))}); })
+    void callCapability<{timeline?: SourceTimeline}>('media.workbench.timeline.get', {workspace_root: workspace, project_id: selectedId})
+      .then((result) => { if (!cancelled) setTimelineSummary({projectId: selectedId, timeline: result.timeline, revision: result.timeline?.revision, hasClips: Boolean(result.timeline?.tracks?.some((track) => track.clips?.length))}); })
       .catch(() => { /* An unreadable timeline must not count as ready. */ });
     return () => { cancelled = true; };
   }, [selectedId, workspace, detail]);
@@ -544,8 +551,12 @@ export function App() {
   const hasActiveJobs = Boolean(activeProductionJob(detail?.jobs));
   useEffect(() => {
     if (!hasActiveJobs || !selectedId || !workspace) return;
-    const timer = window.setInterval(() => void refreshDetail().catch(() => undefined), 2500);
-    return () => window.clearInterval(timer);
+    const refresh = () => {
+      if (window.HiMindView?.visible !== false) void refreshDetail().catch(() => undefined);
+    };
+    const off = window.HiMindView?.onVisibilityChange?.(visible => { if (visible) refresh(); });
+    const timer = window.setInterval(refresh, 2500);
+    return () => { off?.(); window.clearInterval(timer); };
   }, [hasActiveJobs, selectedId, workspace, refreshDetail]);
 
   async function chooseWorkspace() {
@@ -618,10 +629,16 @@ export function App() {
   const boardScope = JSON.stringify([workspace, detail?.project.id]);
   const soundOpen = soundBoard === boardScope;
   const selectedCueId = boardCue?.scope === boardScope ? boardCue.id : undefined;
-  const selectBoardCue = (id: string) => setBoardCue({scope: boardScope, id});
+  const selectBoardCue = (id: string, legacyIndex?: number) => setBoardCue({scope: boardScope, id, legacyIndex});
   const hasPlan = Boolean(detail?.plan);
-  const visibleStages = useMemo(() => isCode && !hasPlan ? STAGE_ORDER.filter(value => value !== 'plan') : STAGE_ORDER, [isCode, hasPlan]);
   const hasBoard = Boolean(detail && (isCode || isStoryboard || planShots.length || recipeStoryboard.length || detail.storyboard));
+  const quickCut = detail?.project.mode === 'source_cut';
+  const owner = accountSpaces.find(a => a.id === detail?.project.owner_account_id);
+  const visibleStages = useMemo(() => STAGE_ORDER.filter(value => {
+    if (value === 'plan' && (isCode || quickCut)) return hasPlan;
+    if (value === 'board' && quickCut) return hasBoard;
+    return true;
+  }), [isCode, quickCut, hasPlan, hasBoard]);
   const hasPreview = detail?.project.preview_status === 'ready' || (detail?.artifacts ?? []).some((item) => item.kind.startsWith('preview/'));
   const currentTimeline = detail && timelineSummary?.projectId === detail.project.id ? timelineSummary : null;
   const hasCurrentVideo = currentTimeline?.revision !== undefined && videoArtifacts(detail?.artifacts ?? [])
@@ -678,23 +695,46 @@ export function App() {
       else leftToggleRef.current?.focus();
     }, 0);
   }
-  const goStage = useCallback((next: WorkspaceStage) => {
+  const goStage = useCallback((next: WorkspaceStage, reviewVideoId?: string) => {
     if (next === stage) return;
     void navigate(() => {
-    setStage(next);
-    setContextInspectorOpen(null);
-    setPreviewOpen(false);
-    setSelection({kind: 'project'});
+      setPreviewHandoff(next === 'review' && reviewVideoId && detail
+        ? {projectId: detail.project.id, workspace, kind: 'review', artifactId: reviewVideoId, seconds: 0}
+        : null);
+      setStage(next);
+      setContextInspectorOpen(null);
+      setPreviewOpen(false);
+      setSelection({kind: 'project'});
     });
-  }, [navigate, stage]);
+  }, [navigate, stage, detail, workspace]);
 
+  function leaveTaskCenter(action: () => void) {
+    setTaskCenterOpen(false);
+    void navigate(async () => {
+      if (creativeOpen && beforeCreativeLeave.current && !await beforeCreativeLeave.current()) return;
+      setCreativeOpen(false);
+      setFocusedShotId('');
+      setShotJobs([]);
+      setPreviewOpen(false);
+      setPreviewHandoff(null);
+      setContextInspectorOpen(false);
+      if (compactLayout) setLeftOpen(false);
+      action();
+    });
+  }
+  const openTaskReview = () => {
+    if (!detail) return;
+    leaveTaskCenter(() => {
+      setReviewEvidence(detail.project.id);
+      setStage('review');
+    });
+  };
   const openDeliveryCandidate = (artifactId: string) => {
     const artifact = detail?.artifacts?.find((item) => item.artifact_id === artifactId);
-    if (!artifact) return;
-    void navigate(() => {
-      setTaskCenterOpen(false); setCreativeOpen(false); setStage('deliver');
-      setSelection({kind: 'asset', artifact}); setContextInspectorOpen(false);
-      if (compactLayout) setLeftOpen(false);
+    if (!artifact || artifact.ready === false) return;
+    leaveTaskCenter(() => {
+      setStage('deliver');
+      setSelection({kind: 'asset', artifact});
     });
   };
 
@@ -709,6 +749,7 @@ export function App() {
       setSelectedId(creative.project_id);
     }
     setCreativeTargetId(creative?.id ?? detail?.project.source_creative_id ?? null);
+    setCreativeSelection(null);
     setSelection(creative ? {kind: 'creative', creative} : {kind: 'project'});
     setCreativeOpen(true);
     setCommandOpen(false);
@@ -730,7 +771,7 @@ export function App() {
       setFocusedShotAction(action || 'open');
       // Reopening the same shot is a new navigation request.
       setFocusedShotRequestId((request) => request + 1);
-      setCreativeTargetId(detail?.project.source_creative_id ?? creativeTargetId);
+      setCreativeTargetId(creativeSelection?.id ?? creativeTargetId ?? detail?.project.source_creative_id ?? null);
       setCreativeOpen(true);
     });
   };
@@ -755,6 +796,10 @@ export function App() {
 
   const closeCommand = useCallback(() => setCommandOpen(false), []);
   const closeTaskCenter = useCallback(() => setTaskCenterOpen(false), []);
+  const openTaskCenter = useCallback(() => {
+    suppressTaskFocusRestoreRef.current = false;
+    setTaskCenterOpen(true);
+  }, []);
 
   const commands = useMemo<CommandItem[]>(() => {
     const stageCommands = visibleStages.map((value): CommandItem => ({
@@ -770,9 +815,10 @@ export function App() {
       {id: 'preview', label: '预览当前项目', keywords: '播放 预览 preview', disabled: !detail, reason: !detail ? '请先选择项目' : undefined, run: openPreview},
       {id: 'creative', label: '打开创作稿', keywords: '创作稿 需求 脚本 分镜', disabled: !workspace, reason: !workspace ? '请先绑定工作区' : undefined, run: () => openCreative()},
       {id: 'style', label: '打开资产库', keywords: '资产 样式 style asset', disabled: !workspace, reason: !workspace ? '请先绑定工作区' : undefined, run: () => setStyleLibraryOpen(true)},
-      {id: 'creation-library', label: '打开创作库', keywords: '项目模板 项目风格 镜头模板', run: () => setCreationLibraryOpen(true)},
+      {id: 'creation-library', label: '打开创作库', keywords: '项目模板 项目风格 镜头模板 时间线风格', disabled: creativeOpen, reason: creativeOpen ? '请在创作稿中选择风格或镜头模板' : undefined, run: () => setCreationLibraryOpen(true)},
+      {id: 'settings', label: '打开创作台设置', keywords: '账号 专辑 项目库位置 默认交付规格', disabled: creativeOpen, reason: creativeOpen ? '请先返回项目' : undefined, run: () => setSettingsOpen('edit')},
       {id: 'new', label: '新建项目', keywords: 'create project', shortcut: 'N', run: newProject},
-      {id: 'tasks', label: '打开任务中心', keywords: 'job render qa task', disabled: !detail, reason: !detail ? '请先选择项目' : undefined, run: () => setTaskCenterOpen(true)},
+      {id: 'tasks', label: '打开任务中心', keywords: 'job render qa task', disabled: !detail, reason: !detail ? '请先选择项目' : undefined, run: openTaskCenter},
       {id: 'panels', label: leftOpen ? '收起项目与素材' : '打开项目与素材', keywords: '项目 切换 创作稿 素材 成片 panel left rail', run: () => setLeftOpen((value) => !value)},
       {id: 'ui-diagnostics', label: '保存界面诊断', keywords: '支持 布局 几何 diagnostics', shortcut: 'Ctrl+Alt+Shift+D', disabled: !workspace, run: saveUiDiagnostics},
     ];
@@ -792,13 +838,13 @@ export function App() {
       : null;
     const targetedCreative = creatives.find((item) => item.id === creativeTargetId) ?? null;
     const creative = creativeOpen
-      ? targetedCreative ?? creativeSelection ?? sourceCreative
+      ? creativeSelection
       : sourceCreative ?? (detail ? null : targetedCreative ?? creativeSelection);
     if (!creative) return null;
     let copilotSelection: CopilotSelection = {kind: 'none'};
-    if (stage === 'cut' && timelineSelection) {
+    if (!creativeOpen && stage === 'cut' && timelineSelection) {
       copilotSelection = {kind: 'timeline_clip', id: timelineSelection.id, label: timelineSelection.label, revision: timelineSelection.revision};
-    } else if (selection.kind === 'shot' && detail) {
+    } else if (!creativeOpen && selection.kind === 'shot' && detail) {
       const recipeShots = Array.isArray((detail.project.recipe?.data as any)?.storyboard) ? (detail.project.recipe?.data as any).storyboard : [];
       const shots = (detail.plan?.storyboard?.shots ?? recipeShots) as any[];
       const shot = shots[selection.index];
@@ -807,10 +853,10 @@ export function App() {
         const label = String(shot?.title || shot?.visual || shot?.shot || `镜头 ${selection.index + 1}`);
         copilotSelection = {kind: 'shot', id, label: `镜头 ${selection.index + 1} · ${label}`, revision: creative.revision};
       }
-    } else if (selection.kind === 'asset') {
+    } else if (!creativeOpen && selection.kind === 'asset') {
       copilotSelection = {kind: 'artifact', id: selection.artifact.artifact_id, label: selection.artifact.title || selection.artifact.kind, revision: selection.artifact.sha256};
     }
-    const linkedProject = detail && (detail.project.source_creative_id === creative.id || detail.project.id === ('project_id' in creative ? creative.project_id : undefined))
+    const linkedProject = detail && (detail.project.source_creative_id === creative.id || detail.project.id === ('project_id' in creative ? creative.project_id : 'projectId' in creative ? creative.projectId : undefined))
       ? {id: detail.project.id, revision: detail.project.revision, name: detail.project.name}
       : undefined;
     const linkedTimeline = linkedProject && timelineSummary?.projectId === linkedProject.id && timelineSummary.revision !== undefined
@@ -824,20 +870,26 @@ export function App() {
       stage,
       selection: copilotSelection,
     };
-  }, [creativeSelection, creativeTargetId, creatives, detail, selection, stage, timelineSelection, timelineSummary]);
+  }, [creativeOpen, creativeSelection, creativeTargetId, creatives, detail, selection, stage, timelineSelection, timelineSummary]);
+  const copilotScope = JSON.stringify([workspace, copilotContext?.creative.id ?? null]);
 
   const copilotLayout = resolveCopilotLayout({viewportWidth, stage, userOpen: copilotOpen, hasAttention: false});
   const openCopilotCreative = useCallback(() => {
-    const creative = creatives.find((item) => item.id === creativeTargetId)
-      ?? creatives.find((item) => item.id === detail?.project.source_creative_id);
+    setCopilotOpen(false);
+    if (creativeOpen) {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.creative-create-form, #creative-start-new, #creative-panel')?.focus());
+      return;
+    }
+    const creative = creatives.find((item) => item.id === detail?.project.source_creative_id);
     openCreative(creative);
-  }, [creativeTargetId, creatives, detail?.project.source_creative_id, openCreative]);
+  }, [creativeOpen, creatives, detail?.project.source_creative_id, openCreative]);
 
   if (creativeOpen) {
     return (
       <div className="grid h-full min-h-0 min-w-0" style={{gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: '1fr 30px', paddingRight: copilotLayout.reserveWidth, boxSizing: 'border-box'}}>
         <main className="creative-host-main min-h-0 min-w-0 overflow-hidden">
           <CreativeWorkspace
+            beforeLeaveRef={beforeCreativeLeave}
             focusShotId={focusedShotId}
             focusShotAction={focusedShotAction || undefined}
             focusShotRequestId={focusedShotRequestId}
@@ -847,7 +899,7 @@ export function App() {
             initialCreativeId={creativeTargetId ?? undefined}
             onSelectedCreativeChange={onCreativeSelection}
             onOpenCommand={() => setCommandOpen(true)}
-            onOpenTasks={() => setTaskCenterOpen(true)}
+            onOpenTasks={openTaskCenter}
             activeTaskCount={(creativeProjectDetail?.jobs?.filter(isActiveProductionJob).length ?? 0) + shotJobs.filter((item) => item.category === 'running').length}
             onOpenAssetLibrary={(context) => { setStyleLibraryContext(context); setStyleLibraryInitialView('media'); setStyleLibraryOpen(true); }}
             onOpenCopilot={openCopilot}
@@ -892,8 +944,8 @@ export function App() {
           />
         ) : null}
 
-        <TaskCenter workspace={workspace} open={taskCenterOpen} detail={creativeProjectDetail} shotJobs={shotJobs} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={() => { setCreativeOpen(false); goStage('review'); }} onGoDeliver={openDeliveryCandidate} />
-        <CreativeCopilot workspace={workspace} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} prefill={copilotPrefill} onPrefillHandled={handleCopilotPrefill} topOffset={48} showLauncher onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
+        <TaskCenter workspace={workspace} open={taskCenterOpen} detail={creativeProjectDetail} shotJobs={shotJobs} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={openTaskReview} onGoDeliver={openDeliveryCandidate} />
+        <CreativeCopilot workspace={workspace} key={copilotScope} drafts={copilotDrafts.current} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} prefill={copilotPrefill} onPrefillHandled={handleCopilotPrefill} topOffset={48} showLauncher={Boolean(copilotContext)} onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
       </div>
     );
   }
@@ -920,7 +972,7 @@ export function App() {
         leftToggleRef={leftToggleRef}
         onToggleLeft={toggleLeftDrawer}
         onOpenCommand={() => setCommandOpen(true)}
-        onOpenTasks={() => setTaskCenterOpen(true)}
+        onOpenTasks={openTaskCenter}
         onNewProject={newProject}
         onRefresh={() => { void refreshDetail(); void loadProjects(workspace); void loadCreatives(workspace); setProjectBrowserRefresh(value => value + 1); }}
         onOpenCreative={() => openCreative()}
@@ -991,7 +1043,7 @@ export function App() {
             <WorkspaceRail
               projects={[...projectRows.values()]}
               creatives={creatives}
-              artifacts={detail?.artifacts ?? []}
+              artifacts={[...sourceCatalog(detail?.artifacts ?? [], currentTimeline?.timeline, workspace), ...videoArtifacts(detail?.artifacts ?? [])]}
               selectedId={selectedId}
               selectedWorkspace={workspace}
               selectedCreativeId={selection.kind === 'creative' ? selection.creative.id : null}
@@ -1041,7 +1093,8 @@ export function App() {
                 </div>
               )
             ) : stage === 'brief' ? (
-              <BriefPane key={detail.project.id} workspace={workspace} onBriefSaved={project => {
+              <BriefPane account={owner} actualSeconds={currentSeconds(currentTimeline?.timeline)} timelineRevision={currentTimeline?.revision}
+                onEdit={() => goStage('cut')} key={detail.project.id} workspace={workspace} onBriefSaved={project => {
                 setDetail(current => current?.project.id === project.id ? {...current, project, brief: {...current.brief, goal: project.creative_brief}} : current);
                 void loadProjects(workspace);
               }} latestSourceRevision={creatives.find((item) => item.id === detail.project.source_creative_id)?.revision} detail={detail} onNext={() => goStage('plan')} onOpenCreative={() => openCreative()} onOpenCopilot={openCopilot} />
@@ -1052,22 +1105,18 @@ export function App() {
                 <div className="sound-board-tabs" role="group" aria-label="分镜工作区">
                   <button type="button" className="btn" aria-pressed={!soundOpen} onClick={() => { if (soundOpen) void navigate(() => setSoundBoard('')); }}>画面</button>
                   <button type="button" className="btn" aria-pressed={soundOpen} onClick={() => { if (!soundOpen) void navigate(() => setSoundBoard(boardScope)); }}>声音</button>
+                  {isCode && !soundOpen && <button type="button" className="btn btn-primary ml-auto" onClick={() => goStage('cut')}>进入剪辑<ArrowRight size={11} /></button>}
                 </div>
-                <div className="min-h-0 flex-1 overflow-hidden">
+                <div className="board-content min-h-0 flex-1 overflow-hidden">
               {soundOpen ? <SoundWorkspace key={boardScope} workspace={workspace} detail={detail}
                 shots={recipeStoryboard.length ? recipeStoryboard : planShots} selectedCueId={selectedCueId} onCueChange={selectBoardCue} onCut={() => goStage('cut')} /> :
               isCode ? (
-                <div className="flex h-full flex-col">
-                  <div className="flex items-center justify-end border-b px-3 py-2" style={{borderColor: 'var(--line)', background: 'var(--ink-900)'}}>
-                    <button type="button" className="btn btn-primary" onClick={() => goStage('cut')}>进入剪辑<ArrowRight size={11} /></button>
-                  </div>
-                  <div className="min-h-0 flex-1">
-                    <CodeStoryboardPane key={boardScope} storyboard={detail.storyboard} selectedCueId={selectedCueId} onCueChange={selectBoardCue} />
-                  </div>
-                </div>
+                <CodeStoryboardPane key={boardScope} storyboard={detail.storyboard} selectedCueId={selectedCueId}
+                  legacyIndex={boardCue?.scope === boardScope ? boardCue.legacyIndex : undefined} onCueChange={selectBoardCue} />
               ) : isStoryboard ? (
                 <StoryboardEditor
-                  key={detail.project.id}
+                  key={boardScope}
+                  initialSelected={selection.kind === 'shot' ? selection.index : 0}
                   detail={detail}
                   workspace={workspace}
                   shots={catalog.templates.filter((template) => template.storyboard_shot)}
@@ -1086,6 +1135,8 @@ export function App() {
                 feedback={detail.feedback ?? []}
                 generateSignal={previewSignal}
                 initialCandidate={activeHandoff?.kind === 'review' ? activeHandoff : undefined}
+                showEvidence={reviewEvidence === detail.project.id}
+                onEvidenceOpened={() => setReviewEvidence(null)}
                 onExport={() => goStage('deliver')}
                 onRefresh={async () => { await refreshDetail(); await loadProjects(workspace); }}
               />
@@ -1095,13 +1146,13 @@ export function App() {
                 workspace={workspace}
                 projectId={detail.project.id}
                 projectName={detail.project.name}
-                defaultDeliveryPreset={detail.project.default_delivery_preset}
+                profile={profileFor(owner)} namingPattern={owner?.naming_pattern || owner?.editing_profile?.defaults.naming_pattern} defaultDeliveryPreset={detail.project.default_delivery_preset}
                 deliveryCandidateId={activeHandoff?.kind === 'cover' && stage === 'deliver' ? activeHandoff.artifactId : selection.kind === 'asset' && isDeliveryArtifact(selection.artifact) ? selection.artifact.artifact_id : ''}
                 initialDeliverySection={activeHandoff?.kind === 'cover' && stage === 'deliver' ? 'cover' : 'settings'}
                 artifacts={detail.artifacts ?? []}
                 durationConflictReason={durationConflict ? currentDurationAudit?.reason : ''}
                 onSaved={async () => {await refreshDetail(); setProjectBrowserRefresh(value => value + 1);}}
-                onReview={() => goStage('review')}
+                onReview={(videoId) => goStage('review', videoId)}
                 active
                 focusObject={timelineFocusObject}
                 onFocusConsumed={() => setTimelineFocusObject(null)}
@@ -1256,8 +1307,8 @@ export function App() {
       ) : null}
 
       <CommandPalette open={commandOpen} commands={commands} onClose={closeCommand} />
-      <TaskCenter workspace={workspace} open={taskCenterOpen} detail={detail} shotJobs={creativeOpen ? shotJobs : []} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={() => goStage('review')} onGoDeliver={openDeliveryCandidate} />
-      <CreativeCopilot workspace={workspace} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} prefill={copilotPrefill} onPrefillHandled={handleCopilotPrefill} topOffset={96} onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
+      <TaskCenter workspace={workspace} open={taskCenterOpen} detail={detail} shotJobs={creativeOpen ? shotJobs : []} onOpenShot={openShotFromTask} onClose={closeTaskCenter} restoreFocusOnClose={!suppressTaskFocusRestoreRef.current} onGoReview={openTaskReview} onGoDeliver={openDeliveryCandidate} />
+      <CreativeCopilot workspace={workspace} key={copilotScope} drafts={copilotDrafts.current} open={copilotOpen} onOpenChange={setCopilotOpen} context={copilotContext} stage={stage} prefill={copilotPrefill} onPrefillHandled={handleCopilotPrefill} topOffset={96} onOpenCreative={openCopilotCreative} onDomainChanged={async () => { await loadCreatives(workspace); if (selectedId) await refreshDetail(); }} />
 
       {notice ? (
         <div className="workspace-notice" role="status"><span>{notice}</span><button type="button" className="icon-btn" aria-label="关闭提示" onClick={() => setNotice(null)}>×</button></div>
@@ -1313,7 +1364,7 @@ function GlobalHeader({
   return (
     <header className="workbench-global-header flex items-center gap-3 px-3" aria-label="项目工具栏">
       <button type="button" className="btn btn-ghost" aria-label="项目库" aria-current={libraryOpen ? 'page' : undefined} title="项目库" onClick={onOpenLibrary}><FolderKanban size={15} /><span className="hidden sm:inline">项目库</span></button>
-      <button type="button" className="btn btn-ghost" onClick={onOpenCreationLibrary}><BookOpen size={14} />创作库</button>
+      <button type="button" className="btn btn-ghost" aria-label="创作库" title="创作库" onClick={onOpenCreationLibrary}><BookOpen size={14} /><span className="creation-library-label">创作库</span></button>
       <button className="btn btn-ghost workbench-workspace-button" type="button" onClick={onChooseWorkspace} aria-label={workspace ? `打开项目文件夹 · 当前为${workspaceName(workspace)}` : '打开项目文件夹'} title={workspace ? `当前项目文件夹 · ${workspace}` : '打开已有项目所在的文件夹'}>
         <FolderOpen size={14} /><span>项目文件夹</span><span className="workbench-workspace-name">{workspace ? workspaceName(workspace) : ''}</span>
       </button>
@@ -1329,7 +1380,7 @@ function GlobalHeader({
         </div>
       ) : null}
       <div className="workbench-header-actions ml-auto flex items-center gap-1.5">
-        <ContinuityHub key={workspace + ':' + project?.id} project={project} workspace={workspace} refresh={onRefresh} />
+        {!libraryOpen && <ContinuityHub key={workspace + ':' + project?.id} project={project} workspace={workspace} refresh={onRefresh} />}
         <button type="button" className="btn btn-ghost" data-active={copilotOpen} aria-pressed={copilotOpen} aria-label={copilotOpen ? '关闭创作副驾' : '打开创作副驾'} title={copilotEnabled ? '同一创作稿贯穿需求、创意、分镜、剪辑、审片和导出' : '先打开项目文件夹'} disabled={!copilotEnabled} onClick={onToggleCopilot}><Sparkles size={12} /><span className="hidden md:inline">副驾</span></button>
         <button type="button" className="btn btn-ghost header-action-secondary" onClick={onRefresh} title="刷新"><RefreshCw size={12} /><span className="hidden xl:inline">刷新</span></button>
         <button type="button" className="btn btn-ghost header-action-search" onClick={onOpenCommand} title="搜索与操作 Ctrl+K"><Search size={12} /><span>搜索命令</span></button>

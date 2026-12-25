@@ -156,6 +156,8 @@ func validateCoverTypography(value *coverTypography) error {
 }
 
 type coverDraft struct {
+	ImagePath string `json:"image_path,omitempty"`
+	ImageSHA string `json:"image_sha256,omitempty"`
 	CoverTemplate   *coverTemplateReference `json:"cover_template,omitempty"`
 	Typography      *coverTypography        `json:"typography,omitempty"`
 	Adjustments     *coverAdjustments       `json:"adjustments,omitempty"`
@@ -288,6 +290,14 @@ func coverDraftSaveCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		SourceFrame: in.CoverSourceFrame,
 	}
 	draft.Title = strings.ReplaceAll(draft.Title, "\r\n", "\n")
+	if in.ImagePath != "" {
+		path, imageErr := editionInput(root, in.ImagePath)
+		ext := strings.ToLower(filepath.Ext(path))
+		if imageErr != nil || draft.SourceFrame != nil || (ext != ".png" && ext != ".jpg" && ext != ".jpeg") || !validAtelierSHA256(in.SHA256) || verifyArtifactDigest(path, in.SHA256) != nil {
+			return nil, himindjsonrpc.InvalidParams("底图已变更或不可读，请重新选择项目内的图片")
+		}
+		draft.ImagePath, draft.ImageSHA = workspaceRelativePath(root, path), in.SHA256
+	}
 	draft.SourceTimeMS = in.SourceTimeMS
 	if draft.SourceTimeMS != nil && *draft.SourceTimeMS < 0 {
 		return nil, himindjsonrpc.InvalidParams("封面时间须大于等于零")
@@ -382,6 +392,9 @@ func coverDraftSaveCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		}
 		if draft.SourceFrame == nil && in.SourceTimeMS == nil {
 			draft.SourceFrame = previous.SourceFrame
+			if in.ImagePath == "" && draft.VideoArtifactID == previous.VideoArtifactID {
+				draft.ImagePath, draft.ImageSHA = previous.ImagePath, previous.ImageSHA
+			}
 		}
 	}
 	if err := writeArchiveJSON(path, draft); err != nil {
@@ -717,10 +730,13 @@ func coverContextCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		snapshot = &doc
 	}
 	var draft coverDraft
+	profile, _ := activeEditingProfile(root, item)
 	_ = readJSON(coverDraftPath(root, projectID), &draft)
 	return map[string]any{
 		"state": "ready", "project_id": projectID, "cover_draft": draft,
 		"default_cover_template": item.DefaultCover,
+		"local_files": finishedFileOptions(root),
+		"editing_profile": profile,
 		"timeline_revision":      revision, "timeline_sha256": timelineHash, "timeline": snapshot,
 		"videos": videos, "latest_video": latestArtifact(artifacts, "video/"),
 		"latest_cover": latestCoverArtifact(artifacts), "delivery_bundle": projectDeliveryBundle(artifacts),

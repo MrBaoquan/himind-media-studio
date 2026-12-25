@@ -65,7 +65,7 @@ export function MediaFactsPanel({open, graph, loading, error, activeLens, onLens
                 </div>
                 <div className="mt-3 grid grid-cols-4 gap-2" data-testid="media-facts-counts">
                   {[
-                    ['素材', graph.counts.assets ?? graph.assets.length],
+                    ['资产记录', graph.counts.assets ?? graph.assets.length],
                     ['镜头', graph.counts.shots ?? graph.shots.length],
                     ['Take', graph.counts.takes ?? graph.takes.length],
                     ['交付', graph.counts.deliveries ?? graph.deliveries.length],

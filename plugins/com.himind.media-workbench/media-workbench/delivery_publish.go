@@ -130,6 +130,9 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 		if artifactItem == nil {
 			return nil, himindjsonrpc.InvalidParams("项目导出需要已登记的成片")
 		}
+		if in.DeliveryBatch.Naming == nil && artifactItem.ResolvedNaming != nil {
+			in.DeliveryBatch.Naming = artifactItem.ResolvedNaming
+		}
 		destination, planErr := planDeliveryDestination(root, projectID, in.DeliveryBatch)
 		if planErr != nil {
 			return nil, himindjsonrpc.InvalidParams(planErr.Error())
@@ -150,8 +153,20 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			return nil, himindjsonrpc.InvalidParams("output_dir must be an absolute path")
 		}
 		outDir = filepath.Clean(outDir)
-		filename := safeDeliveryFilename(firstNonEmpty(in.Filename, filepath.Base(source)))
+		defaultName := filepath.Base(source)
+		if artifactItem != nil && artifactItem.ResolvedNaming != nil && in.DeliveryBatch == nil {
+			if p, e := loadProject(root, projectID); e == nil {
+				base, e := outputBase(root, p, deliveryBatch{ID: time.Now().Format("2006-01-02_15-04-05") + "-000000000000", Naming: artifactItem.ResolvedNaming})
+				if e == nil {
+					defaultName = base + ".mp4"
+				}
+			}
+		}
+		filename := safeDeliveryFilename(firstNonEmpty(in.Filename, defaultName))
 		dirKey := filepath.Clean(outDir)
+		if in.DeliveryBatch != nil && in.DeliveryBatch.KeepVersion {
+			dirKey = filepath.Dir(filepath.Dir(dirKey))
+		}
 		if resolved, resolveErr := filepath.EvalSymlinks(dirKey); resolveErr == nil {
 			dirKey = resolved
 		}
@@ -179,6 +194,12 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			}
 			publishedPath, publishedSHA, publishedCovers = saved.PublishedPath, saved.PublishedSHA256, saved.CoverOutputs
 		} else {
+			if coverItem != nil && artifactItem != nil {
+				filename, err = externalPairName(outDir, filename, artifactItem.SHA256, coverItem.Cover.Outputs)
+				if err != nil {
+					return nil, himindjsonrpc.InvalidParams(err.Error())
+				}
+			}
 			publishedPath, err = copyDeliveryVariant(source, outDir, filename)
 			if err != nil {
 				return nil, himindjsonrpc.InternalError(err.Error())
@@ -192,7 +213,7 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 
 	if in.DeliveryBatch == nil && coverItem != nil && outDir != "" && publishedPath != "" {
 		baseName := strings.TrimSuffix(filepath.Base(publishedPath), filepath.Ext(publishedPath))
-		for _, output := range coverItem.Cover.Outputs {
+		for index, output := range coverItem.Cover.Outputs {
 			sourceCover, coverErr := workspaceFile(root, output.Path)
 			if coverErr != nil {
 				return deliveryPublicationBlocked(root, artifactItem, &deliveryPublication{Schema: "himind.delivery-publication.v1", State: "partial", ProjectID: projectID, ArtifactID: artifactID, CoverArtifactID: coverArtifactID, CoverState: coverState, PublishedPath: publishedPath, PublishedSHA256: publishedSHA, PublishedAt: now()}, "COVER_OUTPUT_STALE", coverErr.Error(), "重新生成封面后再交付", publishedPath, nil)
@@ -201,7 +222,7 @@ func deliveryPublishCapability(in requestInput) (any, *himindjsonrpc.Error) {
 			if ext == "" {
 				ext = ".png"
 			}
-			filename := safeDeliveryFilename(fmt.Sprintf("%s-cover-%dx%d%s", baseName, output.Width, output.Height, ext))
+			filename := coverFile(baseName, index, ext)
 			target, copyErr := copyDeliveryVariant(sourceCover, outDir, filename)
 			if copyErr != nil {
 				return nil, himindjsonrpc.InternalError(copyErr.Error())
@@ -461,10 +482,7 @@ func copyDeliveryVariant(source, dir, filename string) (string, error) {
 	for index := 0; index < 100; index++ {
 		name := filename
 		if index > 0 {
-			name = fmt.Sprintf("%s-%s%s", base, hash[:12], ext)
-		}
-		if index > 1 {
-			name = fmt.Sprintf("%s-%s-%d%s", base, hash[:12], index, ext)
+			name = fmt.Sprintf("%s-%02d%s", base, index+1, ext)
 		}
 		target := filepath.Join(dir, name)
 		existing, readErr := fileSHA256Stream(target)

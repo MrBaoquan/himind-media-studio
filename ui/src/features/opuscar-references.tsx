@@ -34,6 +34,7 @@ export function OpuscarReferences({active, visible, available, openStyle, onUseS
   const [localOnly, setLocalOnly] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
   const list = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const detail = useRef<HTMLElement>(null);
   const savedScroll = useRef(0);
@@ -96,7 +97,7 @@ export function OpuscarReferences({active, visible, available, openStyle, onUseS
     <div className="opuscar-filter">
       <label className="opuscar-search">
         <Search size={16} aria-hidden="true" />
-        <input type="search" aria-label="搜索 Opuscar 风格" className="field-input" placeholder="搜索风格"
+        <input type="search" ref={search} aria-label="搜索 Opuscar 风格" className="field-input" placeholder="搜索风格"
           value={query} onChange={event => {setQuery(event.target.value); resetResults();}} />
       </label>
       <select aria-label="风格分类" className="field-input opuscar-mobile-category" value={category} onChange={event => chooseCategory(event.target.value)}>
@@ -129,7 +130,7 @@ export function OpuscarReferences({active, visible, available, openStyle, onUseS
         </div> : <div className="opuscar-empty">
           <Search size={22} aria-hidden="true" />
           <p role="status">暂无匹配风格</p>
-          <button type="button" className="btn" onClick={() => {setQuery(''); setCategory(''); setLocalOnly(false); resetResults();}}><X size={14} />清除筛选</button>
+          <button type="button" className="btn" onClick={() => {setQuery(''); setCategory(''); setLocalOnly(false); resetResults(); search.current?.focus();}}><X size={14} />清除筛选</button>
         </div>}
       </div>
       {selected && reference ? <section className="opuscar-inspector" aria-label="风格详情">

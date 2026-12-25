@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {Command, Search} from 'lucide-react';
+import {Search, X} from 'lucide-react';
 import {firstEnabledCommandIndex, nextEnabledCommandIndex} from '../utils/command-palette-keyboard';
 
 export type CommandItem = {
@@ -14,7 +14,7 @@ export type CommandItem = {
 
 export function CommandPalette({open, commands, onClose}: {open: boolean; commands: CommandItem[]; onClose: () => void}) {
   const [query, setQuery] = useState('');
-  const [selectedIndex, setSelectedIndex] = useState(-1);
+  const [selectedId, setSelectedId] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -26,9 +26,8 @@ export function CommandPalette({open, commands, onClose}: {open: boolean; comman
     if (!value) return commands;
     return commands.filter((item) => `${item.label} ${item.keywords ?? ''}`.toLowerCase().includes(value));
   }, [commands, query]);
-  const activeIndex = filtered[selectedIndex]?.disabled
-    ? firstEnabledCommandIndex(filtered)
-    : selectedIndex;
+  const selectedIndex = filtered.findIndex(command => command.id === selectedId && !command.disabled);
+  const activeIndex = selectedIndex < 0 ? firstEnabledCommandIndex(filtered) : selectedIndex;
   const activeCommand = activeIndex >= 0 ? filtered[activeIndex] : undefined;
 
   useEffect(() => {
@@ -38,20 +37,23 @@ export function CommandPalette({open, commands, onClose}: {open: boolean; comman
       ? activeElement
       : document.querySelector<HTMLElement>('button[title="搜索与操作 Ctrl+K"]');
     setQuery('');
-    setSelectedIndex(firstEnabledCommandIndex(commands));
+    setSelectedId('');
     const timer = window.setTimeout(() => inputRef.current?.focus(), 0);
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled), [tabindex]:not([tabindex="-1"])')]
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled):not([tabindex="-1"])')]
         .filter((element) => element.offsetParent !== null);
       if (!focusable.length) return;
-      event.preventDefault();
-      focusable[event.shiftKey ? focusable.length - 1 : 0].focus();
+      if (event.shiftKey ? document.activeElement === focusable[0] : document.activeElement === focusable.at(-1)) {
+        event.preventDefault();
+        focusable[event.shiftKey ? focusable.length - 1 : 0].focus();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
@@ -59,32 +61,30 @@ export function CommandPalette({open, commands, onClose}: {open: boolean; comman
       document.removeEventListener('keydown', onKeyDown);
       const returnTarget = previousFocusRef.current;
       window.requestAnimationFrame(() => {
-        if (returnTarget?.isConnected) returnTarget.focus();
+        if (returnTarget?.isConnected && !document.querySelector('dialog[open]')) returnTarget.focus();
       });
     };
-  }, [commands, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    setSelectedIndex(firstEnabledCommandIndex(filtered));
-  }, [filtered, open]);
+  }, [open]);
 
   useEffect(() => {
     if (!open || activeIndex < 0) return;
     document.getElementById(`command-option-${activeIndex}`)?.scrollIntoView({block: 'nearest'});
-  }, [activeIndex, open]);
+  }, [activeIndex, open, query]);
 
   function runCommand(index: number) {
     const item = filtered[index];
     if (!item || item.disabled) return;
-    item.run();
+    previousFocusRef.current?.focus({preventScroll: true});
     onCloseRef.current();
+    item.run();
   }
 
   function onInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      setSelectedIndex((current) => nextEnabledCommandIndex(filtered, current, event.key === 'ArrowDown' ? 1 : -1));
+      const next = nextEnabledCommandIndex(filtered, activeIndex, event.key === 'ArrowDown' ? 1 : -1);
+      setSelectedId(filtered[next]?.id ?? '');
       return;
     }
     if (event.key === 'Enter' && activeIndex >= 0) {
@@ -96,12 +96,12 @@ export function CommandPalette({open, commands, onClose}: {open: boolean; comman
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh]" style={{background: 'rgba(0,0,0,.42)'}} onClick={onClose}>
-      <div ref={dialogRef} className="w-[min(620px,92vw)] overflow-hidden rounded-xl border" style={{background: 'var(--ink-900)', borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow)'}} onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label="命令面板">
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[8vh]" style={{background: 'rgba(0,0,0,.42)'}} onClick={onClose}>
+      <div ref={dialogRef} className="workbench-command-dialog w-[min(620px,92vw)] overflow-hidden rounded-xl border" style={{background: 'var(--ink-900)', borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow)'}} onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label="命令面板">
         <div className="flex items-center gap-2 border-b px-3 py-2.5" style={{borderColor: 'var(--line)'}}>
           <Search size={14} style={{color: 'var(--fg-dim)'}} />
-          <input ref={inputRef} className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] outline-none" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={onInputKeyDown} placeholder="搜索阶段、项目操作或功能…" aria-label="搜索命令" role="combobox" aria-autocomplete="list" aria-controls="command-results" aria-expanded="true" aria-activedescendant={activeCommand ? `command-option-${activeIndex}` : undefined} />
-          <span className="badge"><Command size={9} /> K</span>
+          <input ref={inputRef} className="min-w-0 flex-1 border-0 bg-transparent text-[13px]" value={query} onChange={event => {setQuery(event.target.value); setSelectedId('');}} onKeyDown={onInputKeyDown} placeholder="搜索阶段、项目操作或功能…" aria-label="搜索命令" role="combobox" aria-autocomplete="list" aria-controls="command-results" aria-expanded="true" aria-activedescendant={activeCommand ? `command-option-${activeIndex}` : undefined} />
+          <button className="icon-btn" type="button" aria-label="关闭命令面板" onClick={onClose}><X size={16} /></button>
         </div>
         <div id="command-results" role="listbox" aria-label="命令结果" className="max-h-[54vh] overflow-auto p-1.5">
           {filtered.length ? filtered.map((item, index) => (
@@ -112,18 +112,18 @@ export function CommandPalette({open, commands, onClose}: {open: boolean; comman
               role="option"
               aria-selected={index === activeIndex}
               tabIndex={-1}
-              className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-[11.5px]"
+              className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-[13px]"
               disabled={item.disabled}
               title={item.reason}
-              style={{opacity: item.disabled ? 0.45 : 1, background: index === activeIndex ? 'var(--hover-strong)' : 'transparent'}}
-              onMouseEnter={() => { if (!item.disabled) setSelectedIndex(index); }}
+              style={{color: item.disabled ? 'var(--fg-muted)' : 'var(--fg)', background: index === activeIndex ? 'var(--hover-strong)' : 'transparent'}}
+              onMouseMove={() => { if (!item.disabled) setSelectedId(item.id); }}
               onClick={() => runCommand(index)}
             >
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {item.reason ? <span className="max-w-[210px] truncate text-[9.5px]" style={{color: 'var(--fg-dim)'}}>{item.reason}</span> : null}
+              <span className="min-w-0 flex-1 wrap-anywhere">{item.label}</span>
+              {item.reason ? <span className="max-w-[48%] wrap-anywhere text-[12px]" style={{color: 'var(--fg-muted)'}}>{item.reason}</span> : null}
               {item.shortcut ? <kbd className="rounded border px-1.5 py-0.5 font-mono text-[9px]" style={{borderColor: 'var(--line)', color: 'var(--fg-dim)'}}>{item.shortcut}</kbd> : null}
             </button>
-          )) : <div className="p-4 text-center text-[11px]" style={{color: 'var(--fg-dim)'}} role="status">没有匹配的命令</div>}
+          )) : <div className="p-4 text-center text-[13px]" style={{color: 'var(--fg-muted)'}} role="status">没有匹配的命令</div>}
         </div>
       </div>
     </div>

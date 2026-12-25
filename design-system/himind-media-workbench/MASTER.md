@@ -4,6 +4,8 @@
 适用：自媒体创作台桌面 UI（Windows WebView2）
 边界：应用层 UI 规范，不属于 HiMind Agent Core/Capability/扩展
 
+实施时配合[扩展 UI 实施规范](../extension-ui-spec.md)、[创作台实施细则与项目库用例](pages/workbench-implementation.md)和[验收单](../ui-review-checklist.md)。本页保留创作台的领域设计与剪辑例外。
+
 ## 产品原则
 
 - 专业创作工作台，不是分析仪表盘，也不是营销页面。
@@ -50,7 +52,7 @@ Controls：
 - 小控件：26px，仅限密集工具条
 - 中控件：32px，默认按钮、Tabs、图标按钮
 - 大控件：36px，主 CTA 和主要表单操作
-- 关键命中区至少 32×32；WCAG 绝对下限 24×24
+- 关键命中区至少 32×32 CSS px。其他指针目标参照 WCAG 2.2 第 2.5.8 条的 24×24 CSS px 基准及适用例外。
 
 Radius：控件 8px，面板 12px，胶囊 999px。
 

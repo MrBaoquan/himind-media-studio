@@ -43,6 +43,8 @@ type ffprobeOutput struct {
 }
 
 type ffprobeStream struct {
+	ColorRange string `json:"color_range"`
+	ColorTransfer string `json:"color_transfer"`
 	CodecType  string `json:"codec_type"`
 	CodecName  string `json:"codec_name"`
 	Width      int    `json:"width"`

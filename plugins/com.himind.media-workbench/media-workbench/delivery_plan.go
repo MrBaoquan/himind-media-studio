@@ -10,12 +10,18 @@ import (
 )
 
 type deliveryBatch struct {
-	ID          string `json:"id"`
-	KeepVersion bool   `json:"keep_version,omitempty"`
-	Replaces    string `json:"replaces,omitempty"`
+	Naming          *deliveryNaming `json:"naming,omitempty"`
+	Filename        string          `json:"filename,omitempty"`
+	PlannedFilename string          `json:"planned_filename,omitempty"`
+	ID              string          `json:"id"`
+	KeepVersion     bool            `json:"keep_version,omitempty"`
+	Replaces        string          `json:"replaces,omitempty"`
 }
 
 type deliveryDestination struct {
+	Filename        string `json:"filename"`
+	CoverStem       string `json:"cover_stem"`
+	Pattern         string `json:"naming_pattern,omitempty"`
 	Root            string `json:"root"`
 	Path            string `json:"path"`
 	PreviousBatchID string `json:"previous_batch_id,omitempty"`
@@ -44,13 +50,24 @@ func planDeliveryDestination(root, projectID string, batch *deliveryBatch) (deli
 		path = filepath.Join(parent, "历史版本", historyFolder)
 	}
 	destination := deliveryDestination{Root: parent, Path: path}
+	receipt, err := loadProjectDeliveryReceipt(projectDeliveryRecordDir(root, projectID, *batch), projectID)
+	if err != nil {
+		return deliveryDestination{}, err
+	}
 	if !batch.KeepVersion {
-		receipt, err := loadProjectDeliveryReceipt(projectDeliveryRecordDir(root, projectID, *batch), projectID)
-		if err != nil {
-			return deliveryDestination{}, err
-		}
 		destination.PreviousBatchID = receipt.BatchID
 	}
+	base, err := outputBase(root, item, *batch)
+	if err != nil {
+		return deliveryDestination{}, err
+	}
+	base, err = availableDeliveryBase(path, base, receipt, *batch)
+	if err != nil {
+		return deliveryDestination{}, err
+	}
+	destination.Filename = base + ".mp4"
+	destination.CoverStem = coverFile(base, 0, "")
+	destination.Pattern = deliveryPattern(root, item)
 	return destination, nil
 }
 

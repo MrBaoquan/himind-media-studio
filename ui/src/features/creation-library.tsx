@@ -1,5 +1,6 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {Check, Copy, ImageOff, LibraryBig, MessageSquarePlus, Play, RefreshCw, X} from 'lucide-react';
+import {Check, Copy, ImageOff, LibraryBig, MessageSquarePlus, Play, RefreshCw, Search, X} from 'lucide-react';
+import {matchesLibraryQuery} from '../utils/library-search';
 import {bytesToBlob, callCapability, decodeBase64Bytes} from '../api/capability';
 import type {CreativePackage} from '../types';
 import {OpuscarReferences} from './opuscar-references';
@@ -119,6 +120,11 @@ export function CreationLibrary({workspace, context, initialTab = 'project_templ
 }) {
   const [tab, setTab] = useState<LibraryTab>(initialTab);
   const [task, setTask] = useState('');
+  const [query, setQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const details = useRef<HTMLElement>(null);
+  const [loadError, setLoadError] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [active, setActive] = useState('');
@@ -136,7 +142,7 @@ export function CreationLibrary({workspace, context, initialTab = 'project_templ
   const creative = context?.creative;
   const currentAsset = shot?.creation_asset as CreationAsset | undefined;
   const key = currentAsset ? assetKey(currentAsset) : '';
-  const visible = entries.filter((item) => item.kind === tab && (!task || item.tasks?.includes(task)));
+  const visible = entries.filter(item => item.kind === tab && (!task || item.tasks?.includes(task)) && matchesLibraryQuery(item, query));
   const entry = visible.find((item) => assetKey(item) === active) ?? visible[0];
   const selectedKey = entry ? assetKey(entry) : '';
   const timelineStyle = entry?.kind === 'timeline_style' ? entry.timeline_style ?? {} : {};
@@ -182,14 +188,40 @@ export function CreationLibrary({workspace, context, initialTab = 'project_templ
 
   useLayoutEffect(() => {
     const node = dialog.current;
-    if (open && node && !node.open) node.showModal();
-    else if (!open && node?.open) node.close();
+    if (!open || !node) return;
+    node.showModal();
+    return () => node.close();
   }, [open]);
+
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [tab, task, query]);
+
+  useLayoutEffect(() => {
+    if (details.current) details.current.scrollTop = 0;
+  }, [selectedKey]);
+
+  function changeTab(kind: LibraryTab, nextKey?: string) {
+    if (busy || (kind === tab && !nextKey)) return;
+    setTab(kind);
+    setTask('');
+    setQuery('');
+    setError('');
+    setNotice('');
+    setActive(nextKey ?? (kind === 'shot_template' ? key : ''));
+  }
+
+  function clearFilters() {
+    setQuery('');
+    setTask('');
+    search.current?.focus();
+  }
 
   useEffect(() => {
     let active = true;
     const query = {aspect, duration_seconds: Number(shot?.duration_seconds) || 0, style_id: style?.id, inputs};
     setLoading(true);
+    setLoadError('');
     setError('');
     void callCapability<{entries: Entry[]; warnings: string[]}>('media.workbench.library.list', {
       workspace_root: workspace, creation_query: query, creation_asset: currentAsset,
@@ -198,15 +230,17 @@ export function CreationLibrary({workspace, context, initialTab = 'project_templ
       setEntries(result.entries ?? []);
       setWarnings(result.warnings ?? []);
       setActive((previous) => previous || key || '');
-    }).catch((reason) => { if (active) setError(String(reason)); })
+    }).catch((reason) => { if (active) setLoadError(String(reason)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [workspace, aspect, key, shotID, updatedAt, refresh]);
 
+  // Filtering changes the preview, never the source of an in-progress shot edit.
+  const appliedEntry = key ? entries.find(item => assetKey(item) === key) : undefined;
   useEffect(() => {
-    if (!entry || !shot) return;
-    setInputDraft(Object.fromEntries((entry.inputs ?? []).map((field) => [field.id, formatInput(field, inputs[field.id])])));
-  }, [selectedKey, shotID, updatedAt]);
+    if (!appliedEntry || !shot) return;
+    setInputDraft(Object.fromEntries((appliedEntry.inputs ?? []).map(field => [field.id, formatInput(field, inputs[field.id])])));
+  }, [key, !!appliedEntry, shotID, updatedAt]);
 
   useEffect(() => {
     if (!job || ['completed', 'failed', 'cancelled'].includes(job.status)) return;
@@ -292,46 +326,63 @@ export function CreationLibrary({workspace, context, initialTab = 'project_templ
   const tasks = [...new Set(entries.filter((item) => item.kind === 'shot_template').flatMap((item) => item.tasks ?? []))];
   const applied = !!entry && selectedKey === key;
   const pending = !!job && !['failed', 'cancelled', 'completed'].includes(job.status);
-  const canApply = !!entry && (entry.availability === 'ready' || entry.availability === 'missing_input' || entry.availability === 'missing_dependency');
+  const canApply = !loading && !loadError && !!entry && (entry.availability === 'ready' || entry.availability === 'missing_input' || entry.availability === 'missing_dependency');
   const unsavedInputs = entry?.inputs?.some((field) => (inputDraft[field.id] ?? '').trim() !== formatInput(field, inputs[field.id]));
 
   return (
-    <dialog ref={dialog} className={tab === 'opuscar' ? 'creation-library creation-library--gallery' : 'creation-library'} aria-labelledby="creation-library-title" aria-modal={open || undefined} onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <dialog ref={dialog} data-testid="creation-dialog" className={tab === 'opuscar' ? 'creation-library creation-library--gallery' : 'creation-library'} aria-labelledby="creation-library-title" aria-modal={open || undefined} onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
       <header className="creation-library-header">
         <LibraryBig size={16} /><h2 id="creation-library-title">创作库</h2>
-        <button type="button" className="icon-btn ml-auto" onClick={() => setRefresh((value) => value + 1)} aria-label="刷新创作库"><RefreshCw size={14} /></button>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭创作库"><X size={15} /></button>
+        <button type="button" className="icon-btn ml-auto" disabled={busy || loading} onClick={() => setRefresh((value) => value + 1)} aria-label="刷新创作库"><RefreshCw size={14} /></button>
+        <button type="button" className="icon-btn" disabled={busy} onClick={onClose} aria-label="关闭创作库"><X size={15} /></button>
       </header>
       <nav className="creation-library-tabs" aria-label="创作库入口">
-        {(Object.keys(tabs) as LibraryTab[]).map((kind) => <button key={kind} type="button" className={tab === kind ? 'btn btn-primary' : 'btn'} aria-pressed={tab === kind} onClick={() => {setTab(kind); setTask(''); setActive(kind === 'shot_template' ? key : '');}}>{tabs[kind]}</button>)}
+        {(Object.keys(tabs) as LibraryTab[]).map(kind => <button key={kind} type="button" className="btn btn-ghost" disabled={busy} aria-pressed={tab === kind} onClick={() => changeTab(kind)}>{tabs[kind]}</button>)}
+        <select className="field creation-library-category" aria-label="创作库分类" value={tab} disabled={busy} onChange={event => changeTab(event.target.value as LibraryTab)}>
+          {Object.entries(tabs).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+        </select>
       </nav>
-      {tab === 'shot_template' ? <label className="creation-task"><span>观众在这一镜要看懂什么</span><select className="field-input" value={task} onChange={(event) => {setTask(event.target.value); setActive('');}}><option value="">全部镜头任务</option>{tasks.map((option) => <option key={option}>{option}</option>)}</select></label> : null}
       {creative && tab === 'project_style' && style ? <div className="creation-library-message">当前风格 {style.id} · {style.version} <button type="button" className="btn" disabled={busy} onClick={() => void run(async () => {
         const result = await callCapability<Result>('media.workbench.library.apply', {...target, action: 'reset_style'});
         if (result.creative) onSaved(result.creative);
         setNotice('已恢复项目默认风格');
       })}>恢复默认风格</button></div> : null}
-      {key && !entries.some((item) => assetKey(item) === key) && !loading ? <p className="creation-library-message" role="alert">缺少镜头原版本 {currentAsset?.pack_id} {currentAsset?.version}。请通过资产库安装该版本，然后刷新。</p> : null}
+      {loadError ? <div role="alert" className="creation-library-message creation-library-error">{entries.length ? '刷新失败，仍显示上次的条目。' : '创作库加载失败。'}{loadError} <button type="button" className="btn" onClick={() => setRefresh(value => value + 1)}>重试</button></div> : null}
+      {key && !entries.some((item) => assetKey(item) === key) && !loading && !loadError ? <p className="creation-library-message" role="alert">缺少镜头原版本 {currentAsset?.pack_id} {currentAsset?.version}。请通过资产库安装该版本，然后刷新。</p> : null}
       {warnings.length ? <p className="creation-library-message">外部资产包目录暂不可用。内置条目仍可浏览。</p> : null}
       {error ? <p className="creation-library-message creation-library-error" role="alert">{error}</p> : null}
       {notice ? <p className="creation-library-message" role="status">{notice}</p> : null}
       <OpuscarReferences active={tab === 'opuscar'} visible={open} available={localStyles} onUseStyle={onUseStyle}
         openStyle={id => {
           const styleEntry = entries.find(item => item.pack_id === 'media-workbench-opuscar' && item.id === 'opuscar-' + id);
-          if (styleEntry) {setActive(assetKey(styleEntry)); setTab('project_style');}
+          if (styleEntry) changeTab('project_style', assetKey(styleEntry));
         }} />
       {tab !== 'opuscar' ? <div className="creation-library-body">
-        <div className="creation-library-entries">
-          {loading && !entries.length ? <p role="status">正在加载创作库…</p> : null}
-          {!loading && !visible.length ? <p>暂无符合条件的条目</p> : null}
-          {visible.map((item) => <button type="button" key={assetKey(item)} className="creation-library-entry" aria-pressed={selectedKey === assetKey(item)} onClick={() => setActive(assetKey(item))}>
+        <div className="creation-library-catalog">
+          <div className="creation-library-filters">
+            <label className="creation-search field"><Search size={15} aria-hidden="true" />
+              <input ref={search} type="search" aria-label="搜索创作库" placeholder={'搜索' + tabs[tab]} value={query} disabled={busy} onChange={event => setQuery(event.target.value)} />
+            </label>
+            <span role="status">{loading ? '加载中…' : loadError && !entries.length ? '' : visible.length + ' 项'}</span>
+            {tab === 'shot_template' ? <select className="field creation-task" aria-label="镜头任务" title="观众在这一镜要看懂什么" disabled={busy} value={task} onChange={event => {setTask(event.target.value); setActive('');}}><option value="">全部镜头任务</option>{tasks.map(option => <option key={option}>{option}</option>)}</select> : null}
+          </div>
+          <div className="creation-library-entries" ref={list} role="group" aria-label={tabs[tab] + '列表'} aria-busy={loading}>
+          {!loading && !visible.length && !loadError ? <div className="creation-library-empty">
+            <p role="status">{query.trim() || task ? '没有匹配的条目' : '暂无' + tabs[tab]}</p>
+            {query.trim() || task ? <button type="button" className="btn" onClick={clearFilters}>清除筛选</button> : null}
+          </div> : null}
+          {visible.map((item) => <button type="button" key={assetKey(item)} className="creation-library-entry" title={item.name} aria-pressed={selectedKey === assetKey(item)} disabled={busy} onClick={() => {setActive(assetKey(item)); setError(''); setNotice('');}}>
             <CreationPoster entry={item} load={loadPoster} decorative />
-            <span className="creation-entry-info"><strong>{item.name}</strong><span>{item.version} · {directoryLabels[item.directory_state]} · {statusLabels[item.availability]}</span></span>
+            <span className="creation-entry-info"><strong>{item.name}</strong><span>{item.version} · {directoryLabels[item.directory_state] ?? '来源待核对'}</span><span>{statusLabels[item.availability] ?? '状态待核对'}</span></span>
           </button>)}
+          </div>
         </div>
-        {entry ? <section className="creation-library-details" aria-label="条目详情">
+        {entry ? <section className="creation-library-details" ref={details} aria-label="条目详情" tabIndex={0}>
           {entry && entry.kind === tab ? <>
-            <h3>{entry.name}</h3>
+            <header><h3>{entry.name}</h3><p>{entry.kind === 'project_template' ? '用此模板新建创作稿'
+              : entry.kind === 'shot_template' ? (shot ? '应用到当前镜头 · ' + (shot.title || shotID) : '仅预览，进入创作稿并选择镜头后可应用')
+              : entry.kind === 'project_style' ? (creative ? '应用到当前创作稿 · ' + (creative.title || creative.id) : '仅预览，进入创作稿后可应用')
+              : '时间线风格参考'}</p></header>
             <CreationEffect key={selectedKey} entry={entry} load={loadPoster} workspace={workspace} />
             {entry.kind === 'project_template' && entry.preview_resource ? <p>分镜效果示例 · 虚构内容</p> : null}
             {entry.id === 'ink-teal-bronze' && entry.pack_id === 'media-workbench-base' ? <p>区域定位 · 事件时间线</p> : null}

@@ -324,7 +324,7 @@ export function ProgramMonitor({onFitText, timeline, artifacts, workspace, playh
       <span className="nle-transport-time">{timecode(safePlayhead, fps)}</span>
       <input className="program-monitor-scrub nle-scrub" type="range" min={0} max={duration - 1} value={Math.floor(safePlayhead)} onChange={(event) => onPlayhead(Number(event.target.value))} aria-label="播放头位置" />
       <span className="program-monitor-duration nle-transport-duration">{timecode(duration, fps)}</span>
-      {onSetCoverFrame ? <button type="button" className="btn btn-ghost program-monitor-cover-action" data-testid="timeline-set-cover" disabled={textBusy || playing || !clip} onClick={onSetCoverFrame}><ScanLine size={14} />设为封面</button> : null}
+      {onSetCoverFrame ? <button type="button" className="btn btn-ghost program-monitor-cover-action" aria-label="设为封面" title="设为封面" data-testid="timeline-set-cover" disabled={textBusy || playing || !clip} onClick={onSetCoverFrame}><ScanLine size={14} /><span>设为封面</span></button> : null}
     </div>
     {verification.error ? <UserError error={verification.error} context="核对当前帧" onRetry={() => void verification.verify()} compact /> : null}
     <p className="monitor-preview-scope" role="status">{verification.pending ? '正在更新调色与合成效果…' : verifiedFrame ? `导出效果 · 第 ${Math.floor(safePlayhead)} 帧 · 字幕${showCaptions ? '开启' : '关闭'}${verification.result?.sequence_frames !== timeline?.duration_frames ? ` · 成片 ${verification.result?.sequence_frames} 帧，与时间轴长度不同` : ''}；暂停编辑后自动更新。` : `${clip && bufferStatus.ready ? `${bufferStatus.label}${bufferStatus.width && bufferStatus.height ? ` ${bufferStatus.width}×${bufferStatus.height}` : ''} · ` : ''}暂停后核对调色与合成效果。`}</p>

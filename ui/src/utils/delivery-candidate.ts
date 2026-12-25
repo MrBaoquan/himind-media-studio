@@ -1,10 +1,49 @@
 import type {Artifact} from '../types';
 
-export function candidateLabel(item: {title?: string; path: string; artifact_id: string; created_at?: string; render_draft_job_id?: string}): string {
-  const file = item.path?.split(/[\\/]/).pop() || item.artifact_id;
-  const date = item.created_at ? new Date(item.created_at) : null;
-  const stamp = date && !Number.isNaN(date.getTime()) ? date.toLocaleString('zh-CN', {hour12: false}) : '时间未记录';
-  return item.render_draft_job_id ? `当前主版本 · ${stamp}` : `${item.title || file} · ${stamp} · ${item.artifact_id.slice(-8)}`;
+type LabelInput = Pick<Artifact, 'artifact_id' | 'path'> & Partial<Pick<Artifact, 'title' | 'display_name' | 'created_at' | 'lineage' | 'render_draft_job_id'>>;
+export function candidateLabel(item: LabelInput): string {
+  if (item.display_name?.trim()) return item.display_name;
+  const readable = (value?: string) => {
+    const name = value?.trim().replace(/\.mp4$/i, '');
+    return !name || name === item.artifact_id || name === '成片' || /^(video-artifact|render|artifact|delivery|draft|job|edition|finished|timeline)-[a-z\d_-]{6,}$/i.test(name) ? '' : name;
+  };
+  const title = readable(item.title) || readable(item.path?.split(/[\\/]/).pop()) || '成片';
+  const revision = item.lineage?.timeline_revision;
+  return [title, revision && '第' + revision + '版', item.render_draft_job_id && '工作稿'].filter(Boolean).join(' · ');
+}
+
+export function suggestedWorkTitle(projectName: string) {
+  const match = projectName.trim().match(/^(.+?[^0-9])((?:19|20)\d{2})?([01]\d)([0-3]\d)$/);
+  if (!match) return projectName.trim();
+  const month = Number(match[3]), day = Number(match[4]);
+  if (!month || month > 12 || !day || day > new Date(Number(match[2] || 2000), month, 0).getDate()) return projectName.trim();
+  return match[1].replace(/[\s_.·-]+$/, '') || projectName.trim();
+}
+
+export function namingProblem(value: string, limit: number, optional = false) {
+  const name = value.trim();
+  if (!name) return optional ? '' : '请填写作品名';
+  if (Array.from(name).length > limit) return '最多可填写 ' + limit + ' 个字符';
+  if (/^[.]|[.]$|[\\/:*?"<>|\u0000-\u001f]|^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(name)) return '名称中不能含路径符号或系统保留名称';
+  return /\.mp4$/i.test(name) ? '请去掉 .mp4，导出时会自动添加' : '';
+}
+
+export function filenameProblem(value: string) {
+  if (!value) return '';
+  const stem = value.trim().replace(/\.mp4$/i, '');
+  if (!stem) return '请输入文件名，或清空后使用账号规则';
+  if (/[\\/:*?"<>|]/.test(stem)) return '文件名不能包含斜杠、冒号、星号、问号、引号、尖括号或竖线';
+  return namingProblem(stem, 80);
+}
+
+export function suggestedEdition(path: string, work: string) {
+  const stem = path.split(/[\\/]/).pop()?.replace(/\.mp4$/i, '') || '';
+  const title = work.trim();
+  if (!title || !stem.startsWith(title)) return '';
+  const suffix = stem.slice(title.length);
+  if (!/^\s*[-_·]/.test(suffix)) return '';
+  const value = suffix.replace(/^\s*[-_·]\s*/, '').trim();
+  return /^\d{4,}$/.test(value) || namingProblem(value, 24) ? '' : value;
 }
 
 export function matchesTimelineVersion(item: Pick<Artifact, 'lineage'>, revision?: number, sha?: string): boolean {
@@ -40,7 +79,14 @@ export function selectPreviewCandidate(videos: Artifact[], selectedId: string, r
     ?? videos[0];
 }
 
-export function pairedPreviewCover(covers: Artifact[], video?: Artifact): Artifact | undefined {
+type CoverInput = Pick<Artifact, 'kind' | 'role' | 'cover'> & {ready?: boolean};
+type VideoInput = Pick<Artifact, 'artifact_id' | 'lineage'>;
+
+export function approvedVideoCover<T extends CoverInput>(artifacts: T[], video?: VideoInput): T | undefined {
+  return pairedPreviewCover(artifacts.filter(item => item.cover?.state === 'approved'), video);
+}
+
+export function pairedPreviewCover<T extends CoverInput>(covers: T[], video?: VideoInput): T | undefined {
   if (!video?.lineage?.timeline_revision || !video.lineage.timeline_sha256) return undefined;
   return covers.find(item => item.ready && item.role === 'cover' && item.kind.startsWith('image/') &&
     item.cover && (!item.cover.state || item.cover.state === 'approved') &&

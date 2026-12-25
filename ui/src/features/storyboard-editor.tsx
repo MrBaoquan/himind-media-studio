@@ -3,6 +3,8 @@ import {AlertTriangle, ArrowDown, ArrowUp, Loader2, Lock, Play, Plus, Save, Tras
 import {callCapability} from '../api/capability';
 import type {CatalogOption, ProjectDetail, Recipe, TemplateSchemaPayload} from '../types';
 import {Empty, SectionLabel} from '../components/ui';
+import {useEditorNavigationGuard} from '../components/navigation-guard';
+import {useVisibleShot} from './use-visible-shot';
 
 /**
  * Storyboard 可视化编辑器。
@@ -207,6 +209,7 @@ function DataField({
 
 export function StoryboardEditor({
   detail,
+  initialSelected = 0,
   workspace,
   shots,
   onSaved,
@@ -214,6 +217,7 @@ export function StoryboardEditor({
   onSelectionChange,
 }: {
   detail: ProjectDetail;
+  initialSelected?: number;
   workspace: string;
   shots: CatalogOption[];
   onSaved: () => Promise<void>;
@@ -227,12 +231,14 @@ export function StoryboardEditor({
     [shots],
   );
   const [items, setItems] = useState<StoryboardItem[]>(() => readStoryboard(recipe));
-  const [selected, setSelected] = useState(items.length ? 0 : -1);
+  const [selected, setSelected] = useState(() => Math.min(Math.max(initialSelected, 0), items.length - 1));
+  const listRef = useVisibleShot(selected);
   const [checked, setChecked] = useState<Set<number>>(() => new Set());
   const [bulkDuration, setBulkDuration] = useState(3);
   const [shotQuery, setShotQuery] = useState('');
   const [shotFilter, setShotFilter] = useState('all');
   const [jumpValue, setJumpValue] = useState('');
+  const jumpInput = useRef<HTMLInputElement>(null);
   const [addShot, setAddShot] = useState(orderedShots[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -264,12 +270,15 @@ export function StoryboardEditor({
   );
   function jumpToShot() {
     const target = Number(jumpValue);
-    if (!Number.isFinite(target) || target < 1 || target > items.length) return;
+    if (!Number.isInteger(target) || target < 1 || target > items.length) {
+      jumpInput.current?.reportValidity();
+      return;
+    }
     setShotQuery('');
     setShotFilter('all');
     setSelected(target - 1);
     setJumpValue('');
-    requestAnimationFrame(() => document.querySelector(`[data-shot-index="${target - 1}"]`)?.scrollIntoView({block: 'center'}));
+    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-shot-index="${target - 1}"]`)?.focus());
   }
 
   async function loadBundle(shotId: string): Promise<SchemaBundle | null> {
@@ -379,10 +388,10 @@ export function StoryboardEditor({
   }
 
   async function save(andPreview: boolean) {
-    if (busy) return;
+    if (busy) return false;
     if (!items.length) {
       setError('至少需要一个镜头才能保存分镜');
-      return;
+      return false;
     }
     setBusy(true);
     setError(null);
@@ -401,18 +410,25 @@ export function StoryboardEditor({
       });
       if (result.state === 'blocked') {
         setError(errorLines(result.blockers));
-        return;
+        return false;
       }
       setDirty(false);
       setNotice('分镜已保存');
       await onSaved();
       if (andPreview) onPreview();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setBusy(false);
     }
   }
+
+  useEditorNavigationGuard({
+    label: '分镜', dirty, busy, save: () => save(false),
+    discard: () => { setItems(readStoryboard(recipe)); setDirty(false); },
+  });
 
   const bundle = selectedItem ? cache.current.get(selectedItem.shot) : null;
   const schema = bundle?.schema ?? null;
@@ -424,14 +440,14 @@ export function StoryboardEditor({
     : [];
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 px-3 py-2" style={{borderBottom: '1px solid var(--line)', background: 'var(--ink-900)'}}>
+    <div className="board-editor flex h-full min-h-0 flex-col">
+      <div className="board-editor-bar flex flex-wrap items-center gap-2 px-3 py-2" style={{borderBottom: '1px solid var(--line)', background: 'var(--ink-900)'}}>
         <div className="text-[12px] font-semibold">分镜编辑</div>
         <span className="text-[10.5px]" style={{color: 'var(--fg-dim)'}}>
           {items.length} 个镜头 · {Math.round(total)}s
         </span>
         {dirty ? <span className="badge badge-warn">未保存</span> : null}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
           {notice ? <span className="text-[10.5px]" style={{color: 'var(--ok)'}}>{notice}</span> : null}
           {error ? <span className="max-w-[320px] truncate text-[10.5px]" style={{color: 'var(--err)'}} title={error}>{error}</span> : null}
           <button type="button" className="btn" onClick={() => void save(false)} disabled={busy || !dirty}>
@@ -445,8 +461,8 @@ export function StoryboardEditor({
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1" style={{gridTemplateColumns: '320px 1fr'}}>
-        <aside className="flex min-h-0 flex-col" style={{borderRight: '1px solid var(--line)', background: 'var(--ink-900)'}}>
+      <div className="board-fields grid min-h-0 flex-1">
+        <aside className="flex min-h-0 flex-col">
           <div className="flex items-center gap-2 px-2 py-1.5" style={{borderBottom: '1px solid var(--line)'}}>
             <span className="text-[9.5px]" style={{color: 'var(--fg-dim)'}}>已选 {checked.size}</span>
             <input className="field h-6 w-16" type="number" min={1} max={60} value={bulkDuration} onChange={(event) => setBulkDuration(Number(event.target.value) || 1)} aria-label="批量时长" />
@@ -460,12 +476,12 @@ export function StoryboardEditor({
                 <option value="all">全部类型</option>
                 {shotTypes.map((type) => <option key={type} value={type}>{type}</option>)}
               </select>
-              <input className="field w-14" type="number" min={1} max={items.length} value={jumpValue} onChange={(event) => setJumpValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') jumpToShot(); }} placeholder="#" aria-label="跳转到镜头序号" />
+              <input ref={jumpInput} className="field w-14" type="number" min={1} max={items.length} value={jumpValue} onChange={(event) => setJumpValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') jumpToShot(); }} placeholder="#" aria-label="跳转到镜头序号" />
               <button type="button" className="btn" onClick={jumpToShot} disabled={!jumpValue}>跳转</button>
             </div>
             <div className="text-[11px]" style={{color: 'var(--fg-dim)'}}>显示 {visibleItems.length}/{items.length}</div>
           </div>
-          <div className="flex-1 overflow-auto p-2">
+          <div ref={listRef} className="board-shot-list flex-1 overflow-auto p-2">
             {visibleItems.length ? visibleItems.map(({item, index}) => {
               const template = orderedShots.find((shot) => shot.id === item.shot);
               return (
@@ -474,11 +490,17 @@ export function StoryboardEditor({
                   role="button"
                   tabIndex={0}
                   data-shot-index={index}
+                  aria-pressed={selected === index}
                   className="mb-1 flex w-full items-start gap-2 rounded-md px-2 py-2 text-left"
                   data-active={selected === index}
                   style={{background: selected === index ? 'var(--accent-soft)' : 'transparent', border: `1px solid ${selected === index ? 'var(--accent-line)' : 'transparent'}`, borderLeft: `3px solid ${shotTone(index)}`}}
                   onClick={() => setSelected(index)}
-                  onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelected(index); }}
+                  onKeyDown={(event) => {
+                    if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                      event.preventDefault();
+                      setSelected(index);
+                    }
+                  }}
                 >
                   <input type="checkbox" checked={checked.has(index)} onClick={(event) => event.stopPropagation()} onChange={() => toggleChecked(index)} aria-label={`选择镜头 ${index + 1}`} style={{marginTop: 3}} />
                   <span className="mt-[1px] flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-semibold" style={{background: 'rgba(255,255,255,.07)', color: 'var(--fg-muted)'}}>
@@ -531,7 +553,7 @@ export function StoryboardEditor({
 
         <section className="min-h-0 overflow-auto p-3">
           {!selectedItem ? (
-            <Empty title="选择一个镜头" hint="左侧选择镜头后编辑标题、时长与数据" />
+            <Empty title="选择一个镜头" hint="从列表选择镜头后编辑标题、时长与数据" />
           ) : (
             <div className="flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-2">

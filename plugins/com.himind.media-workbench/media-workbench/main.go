@@ -32,6 +32,7 @@ const (
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 
 type requestInput struct {
+	Naming                    *deliveryNaming  `json:"naming,omitempty"`
 	Studio                    studioChange     `json:"studio,omitempty"`
 	Inspection                string           `json:"inspection,omitempty"`
 	Action                    string           `json:"action,omitempty"`
@@ -442,8 +443,8 @@ type project struct {
 	SourceDir                    string  `json:"source_dir,omitempty"`
 	Entry                        string  `json:"entry,omitempty"`
 	SourceHash                   string  `json:"source_hash,omitempty"`
-	VisualHash string `json:"visual_hash,omitempty"`
-	SourceStamp string `json:"source_stamp,omitempty"`
+	VisualHash                   string  `json:"visual_hash,omitempty"`
+	SourceStamp                  string  `json:"source_stamp,omitempty"`
 	PreviewStatus                string  `json:"preview_status,omitempty"`
 	PreviewHash                  string  `json:"preview_hash,omitempty"`
 	VideoOut                     string  `json:"video_out,omitempty"`
@@ -568,11 +569,11 @@ type deliveryPublication struct {
 
 type coverOutput struct {
 	FileModified string `json:"file_modified,omitempty"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256,omitempty"`
-	Size   int64  `json:"size,omitempty"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	Path         string `json:"path"`
+	SHA256       string `json:"sha256,omitempty"`
+	Size         int64  `json:"size,omitempty"`
 }
 
 type coverMetadata struct {
@@ -605,7 +606,10 @@ type coverMetadata struct {
 }
 
 type artifact struct {
-	FileModified string `json:"file_modified,omitempty"`
+	Naming           *deliveryNaming       `json:"naming,omitempty"`
+	ResolvedNaming   *deliveryNaming       `json:"resolved_naming,omitempty"`
+	DisplayName      string                `json:"display_name,omitempty"`
+	FileModified     string                `json:"file_modified,omitempty"`
 	ID               string                `json:"artifact_id"`
 	Kind             string                `json:"kind"`
 	Title            string                `json:"title,omitempty"`
@@ -695,6 +699,7 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return projectSoundCapability(request)
 	case "media.workbench.visual.reference.pack",
 		"media.workbench.visual.reference.validate",
+		"media.workbench.visual.character.consistency",
 		"media.workbench.visual.reference.character.consistency",
 		"media.workbench.visual.reference.style-profile",
 		"media.workbench.visual.reference.style-compare",
@@ -1088,6 +1093,8 @@ func handle(request himindjsonrpc.Request) (any, *himindjsonrpc.Error) {
 		return timelineGetCapability(in)
 	case "media.workbench.timeline.save":
 		return timelineSaveCapability(in)
+	case "media.workbench.delivery.rename":
+		return renameDelivery(in)
 	case "media.workbench.delivery.plan":
 		return deliveryPlanCapability(in)
 	case "media.workbench.delivery.publish":
@@ -2007,7 +2014,9 @@ func projectArtifacts(root, projectID string) []artifact {
 		items = append(items, item)
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].CreatedAt > items[j].CreatedAt })
-	return visibleTimelineRenders(root, items)
+	items = visibleTimelineRenders(root, items)
+	labelDeliveries(root, projectID, items)
+	return items
 }
 
 func latestJob(items []job) any {

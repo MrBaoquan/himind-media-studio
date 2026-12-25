@@ -66,5 +66,7 @@ test('drawer and bottom modes trap keyboard focus while docked mode stays non-mo
   assert.match(panel, /const trapFocus = \(event: KeyboardEvent\)/);
   assert.match(panel, /event\.shiftKey && document\.activeElement === first/);
   assert.match(panel, /!event\.shiftKey && document\.activeElement === last/);
-  assert.match(panel, /aria-busy=\{watching \|\| restoring\}/);
+  assert.match(panel, /aria-busy=\{watching \|\| restoring \|\| sending\}/);
+  assert.match(panel, /if \(root\) root.inert = true/);
+  assert.match(panel, /root\.inert = Boolean\(wasInert\)/);
 });

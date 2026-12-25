@@ -5,7 +5,8 @@
   "categories": [
     "content-production"
   ],
-  "version": "0.1.1",
+  "icon": "assets/icon.png",
+  "version": "0.1.2",
   "scope": "user",
   "description": "从来源生成账号相关选题、音乐与文案候选，并将选定版本交给创作台。",
   "release_notes": "创作台依赖固定为当前 application provider 身份，保留必需依赖与幂等采用契约。",
@@ -79,6 +80,7 @@
   "contents": [
     "skill.json",
     "SKILL.md",
+    "assets/icon.png",
     "agents/openai.yaml"
   ],
   "distribution_targets": [

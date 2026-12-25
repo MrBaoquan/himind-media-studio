@@ -7,7 +7,8 @@
     "content-production",
     "visual-design"
   ],
-  "version": "1.1.0",
+  "icon": "assets/icon.png",
+  "version": "1.1.1",
   "scope": "user",
   "description": "规划、制作、修改和交付视频，安全编排自媒体创作台的创作稿上下文、Proposal、Action Plan、时间线、预览、质检与渲染，并按需加载导演、宣传片、代码视频及素材许可方法；用户要求创作/编辑视频、继续创作台项目、审阅或修改创作稿、执行导出任务时使用。",
   "release_notes": "合并原创作台协作助手操作契约（创作稿草稿计划、副驾 Proposal、时间线命令与账号时间线风格编排）至本技能。",
@@ -232,9 +233,9 @@
       "min_version": "0.2.0"
     },
     {
-      "id": "media.workbench.visual.reference.character.consistency",
+      "id": "media.workbench.visual.character.consistency",
       "required": false,
-      "min_version": "0.2.0"
+      "min_version": "0.98.0"
     },
     {
       "id": "media.workbench.visual.image.qa",
@@ -550,6 +551,7 @@
   "risk_summary": "创建项目、预览和构建会写入调用方指定目录；内置 Remotion 只执行固定版本和固定参数，不接受任意命令。",
   "contents": [
     "SKILL.md",
+    "assets/icon.png",
     "agents/openai.yaml",
     "references/methods/code-project/README.md",
     "references/methods/direction/README.md",

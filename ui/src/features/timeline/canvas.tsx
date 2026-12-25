@@ -161,7 +161,8 @@ function ClipView({clip, track, timeline, artifacts, workspace, pxPerFrame, sele
   const media = timeline.media?.find(item => item.id === clip.media_id);
   const clipIndex = Math.max(0, timeline.tracks.flatMap(item => item.clips).findIndex(item => item.id === clip.id));
   const displayName = track.kind === 'subtitle' ? clip.text?.trim() || (track.role === 'text' ? '未命名文本' : '空字幕') :
-    friendlyClipName(clip.id, artifact?.kind ?? media?.kind ?? track.kind, clipIndex, artifact?.title);
+    friendlyClipName(clip.id, track.kind === 'audio' ? 'audio' : artifact?.kind ?? media?.kind ?? track.kind, clipIndex,
+      track.kind === 'audio' ? track.name || artifact?.title : artifact?.title);
   const state = diffState(diff, clip.id);
   const isAudio = track.kind === 'audio' || artifact?.kind?.startsWith('audio/');
   const isSubtitle = track.kind === 'subtitle';

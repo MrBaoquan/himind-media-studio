@@ -10,6 +10,7 @@ export interface ProjectSummary {
   has_timeline?: boolean;
   activity_at?: string;
   library_media?: {
+    display_name?: string;
     state: 'empty' | 'available' | 'history' | 'current';
     artifact_id?: string;
     cover_id?: string;
@@ -61,7 +62,15 @@ export type ProjectCoverReference = {
   engine_version?: string;
 };
 export type ProjectFolder = {id: string; name: string; workspace_root: string; default_cover?: ProjectCoverReference};
-export type ProjectAccountSpace = ProjectFolder & {albums: ProjectFolder[]; default_delivery_preset?: string};
+export type DeliveryNaming = {work_title: string; edition_name?: string};
+export type NamingPattern = '' | 'title' | 'title_edition' | 'title_date';
+export type EditingProfile = {
+  account: string; account_id: string;
+  style?: {id: string; version: string; selection_name?: string};
+  defaults: {naming_pattern?: NamingPattern; planning_seconds?: number; flexible_duration?: boolean; text_overlays?: boolean; burn_subtitles?: boolean;
+    music?: string; grade?: {name: string; sha256: string}};
+};
+export type ProjectAccountSpace = ProjectFolder & {naming_pattern?: NamingPattern; editing_profile?: EditingProfile; albums: ProjectFolder[]; default_delivery_preset?: string};
 
 /**
  * Recipe 是「一条视频」的完整输入文档。
@@ -152,6 +161,8 @@ export type DeliveryPublication = {
 };
 
 export interface Artifact {
+  display_name?: string;
+  resolved_naming?: DeliveryNaming;
   artifact_id: string;
   publications?: DeliveryPublication[];
   render_draft_job_id?: string;
@@ -202,6 +213,7 @@ export interface Job {
 }
 
 export interface ProjectDetail {
+  delivery_bundle?: {state: string};
   project: ProjectSummary & {recipe?: Recipe};
   mode?: 'template' | 'code' | string;
   storyboard?: string;

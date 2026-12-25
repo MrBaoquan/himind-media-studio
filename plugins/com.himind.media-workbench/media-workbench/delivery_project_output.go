@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -23,8 +22,6 @@ type projectDeliveryTransaction struct {
 	Before map[string]string      `json:"before"`
 	Next   projectDeliveryReceipt `json:"next"`
 }
-
-var projectDeliveryFilePattern = regexp.MustCompile(`^(成片\.mp4|封面(-[0-9]+)?\.(png|jpg|jpeg))$`)
 
 func projectDeliveryRecordDir(root, projectID string, batch deliveryBatch) string {
 	dir := filepath.Join(root, metadataDir, projectDir, projectID, "delivery-output")
@@ -45,7 +42,7 @@ func loadProjectDeliveryReceipt(recordDir, projectID string) (projectDeliveryRec
 		return receipt, fmt.Errorf("无法读取上次成片的导出记录")
 	}
 	for name := range receipt.Files {
-		if !projectDeliveryFilePattern.MatchString(name) {
+		if !validDeliveryFile(name) {
 			return receipt, fmt.Errorf("上次成片的导出记录含无效文件名")
 		}
 	}
@@ -54,13 +51,33 @@ func loadProjectDeliveryReceipt(recordDir, projectID string) (projectDeliveryRec
 
 func saveProjectDelivery(root, projectID, outDir string, batch deliveryBatch, video, cover *artifact) (deliveryPublication, error) {
 	var result deliveryPublication
-	result.PublishedPath = filepath.Join(outDir, "成片.mp4")
+	recordDir := projectDeliveryRecordDir(root, projectID, batch)
+	if _, err := ensureWorkspaceDirectories(root, recordDir); err != nil {
+		return result, err
+	}
+	previous, err := loadProjectDeliveryReceipt(recordDir, projectID)
+	if err != nil {
+		return result, err
+	}
+	if err := recoverProjectDelivery(recordDir, outDir, previous.BatchID); err != nil {
+		return result, err
+	}
+	destination, err := planDeliveryDestination(root, projectID, &batch)
+	if err != nil {
+		return result, err
+	}
+	filename := destination.Filename
+	if batch.PlannedFilename != "" && batch.PlannedFilename != filename {
+		return result, fmt.Errorf("可用的文件名已变化，请刷新导出方案再试")
+	}
+	base := strings.TrimSuffix(filename, ".mp4")
+	result.PublishedPath = filepath.Join(outDir, filename)
 	result.PublishedSHA256 = video.SHA256
 	if video.Kind != "video/mp4" || video.SHA256 == "" {
 		return result, fmt.Errorf("项目导出需要带文件摘要的 MP4 成片")
 	}
-	sources := map[string]string{"成片.mp4": video.Path}
-	next := projectDeliveryReceipt{ProjectID: projectID, BatchID: batch.ID, VideoID: video.ID, Files: map[string]string{"成片.mp4": video.SHA256}}
+	sources := map[string]string{filename: video.Path}
+	next := projectDeliveryReceipt{ProjectID: projectID, BatchID: batch.ID, VideoID: video.ID, Files: map[string]string{filename: video.SHA256}}
 	if cover != nil {
 		next.CoverID = cover.ID
 		for i, output := range cover.Cover.Outputs {
@@ -72,26 +89,12 @@ func saveProjectDelivery(root, projectID, outDir string, batch deliveryBatch, vi
 			if ext != ".jpg" && ext != ".jpeg" && ext != ".png" {
 				return result, fmt.Errorf("封面文件格式无效")
 			}
-			name := "封面" + ext
-			if i > 0 {
-				name = fmt.Sprintf("封面-%d%s", i+1, ext)
-			}
+			name := coverFile(base, i, ext)
 			sources[name], next.Files[name] = source, output.SHA256
 			result.CoverOutputs = append(result.CoverOutputs, publishedCoverOutput{
 				Width: output.Width, Height: output.Height, Path: filepath.Join(outDir, name), SHA256: output.SHA256, Size: output.Size,
 			})
 		}
-	}
-	recordDir := projectDeliveryRecordDir(root, projectID, batch)
-	if _, err := ensureWorkspaceDirectories(root, recordDir); err != nil {
-		return result, err
-	}
-	previous, err := loadProjectDeliveryReceipt(recordDir, projectID)
-	if err != nil {
-		return result, err
-	}
-	if err := recoverProjectDelivery(recordDir, outDir, previous.BatchID); err != nil {
-		return result, err
 	}
 	if previous.BatchID == batch.ID {
 		previous.ProjectID = projectID
@@ -211,7 +214,7 @@ func recoverProjectDelivery(recordDir, outDir, committedBatch string) error {
 	stage := filepath.Join(recordDir, transaction.Stage)
 	if committedBatch != transaction.Next.BatchID {
 		for _, name := range projectDeliveryFileNames(transaction.Before, transaction.Next.Files) {
-			if !projectDeliveryFilePattern.MatchString(name) {
+			if !validDeliveryFile(name) {
 				return fmt.Errorf("成片恢复文件名无效")
 			}
 			target := filepath.Join(outDir, name)

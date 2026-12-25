@@ -55,13 +55,14 @@ export function TaskCenter({
     }
     const focusTimer = window.setTimeout(() => closeRef.current?.focus(), 0);
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')]
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), summary, a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')]
         .filter((element) => element.offsetParent !== null);
       if (!focusable.length) return;
       const first = focusable[0];
@@ -92,14 +93,14 @@ export function TaskCenter({
   const previews = (detail?.artifacts ?? []).filter((item) => item.kind.startsWith('preview/'));
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center" style={{background: 'rgba(0,0,0,.42)'}} onClick={onClose}>
-      <div ref={dialogRef} className="w-[min(720px,92vw)] max-h-[82vh] overflow-hidden rounded-xl border" style={{background: 'var(--ink-900)', borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow)'}} onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="task-center-title">
+      <div ref={dialogRef} className="task-center-dialog flex min-h-0 w-[min(720px,92vw)] max-h-[82vh] flex-col overflow-hidden rounded-xl border" style={{background: 'var(--ink-900)', borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow)'}} onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="task-center-title">
         <div className="flex items-center gap-2 border-b px-4 py-3" style={{borderColor: 'var(--line)'}}>
           <Activity size={14} style={{color: 'var(--accent)'}} />
           <strong id="task-center-title" className="text-[13px]">任务中心</strong>
           <span className="badge" data-task-center-count>{jobs.length + shotJobs.length}</span>
           <button ref={closeRef} type="button" className="icon-btn ml-auto" onClick={onClose} aria-label="关闭任务中心"><X size={14} /></button>
         </div>
-        <div className="max-h-[70vh] overflow-auto p-4">
+        <div className="task-center-content min-h-0 overflow-auto p-4" tabIndex={0} role="region" aria-label="任务和成片">
           <section className="mb-4" data-shot-job-queue>
             <div className="mb-2 flex flex-wrap items-center gap-2 text-[12px] font-semibold" style={{color: 'var(--fg-dim)'}}>
               <span>镜头生成任务</span>
@@ -140,10 +141,10 @@ export function TaskCenter({
           <section className="mt-4">
             <div className="mb-2 text-[12px] font-semibold" style={{color: 'var(--fg-dim)'}}>成片</div>
             {videos.length ? <div className="space-y-2">{videos.map((artifact) => (
-              <button key={artifact.artifact_id} type="button" className="flex w-full items-center gap-2 rounded-lg border p-3 text-left" style={{borderColor: 'var(--line)'}} onClick={() => onGoDeliver(artifact.artifact_id)}>
+              <button key={artifact.artifact_id} type="button" disabled={artifact.ready === false} aria-label={`${artifact.ready === false ? '成片不可用' : '打开导出设置'} · ${candidateLabel(artifact)}`} className="flex w-full items-center gap-2 rounded-lg border p-3 text-left" style={{borderColor: 'var(--line)'}} onClick={() => onGoDeliver(artifact.artifact_id)}>
                 <Film size={13} style={{color: 'var(--accent)'}} />
                 <span className="min-w-0 flex-1 text-[13px] break-words">{candidateLabel(artifact)}</span>
-                <span className="badge">{artifact.quality_status ? humanizeQualityStatus(artifact.quality_status) : '待检查'}</span>
+                <span className="badge">{artifact.ready === false ? '不可用' : artifact.quality_status ? humanizeQualityStatus(artifact.quality_status) : '待检查'}</span>
               </button>
             ))}</div> : <EmptyLine text="还没有成片" />}
           </section>

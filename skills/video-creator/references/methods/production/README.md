@@ -147,7 +147,7 @@ materialize 成功后，项目会记录 `source_creative_id` 与 `source_creativ
    - 许可证未知会返回 `REFERENCE_LICENSE_UNKNOWN`；商业发布前必须补齐 `license` / `license_url`。
    - 参考包可被 `media.workbench.asset.list/read` 发现；Skill 不直接读文件。
 2. **生成前校验。** 调用 `media.workbench.visual.reference.validate`；`state=blocked` 时先修资源或哈希，不要把失效参考带进生成。
-3. **生成后检查一致性。** 调用 `media.workbench.visual.reference.character.consistency`，传入候选图列表与参考包路径：
+3. **生成后检查一致性。** 调用 `media.workbench.visual.character.consistency`，传入候选图列表与参考包路径：
    - `state=drift`：更换候选，或把确认可用的角度补进参考包，再重新校验；
    - `REFERENCE_NEAR_THRESHOLD` 是提醒，发布前人工复核主体细节。
 4. **关键帧画质门禁。** 调用 `media.workbench.visual.image.qa`：

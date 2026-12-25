@@ -210,3 +210,33 @@
   .editing-center .nle-monitor-head { min-block-size: 30px; }
   .editing-center .program-monitor-display > summary { min-block-size: 28px; }
 }
+
+@container (min-width: 860px) {
+  .editing-workspace .editing-center[data-portrait-side=true] {
+    grid-template-columns: minmax(320px, 36%) minmax(0,1fr);
+    grid-template-rows: minmax(0,1fr);
+  }
+  .editing-center[data-portrait-side=true] > .editing-row-splitter { display:none; }
+  .editing-center[data-portrait-side=true] > .timeline-viewers { grid-column:1; grid-row:1; }
+  .editing-center[data-portrait-side=true] > .timeline-canvas-host { grid-column:2; grid-row:1; min-width:0; overflow:hidden; }
+}
+@container editing-center (min-width: 860px) {
+  .editing-center[data-portrait-side=true] .nle-monitor-head-meta > span,
+  .editing-center[data-portrait-side=true] .nle-transport-duration { display:none; }
+  .editing-center[data-portrait-side=true] .program-monitor-controls { flex-wrap:wrap; }
+  .editing-center[data-portrait-side=true] .timeline-canvas-toolbar { overflow-x:auto; }
+}
+
+/* The side monitor shares the center, so measure the actual track column. */
+.editing-center > .timeline-canvas-host { container: track-area / inline-size; }
+@container track-area (max-width: 920px) {
+  .timeline-canvas-toolbar .timeline-tool kbd,
+  .timeline-canvas-toolbar > .timeline-tool > span,
+  .timeline-canvas-toolbar .timeline-canvas-stats { display:none; }
+}
+@container track-area (max-width: 630px) {
+  .editing-center .timeline-tool-group .timeline-tool > span { display:none; }
+  .editing-center .timeline-canvas-toolbar .timeline-tool { padding-inline:5px; }
+  .editing-center .timeline-canvas-toolbar { gap:2px; padding-inline:4px; }
+  .editing-center .timeline-canvas-toolbar .timeline-tool-spacer { min-inline-size:0; }
+}

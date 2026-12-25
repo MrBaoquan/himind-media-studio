@@ -3,6 +3,16 @@ import type {Timeline, TimelineClip, TimelineMediaRef, TimelineTrack} from './ti
 import {musicDuckGain, type NarrationWindow} from './timeline/audio-gain.ts';
 
 export type SoundCue = {id: string; label: string; start: number; end: number};
+export type MarkerInput = {label: string; start: string; end: string};
+export function markerProblem(marker: MarkerInput, duration: number): {field: keyof MarkerInput; message: string} | null {
+  if (!marker.label.trim()) return {field: 'label', message: '请填写标记名称。'};
+  const start = Number(marker.start), end = Number(marker.end);
+  if (!marker.start.trim() || !Number.isFinite(start) || start < 0) return {field: 'start', message: '请填写不小于 0 的起点秒数。'};
+  if (duration > 0 && start >= duration) return {field: 'start', message: '起点须早于项目结束时间。'};
+  if (!marker.end.trim() || !Number.isFinite(end) || end <= start) return {field: 'end', message: '终点须晚于起点。'};
+  if (duration > 0 && end > duration) return {field: 'end', message: `终点不能超过项目时长 ${Number(duration.toFixed(2))} 秒。`};
+  return null;
+}
 export type VoiceTake = {id: string; uri: string; sha256: string; seconds: number; signature: string};
 export type SoundDraft = {
   text?: string; offset?: number; speed?: number; voice?: string; musicOnly?: boolean;

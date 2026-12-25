@@ -38,7 +38,9 @@ test('proposal staging is separate from explicit plan execution', () => {
 
 test('project copilot context prefers the project source creative over a stale creative target', () => {
   const app = fs.readFileSync(new URL('../src/app.tsx', import.meta.url), 'utf8');
-  assert.match(app, /creativeOpen\s*\? targetedCreative \?\? creativeSelection \?\? sourceCreative/);
+  assert.match(app, /creativeOpen\s*\? creativeSelection\s*: sourceCreative/);
+  assert.match(app, /const copilotScope = JSON\.stringify\(\[workspace, copilotContext\?\.creative\.id \?\? null\]\)/);
+  assert.equal((app.match(/key=\{copilotScope\} drafts=\{copilotDrafts\.current\}/g) ?? []).length, 2);
   assert.match(app, /: sourceCreative \?\? \(detail \? null : targetedCreative \?\? creativeSelection\)/);
   assert.match(app, /setCreativeTargetId\(null\);\s+setCreativeSelection\(null\);/);
 });
@@ -120,8 +122,9 @@ test('creative workstation entries open the persistent copilot and carry authore
   assert.match(briefPane, /onOpenCopilot/);
   assert.match(inspector, /onOpenCopilot\(`\$\{lines\.join\('\\n'\)\}/);
   assert.doesNotMatch(inspector, /show_main_window/);
-  assert.match(panel, /setDraft\(prefill\.text\)/);
-  assert.match(panel, /input\.setSelectionRange\(prefill\.text\.length, prefill\.text\.length\)/);
+  assert.match(panel, /draft\.trim\(\) \? draft \+ '\\n' \+ prefill\.text : prefill\.text/);
+  assert.match(panel, /setDraft\(next\)/);
+  assert.match(panel, /input\.setSelectionRange\(next\.length, next\.length\)/);
   assert.match(panel, /onPrefillHandled\?\.\(prefill\.id\)/);
 });
 test('an unsaved timeline is omitted from copilot context instead of becoming revision zero', () => {

@@ -1,7 +1,8 @@
 {
   "schema_version": "workflow_package.v1",
   "id": "com.himind.media.workflow.daily-inspiration",
-  "version": "0.1.8",
+  "icon": "assets/icon.png",
+  "version": "0.1.9",
   "name": "每日创作灵感",
   "description": "按创作配置采集公开内容、刷新热点探索并生成可采用的灵感候选。",
   "release_notes": "合并每日热点探索为独立分段入口 hot_watch；保留默认每日灵感采集与归档流程。",

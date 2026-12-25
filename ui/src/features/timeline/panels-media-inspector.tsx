@@ -13,7 +13,7 @@ import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {Check, ChevronRight, ClipboardPaste, Copy, Download, FileAudio, FileImage, FileVideo, History, Library, ListMusic, Merge, Package, RotateCcw, PictureInPicture2, PanelTop, Scissors, Search, Sparkles, Trash2, Wand2, X} from 'lucide-react';
 import {callCapability} from '../../api/capability';
 import type {Artifact, HistoryEntry, SemanticHit, Timeline, TimelineClip, TimelineDiff, TimelineTrack} from './types';
-import {useArtifactBlob, useMediaDuration} from './hooks';
+import {useArtifactBlob, usePreviewBlob, useMediaDuration} from './hooks';
 import {UserError} from '../../components/ui';
 import {friendlyClipName, friendlyMediaLabel, humanizeQualityStatus} from '../../utils/userFacing';
 
@@ -61,16 +61,20 @@ function MediaThumb({artifact, url}: {artifact: Artifact; url: string}) {
   if (artifact.kind.startsWith('video/') && url) return <video className="media-thumb" src={url} muted preload="metadata" onLoadedMetadata={(event) => { try { event.currentTarget.currentTime = Math.min(0.15, event.currentTarget.duration || 0.15); } catch {} }} />;
   return <span className="media-thumb media-thumb-fallback"><ArtifactIcon kind={artifact.kind} /><em>{kindLabel(artifact.kind)}</em></span>;
 }
-function MediaLibraryItem({workspace, artifact, index, enabled, onInsert, onDragStart}: {
+function MediaLibraryItem({workspace, artifact, index, enabled, onInsert, onDragStart, proxy}: {
+  proxy?: string;
   workspace: string; artifact: Artifact; index: number; enabled: boolean;
   onInsert: (artifact: Artifact) => void;
   onDragStart: (event: React.DragEvent, artifact: Artifact) => void;
 }) {
-  const {url} = useArtifactBlob(workspace, artifact.artifact_id, enabled, artifact.kind);
+  const linked = artifact.renderer === 'source-timeline';
+  const registered = useArtifactBlob(workspace, artifact.artifact_id, enabled && !linked, artifact.kind);
+  const preview = usePreviewBlob(workspace, proxy || '', enabled && linked && !!proxy, artifact.kind);
+  const url = linked ? preview.url : registered.url;
   const probeDuration = artifact.kind.startsWith('video/') || artifact.kind.startsWith('audio/');
   const duration = useMediaDuration(probeDuration ? url : '');
   const durationLabel = duration > 0 ? formatDuration(duration) : '';
-  const displayLabel = friendlyMediaLabel({id: artifact.artifact_id, kind: artifact.kind, title: artifact.title, index});
+  const displayLabel = linked ? artifact.title : friendlyMediaLabel({id: artifact.artifact_id, kind: artifact.kind, title: artifact.title, index});
   return <div className="media-library-item" draggable onDragStart={(event) => onDragStart(event, artifact)} onDoubleClick={() => onInsert(artifact)} tabIndex={0} role="button" aria-label={`插入${displayLabel}`} onKeyDown={(event) => { if (event.key === 'Enter') onInsert(artifact); }}>
     <MediaThumb artifact={artifact} url={url} />
     <div className="media-library-meta"><strong>{displayLabel}</strong><span>{kindLabel(artifact.kind)} · {durationLabel ? `${durationLabel} · ` : ''}{humanSize(artifact.size)}{artifact.quality_status ? ` · ${humanizeQualityStatus(artifact.quality_status)}` : ''}</span>{artifact.path ? <details className="media-path"><summary>文件位置</summary><span>{artifact.path}</span></details> : null}</div>
@@ -78,8 +82,8 @@ function MediaLibraryItem({workspace, artifact, index, enabled, onInsert, onDrag
   </div>;
 }
 
-export function MediaLibraryPanel({artifacts, workspace, onClose, onInsert, onDragStart, onSemantic, onOpenExternal, actions}: {
-  artifacts: Artifact[]; workspace: string; onClose: () => void; onInsert: (artifact: Artifact) => void;
+export function MediaLibraryPanel({artifacts, previewPaths, workspace, onClose, onInsert, onDragStart, onSemantic, onOpenExternal, actions}: {
+  previewPaths?: Record<string, string>; artifacts: Artifact[]; workspace: string; onClose: () => void; onInsert: (artifact: Artifact) => void;
   onDragStart: (event: React.DragEvent, artifact: Artifact) => void; onSemantic: (query: string) => void;
   onOpenExternal: () => void;
   actions?: ReactNode;
@@ -115,7 +119,7 @@ export function MediaLibraryPanel({artifacts, workspace, onClose, onInsert, onDr
     <div className="media-sort-row"><span>排序</span><select className="field" value={sort} onChange={(event) => setSort(event.target.value as typeof sort)} aria-label="素材排序"><option value="recent">最近</option><option value="name">名称</option><option value="kind">类型</option></select></div>
     <div className="media-library-list">
       {groups.map(([kind, items]) => <section key={kind} className="media-group"><div className="media-group-head"><span>{kindLabel(kind + '/x')}</span><span>{items.length}</span></div>
-        {items.map((artifact, index) => <MediaLibraryItem key={artifact.artifact_id} workspace={workspace} artifact={artifact} index={index} enabled={index < 12} onInsert={onInsert} onDragStart={onDragStart} />)}
+        {items.map((artifact, index) => <MediaLibraryItem proxy={previewPaths?.[artifact.artifact_id]} key={artifact.artifact_id} workspace={workspace} artifact={artifact} index={index} enabled={index < 12} onInsert={onInsert} onDragStart={onDragStart} />)}
       </section>)}
       {!filtered.length ? <div className="timeline-panel-empty">{query ? '没有匹配的素材；按回车按画面查找。' : '项目还没有素材。'}</div> : null}
     </div>

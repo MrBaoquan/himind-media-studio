@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent} from 'react';
+import {useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent} from 'react';
 import {ThemeToggle} from '../theme';
 import {CreativeConversation, creativeConversationSDK, type CreativeConversationProposal} from './creative-conversation';
 import {CreativeCopyEditor, MontageWorkspace} from './creative-copy';
@@ -582,7 +582,7 @@ function Card({title, icon: Icon, children, actions}: {title: string; icon: any;
 }
 
 export type CreativeSelectionSnapshot = {id: string; title: string; revision: number; projectId?: string};
-export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTimeline, initialCreativeId, embedded = false, focusShotId, focusShotAction, focusShotRequestId, onShotJobsChange, onSelectedCreativeChange, onOpenAssetLibrary, onOpenCopilot, onOpenCommand, onOpenTasks, activeTaskCount = 0}: {workspace: string; onClose: () => void; onMaterialized: (projectId: string) => void | Promise<void>; onOpenTimeline?: (projectId: string, focus?: CreativeObjectRef | null) => void; initialCreativeId?: string; embedded?: boolean; focusShotId?: string; focusShotAction?: 'wait' | 'retry' | 'archive' | 'open'; focusShotRequestId?: number; onShotJobsChange?: (items: any[]) => void; onSelectedCreativeChange?: (selection: CreativeSelectionSnapshot | null) => void; onOpenAssetLibrary?: (context: {creativeId: string; creativeTitle: string; shotId: string; shotLabel: string; projectId?: string}) => void; onOpenCopilot?: (prompt?: string) => void; onOpenCommand?: () => void; onOpenTasks?: () => void; activeTaskCount?: number}) {
+export function CreativeWorkspace({beforeLeaveRef, workspace, onClose, onMaterialized, onOpenTimeline, initialCreativeId, embedded = false, focusShotId, focusShotAction, focusShotRequestId, onShotJobsChange, onSelectedCreativeChange, onOpenAssetLibrary, onOpenCopilot, onOpenCommand, onOpenTasks, activeTaskCount = 0}: {beforeLeaveRef?: React.Ref<() => Promise<boolean>>; workspace: string; onClose: () => void; onMaterialized: (projectId: string) => void | Promise<void>; onOpenTimeline?: (projectId: string, focus?: CreativeObjectRef | null) => void; initialCreativeId?: string; embedded?: boolean; focusShotId?: string; focusShotAction?: 'wait' | 'retry' | 'archive' | 'open'; focusShotRequestId?: number; onShotJobsChange?: (items: any[]) => void; onSelectedCreativeChange?: (selection: CreativeSelectionSnapshot | null) => void; onOpenAssetLibrary?: (context: {creativeId: string; creativeTitle: string; shotId: string; shotLabel: string; projectId?: string}) => void; onOpenCopilot?: (prompt?: string) => void; onOpenCommand?: () => void; onOpenTasks?: () => void; activeTaskCount?: number}) {
   const confirm = useConfirm();
   const [items, setItems] = useState<CreativeSummary[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -625,7 +625,6 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
   const [showPrompt, setShowPrompt] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
   const [railBeforeAtelier, setRailBeforeAtelier] = useState<boolean | null>(null);
-  const atelierFocusMode = activeTab === 'atelier';
   useEffect(() => {
     if (!detail || detail.id !== selectedId) return;
     try { localStorage.setItem(`himind.creative.tab:${workspace}:${detail.id}`, activeTab); } catch { /* Optional navigation memory. */ }
@@ -637,8 +636,13 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
   const inspectorPanelRef = useRef<HTMLElement | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const atelierFocusMode = activeTab === 'atelier' && !showCreate;
   const responsivePanelsRef = useRef({active: false, rail: true, inspector: false});
   const [newBrief, setNewBrief] = useState(() => emptyCreativePathDraft());
+  const initialBrief = useRef(newBrief);
+  const briefChanged = showCreate && JSON.stringify(newBrief) !== JSON.stringify(initialBrief.current);
+  const createTrigger = useRef<HTMLElement | null>(null);
+  const createForm = useRef<HTMLDivElement>(null);
   const [aiDraftPlan, setAiDraftPlan] = useState<CreativeAIDraftPlan | null>(null);
   const [aiDraftBusy, setAiDraftBusy] = useState(false);
   const [aiDraftError, setAiDraftError] = useState('');
@@ -776,7 +780,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
   const shots = asArray(storyboard.shots);
   remoteStateRef.current = {selectedId, detailId: detail?.id ?? '', revision: detail?.revision ?? 0, dirty, busy, loading};
   useEffect(() => {
-    if (!detail || detail.id !== selectedId) {
+    if (showCreate || !detail || detail.id !== selectedId) {
       onSelectedCreativeChange?.(null);
       return;
     }
@@ -786,7 +790,7 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
       revision: detail.revision,
       projectId: asText(asRecord(detail.links).project_id),
     });
-  }, [detail?.id, detail?.title, detail?.revision, detail?.links, onSelectedCreativeChange, selectedId]);
+  }, [detail?.id, detail?.title, detail?.revision, detail?.links, onSelectedCreativeChange, selectedId, showCreate]);
 
   async function load(preferred?: string) {
     setLoading(true);
@@ -1209,10 +1213,10 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      if (event.defaultPrevented || event.isComposing || document.querySelector('[aria-modal="true"]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (dirty && detail && editing) void saveSection();
+        if (!showCreate && dirty && detail && editing) void saveSection();
         return;
       }
       if (event.key === 'Escape') {
@@ -1227,12 +1231,13 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
           window.setTimeout(() => returnRef.current?.focus(), 0);
           return;
         }
-        void handleClose();
+        if (showCreate) void cancelCreateDraft();
+        else void handleClose();
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dirty, detail, editing, activeTab, onClose, editingShotIndex, railOpen, inspectorOpen]);
+  }, [dirty, detail, editing, activeTab, onClose, editingShotIndex, railOpen, inspectorOpen, seriesDirty, showCreate, briefChanged, busy]);
 
   useEffect(() => {
     const timer = window.setInterval(() => { void checkRemote(); }, 4000);
@@ -3805,22 +3810,49 @@ export function CreativeWorkspace({workspace, onClose, onMaterialized, onOpenTim
   }
 
   function openCreateDraft() {
+    if (busy) return;
+    if (window.matchMedia('(max-width: 1100px)').matches) {
+      setRailOpen(false);
+      setInspectorOpen(false);
+    }
+    if (!showCreate) {
+      createTrigger.current = document.activeElement as HTMLElement | null;
+      setNewBrief(emptyCreativePathDraft());
+    }
     setError(null);
-    setNewBrief(emptyCreativePathDraft());
     setShowCreate(true);
+    requestAnimationFrame(() => {
+      if (studioCanvasScrollRef.current) studioCanvasScrollRef.current.scrollTop = 0;
+      createForm.current?.focus({preventScroll: true});
+    });
+  }
+  async function cancelCreateDraft() {
+    if (busy || (briefChanged && !await confirm({
+      title: '放弃新建创作稿？', message: '已填写的内容还没有保存。', confirmLabel: '放弃新稿', cancelLabel: '继续填写', tone: 'warning',
+    }))) return;
+    closeCreateDraft();
+    requestAnimationFrame(() => {
+      const trigger = createTrigger.current;
+      if (trigger?.isConnected) trigger.focus();
+      else railToggleRef.current?.focus();
+    });
   }
   function closeCreateDraft() {
     setError(null);
     setNewBrief(emptyCreativePathDraft());
     setShowCreate(false);
-  }  function selectCreativePath(id: CreativePathID) {
+  }
+  function selectCreativePath(id: CreativePathID) {
     setNewBrief((previous) => ({...previous, ...creativePathPresetFields(id)}));
   }
   async function createCreative() {
+    if (busy) return;
     if (!newBrief.title.trim()) {
       setError('先给创作稿填写标题');
+      createForm.current?.querySelector<HTMLInputElement>('input')?.focus();
       return;
     }
+    if ((dirty || seriesDirty) && !await confirmDiscard('创建成功后会打开新稿，当前创作稿的修改将丢失。', '放弃并创建')) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -4408,8 +4440,10 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
   }
 
   async function confirmClose() {
-    return !(dirty || (activeTab === 'series' && seriesDirty)) || confirmDiscard('关闭创作台会丢失当前尚未保存的修改。', '放弃并关闭');
+    if (busy) { setNotice('正在处理创作稿，请稍后再离开。'); return false; }
+    return !(briefChanged || dirty || seriesDirty) || confirmDiscard('离开创作稿会丢失尚未保存的内容。', '放弃并离开');
   }
+  useImperativeHandle(beforeLeaveRef, () => confirmClose);
 
   async function handleClose() {
     if (!(await confirmClose())) return false;
@@ -4596,7 +4630,14 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
   }
 
   async function selectCreativeFromRail(item: CreativeSummary) {
-    if ((dirty || (activeTab === 'series' && seriesDirty)) && !(await confirmDiscard('切换创作稿会丢失当前尚未保存的修改。', '放弃并切换'))) return;
+    if (busy) return;
+    if (showCreate) {
+      if (briefChanged && !await confirm({title:'放弃新建创作稿？', message:'切换创作稿会丢失已填写的内容。', confirmLabel:'放弃并切换', cancelLabel:'继续填写', tone:'warning'})) return;
+      closeCreateDraft();
+    }
+    if (window.matchMedia('(max-width: 1100px)').matches) closePanels();
+    if (item.id === selectedId) return;
+    if ((dirty || seriesDirty) && !(await confirmDiscard('切换创作稿会丢失当前尚未保存的修改。', '放弃并切换'))) return;
     if (activeTab === 'series') setSeriesDirty(false);
     creativeSelectionSequenceRef.current += 1;
     remoteStateRef.current.selectedId = item.id;
@@ -4642,11 +4683,11 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
           {onOpenCommand ? <button type="button" className="btn btn-ghost studio-topbar-global-action" onClick={onOpenCommand} title="搜索与操作 Ctrl+K"><Search size={13} /><span>搜索命令</span></button> : null}
           {onOpenTasks ? <button type="button" className="btn btn-ghost studio-topbar-global-action" onClick={onOpenTasks} title="任务中心"><Activity size={13} /><span>任务</span>{activeTaskCount ? <span className="badge badge-warn">{activeTaskCount}</span> : null}</button> : null}
           <span className="studio-topbar-divider" aria-hidden="true" />
-          <button ref={railToggleRef} id="creative-toggle-rail" type="button" className="icon-btn hidden sm:inline-flex" title={railOpen ? '隐藏创作导航' : '显示创作导航'} aria-label={railOpen ? '隐藏创作导航' : '显示创作导航'} aria-expanded={railOpen} aria-controls="creative-left-rail" onClick={toggleRailPanel}><PanelLeft size={14} /></button>
-          <button ref={inspectorToggleRef} id="creative-toggle-inspector" type="button" className="icon-btn hidden lg:inline-flex" title={inspectorOpen ? '隐藏创作检查' : '显示创作检查'} aria-label={inspectorOpen ? '隐藏创作检查' : '显示创作检查'} aria-expanded={inspectorOpen} aria-controls="creative-right-inspector" onClick={toggleInspectorPanel}><PanelRight size={14} /></button>
+          <button ref={railToggleRef} id="creative-toggle-rail" type="button" className="icon-btn" title={railOpen ? '隐藏创作导航' : '显示创作导航'} aria-label={railOpen ? '隐藏创作导航' : '显示创作导航'} aria-expanded={railOpen} aria-controls="creative-left-rail" onClick={toggleRailPanel}><PanelLeft size={14} /></button>
+          <button ref={inspectorToggleRef} id="creative-toggle-inspector" type="button" className="icon-btn" title={inspectorOpen ? '隐藏创作检查' : '显示创作检查'} aria-label={inspectorOpen ? '隐藏创作检查' : '显示创作检查'} aria-expanded={inspectorOpen} aria-controls="creative-right-inspector" onClick={toggleInspectorPanel}><PanelRight size={14} /></button>
           <button type="button" className="icon-btn hidden sm:inline-flex" onClick={() => void load(selectedId)} disabled={busy || loading} title="刷新创作稿"><RefreshCw size={14} /></button>
           <span className="hidden sm:inline studio-topbar-theme"><ThemeToggle /></span>
-          {activeTab === 'series' ? (
+          {showCreate ? <span className="studio-save-state" role="status">{briefChanged ? '未保存' : '新稿'}</span> : !detail ? null : activeTab === 'series' ? (
             <span className="studio-save-state" data-save-state={seriesDirty ? 'dirty' : 'saved'} role="status">{seriesDirty ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}{seriesDirty ? '系列页内未保存' : '已保存'}</span>
           ) : busy ? (
             <span className="studio-save-state" data-save-state="busy" role="status"><Loader2 size={12} className="animate-spin" />处理中</span>
@@ -4777,7 +4818,7 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
           </aside> : null}
 
           <main className="studio-canvas" style={{gridColumn: '2'}}>
-            <div className="creative-ai-command-shell">
+            {detail && !showCreate && <div className="creative-ai-command-shell">
               <AiCreationBar
                 mode={isCodeCreative ? 'code_animation' : 'drama'}
                 placeholder={isCodeCreative ? '例如：用五座城市的夜间活跃度做一条 10 秒科技感 3D 数据动画' : undefined}
@@ -4796,21 +4837,21 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
                 onDiscard={discardCreativeDraft}
                 onUndo={() => void undoCreativeDraft()}
               />
-            </div>
+            </div>}
             <div className="studio-canvas-scroll" ref={studioCanvasScrollRef}>
             <div className={atelierFocusMode ? 'studio-canvas-focus w-full p-0' : 'mx-auto max-w-[980px] p-5'}>
             {showCreate ? (
-              <div className="mx-auto max-w-[760px]">
+              <div ref={createForm} className="creative-create-form mx-auto max-w-[760px]" tabIndex={-1} role="region" aria-label="填写新创作稿">
                 <div className="mb-3 flex items-center gap-2">
                   <Lightbulb size={15} style={{color: 'var(--warn)'}} />
                   <div><div className="text-[15px] font-semibold">新建创作稿</div><div className="text-[10.5px]" style={{color: 'var(--fg-dim)'}}>先写清楚要做什么，后续再逐步补充细节。</div></div>
-                  <button type="button" className="icon-btn ml-auto" onClick={closeCreateDraft}><X size={14} /></button>
+                  <button type="button" className="icon-btn ml-auto" aria-label="取消新建创作稿" disabled={busy} onClick={() => void cancelCreateDraft()}><X size={14} /></button>
                 </div>
                 <section className="mb-5 rounded-xl border p-3" style={{borderColor: 'var(--line)', background: 'var(--ink-950)'}} aria-labelledby="creative-path-title">
                   <div className="flex items-start gap-3">
                     <div className="min-w-0 flex-1">
                       <div id="creative-path-title" className="text-[12px] font-semibold">先选创作路径</div>
-                      <div className="mt-1 text-[10.5px] leading-4" style={{color: 'var(--fg-dim)'}}>只预填推荐风格和制作要求；模板、镜头、时间线与运行记录仍使用现有领域对象。</div>
+                      <div className="mt-1 text-[12px] leading-5" style={{color: 'var(--fg-muted)'}}>选择路径会预填风格和制作要求，创建前可以调整。</div>
                     </div>
                     <span className="badge shrink-0">5 条路径</span>
                   </div>
@@ -4850,14 +4891,18 @@ const reviewEvidenceIssueCount = factCoverageView.unlinkedBeats + factCoverageVi
                 </div>
                 <div className="mt-4 flex items-center gap-2">
                   <button type="button" className="btn btn-primary" onClick={() => void createCreative()} disabled={busy}>{busy ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}创建创作稿</button>
-                  <button type="button" className="btn" onClick={closeCreateDraft}>取消</button>
+                  <button type="button" className="btn" disabled={busy} onClick={() => void cancelCreateDraft()}>取消</button>
                 </div>
               </div>
             ) : !detail || !editing ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2">
+              <div className="creative-start flex flex-col items-center justify-center gap-3 text-center">
                 <Wand2 size={24} style={{color: 'var(--fg-dim)'}} />
-                <div className="text-[12.5px]" style={{color: 'var(--fg-muted)'}}>选择一个创作稿，或新建一条</div>
-                <div className="text-[11px]" style={{color: 'var(--fg-dim)'}}>左侧是流程导航，中间是可编辑的创作稿。</div>
+                <h2 className="text-[16px] font-semibold">{loading ? '正在读取创作稿…' : items.length ? '选择创作稿' : '还没有创作稿'}</h2>
+                <p style={{color:'var(--fg-muted)'}}>从选题和目标开始，逐步完善脚本与分镜。</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {items.length > 0 && <button type="button" className="btn" onClick={() => railOpen ? focusFirstIn(railPanelRef.current) : toggleRailPanel()}>浏览创作稿</button>}
+                  <button type="button" id="creative-start-new" className="btn btn-primary" onClick={openCreateDraft} disabled={busy || loading}><Plus size={14} />新建创作稿</button>
+                </div>
               </div>
             ) : (
               <div id="creative-panel" role="tabpanel" aria-labelledby={`creative-tab-${activeTab}`} tabIndex={0}>
